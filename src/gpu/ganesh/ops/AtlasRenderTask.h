@@ -21,6 +21,7 @@
 #include "src/gpu/ganesh/ops/GrOp.h"
 #include "src/gpu/ganesh/ops/OpsTask.h"
 #include "src/gpu/ganesh/tessellate/PathTessellator.h"
+#include "src/partition_alloc/raw_ptr_exclusion.h"
 
 #include <limits>
 #include <memory>
@@ -114,7 +115,8 @@ private:
         int pathCount() const { return fPathCount; }
 
     private:
-        PathDrawList* fPathDrawList = nullptr;
+        // RAW_PTR_EXCLUSION: Performance: ~0.4% on NUC9 GL SKP playback (estimated).
+        RAW_PTR_EXCLUSION PathDrawList* fPathDrawList = nullptr;
         int fTotalCombinedPathVerbCnt = 0;
         int fPathCount = 0;
     };

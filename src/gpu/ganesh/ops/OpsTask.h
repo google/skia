@@ -23,6 +23,8 @@
 #include "src/gpu/ganesh/GrSurfaceProxy.h"
 #include "src/gpu/ganesh/GrXferProcessor.h"
 #include "src/gpu/ganesh/ops/GrOp.h"
+#include "src/partition_alloc/raw_ptr.h"
+#include "src/partition_alloc/raw_ptr_exclusion.h"
 
 #include <array>
 #include <cstdint>
@@ -231,7 +233,8 @@ private:
 
         private:
             GrOp::Owner fHead{nullptr};
-            GrOp* fTail{nullptr};
+            // RAW_PTR_EXCLUSION: Performance: hot per-op chain list.
+            RAW_PTR_EXCLUSION GrOp* fTail{nullptr};
 
             static_assert(::sk_is_trivially_relocatable<decltype(fHead)>::value);
             static_assert(::sk_is_trivially_relocatable<decltype(fTail)>::value);
@@ -247,7 +250,8 @@ private:
         List fList;
         GrProcessorSet::Analysis fProcessorAnalysis;
         GrDstProxyView fDstProxyView;
-        GrAppliedClip* fAppliedClip;
+        // RAW_PTR_EXCLUSION: Performance: ~0.4% on NUC9 GL SKP playback (estimated).
+        RAW_PTR_EXCLUSION GrAppliedClip* fAppliedClip;
         SkRect fBounds;
 
         static_assert(::sk_is_trivially_relocatable<decltype(fProcessorAnalysis)>::value);
@@ -275,7 +279,7 @@ private:
     // however, requires that the SDC be able to coordinate with the op list to achieve similar ends
     friend class skgpu::ganesh::SurfaceDrawContext;
 
-    GrAuditTrail* fAuditTrail;
+    raw_ptr<GrAuditTrail, DanglingUntriaged> fAuditTrail;
 
     bool fUsesMSAASurface;
     skgpu::Swizzle fTargetSwizzle;

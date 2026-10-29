@@ -60,6 +60,7 @@
 #include "src/gpu/ganesh/ops/GrDrawOp.h"
 #include "src/gpu/ganesh/ops/GrMeshDrawOp.h"
 #include "src/gpu/ganesh/ops/GrSimpleMeshDrawOpHelper.h"
+#include "src/partition_alloc/raw_ptr.h"
 #include "src/sksl/SkSLString.h"
 #include "src/sksl/SkSLUtil.h"
 #include "src/sksl/codegen/SkSLPipelineStageCodeGenerator.h"
@@ -823,19 +824,20 @@ private:
         static_assert(::sk_is_trivially_relocatable<decltype(fViewMatrix)>::value);
     };
 
-    Helper                     fHelper;
-    sk_sp<SkMeshSpecification> fSpecification;
-    bool                       fIgnoreSpecColor = false;
-    GrPrimitiveType            fPrimitiveType;
-    STArray<1, Mesh>           fMeshes;
-    sk_sp<GrColorSpaceXform>   fColorSpaceXform;
-    SkPMColor4f                fColor; // Used if no color from spec or analysis overrides.
-    SkMatrix                   fViewMatrix;
-    sk_sp<const SkData>        fUniforms;
-    int                        fVertexCount;
-    int                        fIndexCount;
-    GrSimpleMesh*              fMesh = nullptr;
-    GrProgramInfo*             fProgramInfo = nullptr;
+    Helper                                       fHelper;
+    sk_sp<SkMeshSpecification>                   fSpecification;
+    bool                                         fIgnoreSpecColor = false;
+    GrPrimitiveType                              fPrimitiveType;
+    STArray<1, Mesh>                             fMeshes;
+    sk_sp<GrColorSpaceXform>                     fColorSpaceXform;
+    // Used if no color from spec or analysis overrides.
+    SkPMColor4f                                  fColor;
+    SkMatrix                                     fViewMatrix;
+    sk_sp<const SkData>                          fUniforms;
+    int                                          fVertexCount;
+    int                                          fIndexCount;
+    raw_ptr<GrSimpleMesh, DanglingUntriaged>     fMesh;
+    raw_ptr<GrProgramInfo, DanglingUntriaged>    fProgramInfo;
     TArray<std::unique_ptr<GrFragmentProcessor>> fChildren;
 
     using INHERITED = GrMeshDrawOp;

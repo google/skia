@@ -56,6 +56,7 @@
 #include "src/gpu/ganesh/ops/GrMeshDrawOp.h"
 #include "src/gpu/ganesh/ops/GrOp.h"
 #include "src/gpu/ganesh/ops/GrSimpleMeshDrawOpHelperWithStencil.h"
+#include "src/partition_alloc/raw_ptr.h"
 
 #if defined(GPU_TEST_UTILS)
 #include "src/core/SkRandom.h"
@@ -582,8 +583,8 @@ private:
     SkMatrix       fViewMatrix;
     bool           fAntiAlias;
 
-    GrSimpleMesh*  fMesh = nullptr;
-    GrProgramInfo* fProgramInfo = nullptr;
+    raw_ptr<GrSimpleMesh, DanglingUntriaged>  fMesh;
+    raw_ptr<GrProgramInfo, DanglingUntriaged> fProgramInfo;
 
     TriangulatedVertices fVertices;
 

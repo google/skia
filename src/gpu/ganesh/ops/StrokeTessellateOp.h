@@ -96,10 +96,11 @@ private:
     GrProcessorSet fProcessors;
     bool fNeedsStencil;
 
-    StrokeTessellator* fTessellator = nullptr;
-    GrStrokeTessellationShader* fTessellationShader;
-    const GrProgramInfo* fStencilProgram = nullptr;  // Only used if the stroke has transparency.
-    const GrProgramInfo* fFillProgram = nullptr;
+    raw_ptr<StrokeTessellator, DanglingUntriaged> fTessellator;
+    raw_ptr<GrStrokeTessellationShader, DanglingUntriaged> fTessellationShader;
+    // Only used if the stroke has transparency.
+    raw_ptr<const GrProgramInfo, DanglingUntriaged> fStencilProgram;
+    raw_ptr<const GrProgramInfo, DanglingUntriaged> fFillProgram;
 };
 
 }  // namespace skgpu::ganesh

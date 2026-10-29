@@ -44,6 +44,7 @@
 #include "src/gpu/ganesh/image/GrMippedBitmap.h"
 #include "src/gpu/ganesh/ops/GrMeshDrawOp.h"
 #include "src/gpu/ganesh/ops/GrSimpleMeshDrawOpHelper.h"
+#include "src/partition_alloc/raw_ptr.h"
 
 #if defined(GPU_TEST_UTILS)
 #include "src/core/SkRandom.h"
@@ -725,8 +726,8 @@ private:
     int fIndexCount;
     GrSurfaceProxyView fFalloffView;
 
-    GrSimpleMesh*      fMesh = nullptr;
-    GrProgramInfo*     fProgramInfo = nullptr;
+    raw_ptr<GrSimpleMesh, DanglingUntriaged>  fMesh;
+    raw_ptr<GrProgramInfo, DanglingUntriaged> fProgramInfo;
 
     using INHERITED = GrMeshDrawOp;
 };

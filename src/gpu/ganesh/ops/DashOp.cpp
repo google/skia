@@ -48,6 +48,8 @@
 #include "src/gpu/ganesh/ops/GrDrawOp.h"
 #include "src/gpu/ganesh/ops/GrMeshDrawOp.h"
 #include "src/gpu/ganesh/ops/GrSimpleMeshDrawOpHelper.h"
+#include "src/partition_alloc/raw_ptr.h"
+#include "src/partition_alloc/raw_ptr_exclusion.h"
 
 #if defined(GPU_TEST_UTILS)
 #include "src/core/SkRandom.h"
@@ -736,10 +738,11 @@ private:
     bool fullDash() const { return fFullDash; }
     SkPaint::Cap cap() const { return fCap; }
 
-    STArray<1, LineData, true> fLines;
-    const GrUserStencilSettings* fStencilSettings;
-    GrSimpleMesh*  fMesh = nullptr;
-    GrProgramInfo* fProgramInfo = nullptr;
+    STArray<1, LineData, true>                fLines;
+    // RAW_PTR_EXCLUSION: Points to static stencil settings; read on hot paths.
+    RAW_PTR_EXCLUSION const GrUserStencilSettings* fStencilSettings;
+    raw_ptr<GrSimpleMesh, DanglingUntriaged>  fMesh;
+    raw_ptr<GrProgramInfo, DanglingUntriaged> fProgramInfo;
 
     SkPMColor4f fColor;
     SkPaint::Cap fCap;

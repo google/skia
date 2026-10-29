@@ -28,6 +28,8 @@
 #include "src/gpu/ganesh/effects/GrDistanceFieldGeoProc.h"
 #include "src/gpu/ganesh/ops/GrMeshDrawOp.h"
 #include "src/gpu/ganesh/ops/GrOp.h"
+#include "src/partition_alloc/raw_ptr_exclusion.h"
+#include "src/partition_alloc/raw_ref.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -85,8 +87,8 @@ public:
                  SkIRect clipRect,
                  sk_sp<SkRefCnt>&& supportData,
                  const SkPMColor4f& color)
-            : fSubRun{subRun}
-            , fSupportDataKeepAlive{std::move(supportData)}
+            : fSupportDataKeepAlive{std::move(supportData)}
+            , fSubRun{subRun}
             , fDrawMatrix{drawMatrix}
             , fDrawOrigin{drawOrigin}
             , fClipRect{clipRect}
@@ -104,10 +106,10 @@ public:
 
         void fillVertexData(void* dst, int offset, int count) const;
 
-        const sktext::gpu::AtlasSubRun& fSubRun;
-
         // Keep the TextBlob or Slug alive until the op is deleted.
         sk_sp<SkRefCnt> fSupportDataKeepAlive;
+
+        const raw_ref<const sktext::gpu::AtlasSubRun> fSubRun;
 
         const SkMatrix fDrawMatrix;
         const SkPoint fDrawOrigin;
@@ -120,7 +122,8 @@ public:
         // a constant color that we then evaluate on the CPU.
         // TODO: This can be made const once processor analysis is separated from op creation.
         SkPMColor4f fColor;
-        Geometry* fNext{nullptr};
+        // RAW_PTR_EXCLUSION: Performance: hot per-draw text geometry list.
+        RAW_PTR_EXCLUSION Geometry* fNext{nullptr};
     };
 
     const char* name() const override { return "AtlasTextOp"; }
@@ -296,8 +299,9 @@ private:
     // for single-channel distance fields.
     const SkColor fLuminanceColor{0};
 
-    Geometry* fHead{nullptr};
-    Geometry** fTail{&fHead};
+    // RAW_PTR_EXCLUSION: Performance: hot per-draw text geometry list.
+    RAW_PTR_EXCLUSION Geometry* fHead{nullptr};
+    RAW_PTR_EXCLUSION Geometry** fTail{&fHead};
 
     using INHERITED = GrMeshDrawOp;
 };

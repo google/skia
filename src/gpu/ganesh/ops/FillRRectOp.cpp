@@ -53,6 +53,8 @@
 #include "src/gpu/ganesh/ops/GrDrawOp.h"
 #include "src/gpu/ganesh/ops/GrMeshDrawOp.h"
 #include "src/gpu/ganesh/ops/GrSimpleMeshDrawOpHelper.h"
+#include "src/partition_alloc/raw_ptr.h"
+#include "src/partition_alloc/raw_ptr_exclusion.h"
 
 #if defined(GPU_TEST_UTILS)
 #include "src/core/SkRandom.h"
@@ -213,11 +215,13 @@ private:
         SkRRect fRRect;
         LocalCoords fLocalCoords;
         SkPMColor4f fColor;
-        Instance* fNext = nullptr;
+        // RAW_PTR_EXCLUSION: Performance: hot per-instance draw list.
+        RAW_PTR_EXCLUSION Instance* fNext = nullptr;
     };
 
-    Instance* fHeadInstance;
-    Instance** fTailInstance;
+    // RAW_PTR_EXCLUSION: Performance: hot per-instance draw list.
+    RAW_PTR_EXCLUSION Instance* fHeadInstance;
+    RAW_PTR_EXCLUSION Instance** fTailInstance;
     int fInstanceCount = 1;
 
     sk_sp<const GrBuffer> fInstanceBuffer;
@@ -227,7 +231,7 @@ private:
 
     // If this op is prePrepared the created programInfo will be stored here for use in
     // onExecute. In the prePrepared case it will have been stored in the record-time arena.
-    GrProgramInfo* fProgramInfo = nullptr;
+    raw_ptr<GrProgramInfo, DanglingUntriaged> fProgramInfo;
 };
 
 SK_MAKE_BITFIELD_CLASS_OPS(FillRRectOpImpl::ProcessorFlags)
@@ -506,7 +510,7 @@ private:
 
     constexpr static int kMaxInstanceAttribs = 6;
     STArray<kMaxInstanceAttribs, Attribute> fInstanceAttribs;
-    const Attribute* fColorAttrib;
+    raw_ptr<const Attribute> fColorAttrib;
 };
 
 // Our coverage geometry consists of an inset octagon with solid coverage, surrounded by linear

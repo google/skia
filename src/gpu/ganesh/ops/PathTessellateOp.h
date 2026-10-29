@@ -23,6 +23,8 @@
 #include "src/gpu/ganesh/tessellate/GrTessellationShader.h"
 #include "src/gpu/ganesh/tessellate/PathTessellator.h"
 #include "src/gpu/tessellate/Tessellation.h"
+#include "src/partition_alloc/raw_ptr.h"
+#include "src/partition_alloc/raw_ptr_exclusion.h"
 
 #include <utility>
 
@@ -85,17 +87,18 @@ private:
     bool onExecute(GrOpFlushState*, const SkRect& chainBounds) override;
 
     const GrAAType fAAType;
-    const GrUserStencilSettings* const fStencil;
+    // RAW_PTR_EXCLUSION: Points to static stencil settings; read on hot paths.
+    RAW_PTR_EXCLUSION const GrUserStencilSettings* const fStencil;
     int fTotalCombinedPathVerbCnt;
     PatchAttribs fPatchAttribs = PatchAttribs::kNone;
-    PathDrawList* const fPathDrawList;
-    PathDrawList** fPathDrawTail;
+    const raw_ptr<PathDrawList> fPathDrawList;
+    raw_ptr<PathDrawList*> fPathDrawTail;
     GrProcessorSet fProcessors;
     SkMatrix fShaderMatrix;
 
     // Decided during prepareTessellator.
-    PathTessellator* fTessellator = nullptr;
-    const GrProgramInfo* fTessellationProgram = nullptr;
+    raw_ptr<PathTessellator, DanglingUntriaged> fTessellator;
+    raw_ptr<const GrProgramInfo, DanglingUntriaged> fTessellationProgram;
 
     friend class GrOp;  // For ctor.
 };

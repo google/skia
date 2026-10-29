@@ -58,6 +58,8 @@
 #include "src/gpu/ganesh/ops/GrPathStencilSettings.h"
 #include "src/gpu/ganesh/ops/GrSimpleMeshDrawOpHelper.h"
 #include "src/gpu/ganesh/ops/GrSimpleMeshDrawOpHelperWithStencil.h"
+#include "src/partition_alloc/raw_ptr.h"
+#include "src/partition_alloc/raw_ptr_exclusion.h"
 
 #if defined(GPU_TEST_UTILS)
 #include "src/core/SkRandom.h"
@@ -729,10 +731,11 @@ private:
     STArray<1, PathData, true> fPaths;
     SkTDArray<GrSimpleMesh*> fMeshes;
     Helper fHelper;
-    const GrUserStencilSettings* const fStencilPassSettings;
-    GrSimpleMesh* fCoverMesh = nullptr;
-    GrProgramInfo* fProgramInfo = nullptr;
-    const GrProgramInfo* fStencilProgramInfo = nullptr;
+    // RAW_PTR_EXCLUSION: Points to static stencil settings; read on hot paths.
+    RAW_PTR_EXCLUSION const GrUserStencilSettings* const fStencilPassSettings;
+    raw_ptr<GrSimpleMesh, DanglingUntriaged> fCoverMesh;
+    raw_ptr<GrProgramInfo, DanglingUntriaged> fProgramInfo;
+    raw_ptr<const GrProgramInfo, DanglingUntriaged> fStencilProgramInfo;
 
     SkMatrix fViewMatrix;
     // Used only for inverse fills: fCoverRect holds device-space bounds (devBounds) and
