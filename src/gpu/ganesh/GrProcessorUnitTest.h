@@ -14,6 +14,7 @@
 
 #include "include/core/SkString.h"
 #include "include/private/SkNoncopyable.h"
+#include "include/private/SkOnlyStackAllocatable.h"
 #include "include/private/SkTArray.h"
 #include "src/gpu/ganesh/GrFragmentProcessor.h"
 #include "src/gpu/ganesh/GrSurfaceProxyView.h"  // IWYU pragma: keep
@@ -52,6 +53,8 @@ std::unique_ptr<GrFragmentProcessor> MakeOptionalChildFP(GrProcessorTestData*);
  */
 class GrProcessorTestData {
 public:
+    SK_ONLY_STACK_ALLOCATABLE;
+
     using ViewInfo = std::tuple<GrSurfaceProxyView, GrColorType, SkAlphaType>;
 
     GrProcessorTestData(SkRandom* random, skgpu::ganesh::SurfaceDrawContext* sdc,

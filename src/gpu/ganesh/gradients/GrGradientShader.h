@@ -12,6 +12,7 @@
 #include "include/core/SkColorSpace.h"
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkScalar.h"
+#include "include/private/SkOnlyStackAllocatable.h"
 #include "src/shaders/gradients/SkLinearGradient.h"
 
 #include <array>
@@ -47,6 +48,8 @@ std::unique_ptr<GrFragmentProcessor> MakeLinear(const SkLinearGradient& shader,
         the gradient factory. (The constructor may decide not to use stops, in which case fStops
         will be nullptr). */
     struct RandomParams {
+        SK_ONLY_STACK_ALLOCATABLE;
+
         inline static constexpr int kMaxRandomGradientColors = 5;
 
         // Should be of similar magnitude to the draw area of the tests so that the gradient
