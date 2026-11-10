@@ -12,6 +12,7 @@
 #include "include/core/SkString.h"
 #include "include/core/SkTypeface.h"
 #include "include/core/SkTypes.h"
+#include "include/utils/SkNoDrawCanvas.h"
 #include "modules/skparagraph/include/Paragraph.h"
 #include "modules/skparagraph/include/ParagraphBuilder.h"
 #include "modules/skparagraph/include/ParagraphCache.h"
@@ -317,6 +318,271 @@ struct ParagraphCacheHitUnresolvedBench final : public WarmRelayoutBase {
     }
 };
 
+// Base class for cold benchmarks that measure ParagraphBuilder + first layout with ParagraphCache
+// disabled while keeping typeface tables warm
+struct ColdLayoutBase : public ParagraphBenchBase {
+    virtual void buildAndLayout() = 0;
+
+    // Measures uncached build, SkUnicode analysis, HarfBuzz shaping, and line breaking
+    void onDraw(int loops, SkCanvas*) final {
+        while (loops-- > 0) {
+            this->buildAndLayout();
+        }
+    }
+};
+
+// Measures uncached build, SkUnicode code-unit analysis, HarfBuzz shaping, and line breaking on
+// ~1.4 KB of English prose
+struct ParagraphLongColdBench final : public ColdLayoutBase {
+    const char* onGetName() override { return "paragraph_long_cold"; }
+
+    // Prebuilds input text and styles, disables ParagraphCache, and warms typeface glyph tables
+    void onDelayedSetup() override {
+        if (!this->initEnv(/*enableCache=*/false)) {
+            return;
+        }
+        std::optional<std::string> text =
+                load_english_text(/*minBytes=*/0, /*copies=*/2, SoftHyphens::kNo);
+        if (!text) {
+            return;
+        }
+        fText = std::move(*text);
+        fTextStyle = make_text_style();
+        fParaStyle = make_paragraph_style(fTextStyle);
+        this->buildAndLayout();
+        SkASSERT_RELEASE(fParagraph->lineNumber() >= 20);
+        SkASSERT_RELEASE(fParagraph->unresolvedGlyphs() == 0);
+    }
+
+    // Builds and lays out a fresh paragraph from prebuilt UTF-8 text and styles
+    void buildAndLayout() override {
+        fParagraph = build_single_style_paragraph(fText, fParaStyle, fTextStyle, fFonts, fUnicode);
+        fParagraph->layout(kDefaultWidth);
+    }
+
+    std::string fText;
+    TextStyle fTextStyle;
+    ParagraphStyle fParaStyle;
+};
+
+// Measures cold OneLineShaper run splitting across 40 alternating 16pt/12pt style runs at
+// width 650
+struct ParagraphStyleRunsColdBench final : public ColdLayoutBase {
+    static constexpr SkScalar kWidth = 650;
+    static constexpr int kChunks = 40;
+
+    const char* onGetName() override { return "paragraph_style_runs_cold"; }
+
+    // Prebuilds alternating 16pt and 12pt Roboto styles so OneLineShaper cannot coalesce adjacent
+    // runs when only Roboto-Regular.ttf is registered
+    void onDelayedSetup() override {
+        if (!this->initEnv(/*enableCache=*/false)) {
+            return;
+        }
+        fStyleLarge = make_text_style(16);
+        fStyleSmall = make_text_style(12);
+        fParaStyle = make_paragraph_style(fStyleLarge);
+        this->buildAndLayout();
+        SkASSERT_RELEASE(fParagraph->lineNumber() >= 5);
+        SkASSERT_RELEASE(fParagraph->unresolvedGlyphs() == 0);
+    }
+
+    // Pushes kChunks alternating-size runs and performs uncached shaping and layout
+    void buildAndLayout() override {
+        constexpr char kChunk[] = "## heading **bold** text ";
+        auto builder = ParagraphBuilder::make(fParaStyle, fFonts, fUnicode);
+        for (int i = 0; i < kChunks; ++i) {
+            builder->pushStyle(i % 2 == 0 ? fStyleLarge : fStyleSmall);
+            builder->addText(kChunk, sizeof(kChunk) - 1);
+            builder->pop();
+        }
+        fParagraph = builder->Build();
+        fParagraph->layout(kWidth);
+    }
+
+    TextStyle fStyleLarge;
+    TextStyle fStyleSmall;
+    ParagraphStyle fParaStyle;
+};
+
+// Measures cold shaping region segmentation across 200 inline placeholders
+struct ParagraphPlaceholdersColdBench final : public ColdLayoutBase {
+    static constexpr int kPlaceholders = 200;
+
+    const char* onGetName() override { return "paragraph_placeholders_cold"; }
+
+    // Prebuilds text and placeholder styles, disables ParagraphCache, and verifies all 200 boxes
+    void onDelayedSetup() override {
+        if (!this->initEnv(/*enableCache=*/false)) {
+            return;
+        }
+        fTextStyle = make_text_style();
+        fParaStyle = make_paragraph_style(fTextStyle);
+        fPlaceholder = PlaceholderStyle(
+                20, 14, PlaceholderAlignment::kBaseline, TextBaseline::kAlphabetic, 0);
+        this->buildAndLayout();
+        SkASSERT_RELEASE(fParagraph->lineNumber() >= 20);
+        SkASSERT_RELEASE(fParagraph->getRectsForPlaceholders().size() == kPlaceholders);
+        SkASSERT_RELEASE(fParagraph->unresolvedGlyphs() == 0);
+    }
+
+    // Builds 200 text+placeholder pairs and performs uncached shaping and line wrapping
+    void buildAndLayout() override {
+        constexpr char kChunk[] = "word and ";
+        auto builder = ParagraphBuilder::make(fParaStyle, fFonts, fUnicode);
+        builder->pushStyle(fTextStyle);
+        for (int i = 0; i < kPlaceholders; ++i) {
+            builder->addText(kChunk, sizeof(kChunk) - 1);
+            builder->addPlaceholder(fPlaceholder);
+        }
+        builder->pop();
+        fParagraph = builder->Build();
+        fParagraph->layout(kDefaultWidth);
+    }
+
+    TextStyle fTextStyle;
+    ParagraphStyle fParaStyle;
+    PlaceholderStyle fPlaceholder;
+};
+
+enum class FallbackTiming { kCold, kWarmRelayout };
+
+// Lays out "a\u2030" repeated fPairs times on one unbounded line with families {Roboto, Ahem}:
+// Roboto lacks U+2030 and TestFontCollection disables SkFontMgr fallback, so the family list
+// alternates fonts on every code point (Brooooooklyn/canvas "a\u20AB" measureText stress test)
+struct ParagraphFallbackRunsBench final : public ParagraphBenchBase {
+    ParagraphFallbackRunsBench(const char* name, size_t pairs, FallbackTiming timing)
+            : fName(name), fPairs(pairs), fTiming(timing) {}
+
+    const char* onGetName() override { return fName; }
+
+    // U+2030 is Common script with line break class PO, so neither script itemization nor line
+    // breaking splits runs; only font resolution does
+    void onDelayedSetup() override {
+        if (!this->initEnv(/*enableCache=*/fTiming == FallbackTiming::kWarmRelayout) ||
+            !fFonts->addFontFromFile("ahem.ttf")) {
+            return;
+        }
+        fText.reserve(fPairs * 4);
+        for (size_t i = 0; i < fPairs; ++i) {
+            fText.append("a\xE2\x80\xB0");
+        }
+        fTextStyle = make_text_style(10);
+        fTextStyle.setFontFamilies({SkString("Roboto"), SkString("Ahem")});
+        fParaStyle = make_paragraph_style(fTextStyle);
+        this->buildAndLayout();
+        size_t runs = fParagraph->getFonts().size();
+        SkASSERTF_RELEASE(runs == 2 * fPairs, "runs %zu, expected %zu", runs, 2 * fPairs);
+        SkASSERT_RELEASE(fParagraph->lineNumber() == 1);
+        SkASSERT_RELEASE(fParagraph->unresolvedGlyphs() == 0);
+    }
+
+    // Cold: ParagraphBuilder, SkUnicode analysis, per-run HarfBuzz shaping, and layout; warm:
+    // markDirty + layout from ParagraphCache
+    void onDraw(int loops, SkCanvas*) override {
+        while (loops-- > 0) {
+            if (fTiming == FallbackTiming::kCold) {
+                this->buildAndLayout();
+            } else {
+                fParagraph->markDirty();
+                fParagraph->layout(SK_ScalarInfinity);
+            }
+        }
+    }
+
+    void buildAndLayout() {
+        fParagraph = build_single_style_paragraph(fText, fParaStyle, fTextStyle, fFonts, fUnicode);
+        fParagraph->layout(SK_ScalarInfinity);
+    }
+
+    const char* fName;
+    size_t fPairs;
+    FallbackTiming fTiming;
+    std::string fText;
+    TextStyle fTextStyle;
+    ParagraphStyle fParaStyle;
+};
+
+// Base class for paint-only benchmarks drawing a pre-laid-out paragraph into a zero-growth
+// SkNoDrawCanvas after warming TextLine's SkTextBlob cache once
+struct PaintBenchBase : public ParagraphBenchBase {
+    static constexpr int kCanvasWidth = 2000;
+    static constexpr int kCanvasHeight = 3000;
+
+    // Lays out the paragraph, verifies line and glyph counts, and warms TextLine::fTextBlobCache
+    // once; SkNoDrawCanvas discards every draw, so only paragraph-side paint work is timed
+    void finishPaintSetup(size_t minLines) {
+        fParagraph->layout(kDefaultWidth);
+        SkASSERT_RELEASE(fParagraph->lineNumber() >= minLines);
+        SkASSERT_RELEASE(fParagraph->unresolvedGlyphs() == 0);
+        fParagraph->paint(&fCanvas, 0, 0);
+    }
+
+    // Measures Paragraph::paint into SkNoDrawCanvas without rasterization or SkPicture growth
+    void onDraw(int loops, SkCanvas*) final {
+        while (loops-- > 0) {
+            fParagraph->paint(&fCanvas, 0, 0);
+        }
+    }
+
+    SkNoDrawCanvas fCanvas{kCanvasWidth, kCanvasHeight};
+};
+
+// Measures steady-state Paragraph::paint of ~1.4 KB of multi-line prose into SkNoDrawCanvas
+struct ParagraphLongPaintBench final : public PaintBenchBase {
+    const char* onGetName() override { return "paragraph_long_paint"; }
+
+    // Lays out English prose once and populates cached SkTextBlobs ahead of timed paint loops
+    void onDelayedSetup() override {
+        if (!this->initEnv(/*enableCache=*/true)) {
+            return;
+        }
+        std::optional<std::string> text =
+                load_english_text(/*minBytes=*/0, /*copies=*/2, SoftHyphens::kNo);
+        if (!text) {
+            return;
+        }
+        TextStyle textStyle = make_text_style();
+        fParagraph = build_single_style_paragraph(
+                *text, make_paragraph_style(textStyle), textStyle, fFonts, fUnicode);
+        this->finishPaintSetup(/*minLines=*/20);
+    }
+};
+
+// Measures Decorations::paint across underline/overline/line-through in solid, dotted, and wavy
+// styles into SkNoDrawCanvas
+struct ParagraphDecorationsPaintBench final : public PaintBenchBase {
+    const char* onGetName() override { return "paragraph_decorations_paint"; }
+
+    // Builds three runs that each carry underline, overline, and line-through
+    void onDelayedSetup() override {
+        if (!this->initEnv(/*enableCache=*/true)) {
+            return;
+        }
+        constexpr char kSentence[] =
+                "Hello world! This is a simple sentence to test drawing. Hello world! "
+                "This is a simple sentence to test drawing.";
+        TextStyle baseStyle = make_text_style();
+        baseStyle.setDecoration(static_cast<TextDecoration>(TextDecoration::kUnderline |
+                                                            TextDecoration::kOverline |
+                                                            TextDecoration::kLineThrough));
+        baseStyle.setDecorationColor(SK_ColorBLACK);
+
+        auto builder = ParagraphBuilder::make(make_paragraph_style(baseStyle), fFonts, fUnicode);
+        for (TextDecorationStyle decorStyle : {TextDecorationStyle::kSolid,
+                                               TextDecorationStyle::kDotted,
+                                               TextDecorationStyle::kWavy}) {
+            TextStyle style = baseStyle;
+            style.setDecorationStyle(decorStyle);
+            builder->pushStyle(style);
+            builder->addText(kSentence, sizeof(kSentence) - 1);
+            builder->pop();
+        }
+        fParagraph = builder->Build();
+        this->finishPaintSetup(/*minLines=*/8);
+    }
+};
+
 }  // namespace
 
 // Pins single-line warm relayout overhead (Flutter txt_benchmarks ShortLayout)
@@ -373,5 +639,20 @@ DEF_BENCH(return new WarmRelayoutBench({
 });)
 
 DEF_BENCH(return new ParagraphCacheHitUnresolvedBench;)
+DEF_BENCH(return new ParagraphLongColdBench;)
+DEF_BENCH(return new ParagraphStyleRunsColdBench;)
+DEF_BENCH(return new ParagraphPlaceholdersColdBench;)
+DEF_BENCH(return new ParagraphFallbackRunsBench("paragraph_fallback_runs_cold_2k",
+                                                1000,
+                                                FallbackTiming::kCold);)
+// Same 128000 code points as the Brooooooklyn/canvas stress test
+DEF_BENCH(return new ParagraphFallbackRunsBench("paragraph_fallback_runs_cold_128k",
+                                                64000,
+                                                FallbackTiming::kCold);)
+DEF_BENCH(return new ParagraphFallbackRunsBench("paragraph_fallback_runs_relayout_128k",
+                                                64000,
+                                                FallbackTiming::kWarmRelayout);)
+DEF_BENCH(return new ParagraphLongPaintBench;)
+DEF_BENCH(return new ParagraphDecorationsPaintBench;)
 
 #endif  // !defined(SK_BUILD_FOR_ANDROID_FRAMEWORK) && !defined(SK_BUILD_FOR_GOOGLE3)
