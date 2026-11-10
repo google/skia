@@ -91,12 +91,16 @@ if (skia_enable_skparagraph && skia_enable_skshaper && skia_enable_skunicode &&
     }
 
     skia_source_set("bench") {
-      if (paragraph_bench_enabled &&
-          (skia_use_icu || skia_use_libgrapheme || skia_use_icu4x)) {
+      # Paragraph benchmarks require ICU directly instead of falling back to libgrapheme, and
+      # TestFontCollection::addFontFromFile requires FreeType, CoreText, or DirectWrite
+      if (paragraph_bench_enabled && skia_use_icu &&
+          (skia_use_freetype || skia_use_fonthost_mac ||
+           skia_enable_fontmgr_win)) {
         testonly = true
         sources = [ "bench/ParagraphBench.cpp" ]
         deps = [
           ":skparagraph",
+          ":utils",
           "../..:skia",
           "../skshaper",
           "../skunicode",
