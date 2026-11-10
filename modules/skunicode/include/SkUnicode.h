@@ -6,6 +6,7 @@
  */
 #ifndef SkUnicode_DEFINED
 #define SkUnicode_DEFINED
+#include "include/core/SkFourByteTag.h"
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkSpan.h"
 #include "include/core/SkString.h"
@@ -119,6 +120,12 @@ class SKUNICODE_API SkUnicode : public SkRefCnt {
         };
 
         enum class BreakType { kWords, kGraphemes, kLines, kSentences };
+        // Bit set of property queries a backend answers; see supportedProperties()
+        enum class SupportedProperties : uint32_t {
+            kNone = 0,
+            kScript = 1 << 0,          // getScript()
+            kNonSpacingMark = 1 << 1,  // isNonSpacingMark()
+        };
         struct LineBreakBefore {
             LineBreakBefore(Position pos, LineBreakType breakType)
               : pos(pos), breakType(breakType) { }
@@ -320,10 +327,29 @@ class SKUNICODE_API SkUnicode : public SkRefCnt {
         }
 
         virtual void reorderVisual(const BidiLevel runLevels[], int levelsCount, int32_t logicalFromVisual[]) = 0;
+
+        // Returns the per-code-point property queries below that this backend answers from
+        // Unicode data. ICU and Apple answer all of them; client, libgrapheme, bidi, ICU4X and
+        // unupdated subclasses default to kNone
+        virtual SupportedProperties supportedProperties() const {
+            return SupportedProperties::kNone;
+        }
+
+        // Returns the ISO 15924 tag of the UAX #24 Script property of a code point: 'Zyyy' for
+        // Common, 'Zinh' for Inherited, and 'Zzzz' for unassigned or out-of-range values.
+        // Without SupportedProperties::kScript every code point returns 'Zzzz'
+        virtual SkFourByteTag getScript(SkUnichar /*unichar*/) {
+            return SkSetFourByteTag('Z', 'z', 'z', 'z');
+        }
+        // Returns true for General_Category Mn (Nonspacing_Mark) and Me (Enclosing_Mark) marks
+        // that take no advance of their own. Without SupportedProperties::kNonSpacingMark every
+        // code point returns false
+        virtual bool isNonSpacingMark(SkUnichar /*unichar*/) { return false; }
 };
 
 namespace sknonstd {
 template <> struct is_bitmask_enum<SkUnicode::CodeUnitFlags> : std::true_type {};
+template <> struct is_bitmask_enum<SkUnicode::SupportedProperties> : std::true_type {};
 }  // namespace sknonstd
 
 #endif // SkUnicode_DEFINED

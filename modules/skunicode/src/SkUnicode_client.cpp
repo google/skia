@@ -95,6 +95,11 @@ public:
 
     ~SkUnicode_client() override = default;
 
+    // Client data carries breaks only, and client builds omit the UCD script and mark tables
+    SupportedProperties supportedProperties() const override { return SupportedProperties::kNone; }
+    SkFourByteTag getScript(SkUnichar) override { return SkSetFourByteTag('Z', 'z', 'z', 'z'); }
+    bool isNonSpacingMark(SkUnichar) override { return false; }
+
     void reset() { fData->reset(); }
     // For SkShaper
     std::unique_ptr<SkBidiIterator> makeBidiIterator(const uint16_t text[], int count,

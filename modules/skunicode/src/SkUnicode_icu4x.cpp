@@ -79,6 +79,11 @@ public:
     bool isRegionalIndicator(SkUnichar utf8) override { return fRegionalIndicator.contains(utf8); }
     bool isIdeographic(SkUnichar utf8) override { return fIdeographic.contains(utf8); }
 
+    // ICU4X has Script and General_Category data, but this backend does not load it yet
+    SupportedProperties supportedProperties() const override { return SupportedProperties::kNone; }
+    SkFourByteTag getScript(SkUnichar) override { return SkSetFourByteTag('Z', 'z', 'z', 'z'); }
+    bool isNonSpacingMark(SkUnichar) override { return false; }
+
     // TODO: is there a check for tabulation
     bool isTabulation(SkUnichar utf8) override {
         return utf8 == '\t';

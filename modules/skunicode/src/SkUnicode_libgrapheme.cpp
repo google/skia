@@ -34,6 +34,11 @@ public:
 
     ~SkUnicode_libgrapheme() override = default;
 
+    // libgrapheme has no Script or General_Category API, and these builds omit the UCD tables
+    SupportedProperties supportedProperties() const override { return SupportedProperties::kNone; }
+    SkFourByteTag getScript(SkUnichar) override { return SkSetFourByteTag('Z', 'z', 'z', 'z'); }
+    bool isNonSpacingMark(SkUnichar) override { return false; }
+
     // For SkShaper
     std::unique_ptr<SkBidiIterator> makeBidiIterator(const uint16_t text[], int count,
                                                      SkBidiIterator::Direction dir) override;

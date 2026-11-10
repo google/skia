@@ -41,6 +41,11 @@ public:
     SkUnicode_bidi() {}
     ~SkUnicode_bidi() override = default;
 
+    // Bidi-only builds omit the UCD script and mark tables
+    SupportedProperties supportedProperties() const override { return SupportedProperties::kNone; }
+    SkFourByteTag getScript(SkUnichar) override { return SkSetFourByteTag('Z', 'z', 'z', 'z'); }
+    bool isNonSpacingMark(SkUnichar) override { return false; }
+
     std::unique_ptr<SkBidiIterator> makeBidiIterator(const uint16_t text[], int count,
                                                      SkBidiIterator::Direction dir) override {
         return fBidiFact->MakeIterator(text, count, dir);
