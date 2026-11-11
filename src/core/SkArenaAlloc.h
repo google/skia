@@ -13,6 +13,7 @@
 #include "include/private/SkAssert.h"
 #include "include/private/SkTFitsIn.h"
 #include "include/private/SkTo.h"
+#include "src/partition_alloc/raw_ptr.h"
 #include "src/partition_alloc/raw_ptr_exclusion.h"
 
 #include <algorithm>
@@ -335,9 +336,9 @@ public:
     bool isEmpty();
 
 private:
-    char* const    fFirstBlock;
-    const uint32_t fFirstSize;
-    const uint32_t fFirstHeapAllocationSize;
+    const raw_ptr<char> fFirstBlock;
+    const uint32_t      fFirstSize;
+    const uint32_t      fFirstHeapAllocationSize;
 };
 
 // Helper for defining allocators with inline/reserved storage.

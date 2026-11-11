@@ -63,7 +63,7 @@ size_t SkWriter32::WriteStringSize(const char* str, size_t len) {
 }
 
 void SkWriter32::growToAtLeast(size_t size) {
-    const bool wasExternal = (fExternal != nullptr) && (fData == fExternal);
+    const bool wasExternal = (fExternal != nullptr) && (fData.get() == fExternal);
 
     fCapacity = 4096 + std::max(size, fCapacity + (fCapacity / 2));
     fData = nullptr;  // fInternal.realloc() may free the block fData points into.

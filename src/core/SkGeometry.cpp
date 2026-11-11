@@ -20,6 +20,7 @@
 #include "src/core/SkPointPriv.h"
 #include "src/core/SkUtils.h"
 #include "src/core/SkVx.h"
+#include "src/partition_alloc/raw_ptr.h"
 
 #include <algorithm>
 #include <array>
@@ -923,7 +924,7 @@ static void test_collaps_duplicates() {
     const SkScalar src5[] = { 0, 1, 1 };
     const SkScalar src6[] = { 0, 1, 2 };
     const struct {
-        const SkScalar* fData;
+        raw_ptr<const SkScalar, AllowPtrArithmetic> fData;
         int fCount;
         int fCollapsedCount;
     } data[] = {
