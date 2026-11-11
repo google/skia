@@ -589,8 +589,9 @@ void MtlCommandBuffer::bindUniformBuffers() {
                         mtlBuffer, storageInfo.fOffset, MtlGraphicsPipeline::kStorageBufferIndex);
             }
         } else if (fBoundStorageFallbackTexture) {
-            id<MTLTexture> mtlTexture =
-                    static_cast<const MtlTexture*>(fBoundStorageFallbackTexture)->mtlTexture();
+            const auto* fallback =
+                    static_cast<const MtlTexture*>(fBoundStorageFallbackTexture.get());
+            id<MTLTexture> mtlTexture = fallback->mtlTexture();
             if (fActiveGraphicsPipeline->vsUsesStorage()) {
                 fActiveRenderCommandEncoder->setVertexTexture(
                         mtlTexture, MtlGraphicsPipeline::kStorageBufferIndex);
