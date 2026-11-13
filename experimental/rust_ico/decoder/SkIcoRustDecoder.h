@@ -38,14 +38,6 @@ SK_API std::unique_ptr<SkCodec> Decode(sk_sp<const SkData>,
                                        SkCodec::Result*,
                                        SkCodecs::DecodeContext = nullptr);
 
-/**
- * Returns the raw, unclamped hotspot from a CUR directory entry, in reported
- * frame coordinates.
- *
- * codec must have been created by SkIcoRustDecoder::Decode().
- */
-SK_API bool GetHotSpot(const SkCodec* codec, int frameIndex, SkIPoint* hotSpot);
-
 struct DefaultImageInfo {
     SkISize dimensions;
     std::optional<SkIPoint> hotSpot;
@@ -55,7 +47,8 @@ struct DefaultImageInfo {
 /**
  * Describes the largest directory entry, preferring higher bit depth on ties.
  * These display dimensions can differ from SkCodec::dimensions(), which bound
- * all entries. hotSpot is present only for cursors. hasCompatibleFrame indicates
+ * all entries. hotSpot is the raw, unclamped hotspot of the default CUR directory
+ * entry, in reported frame coordinates, and is absent for icons. hasCompatibleFrame indicates
  * whether a currently available representation fits the default dimensions.
  * Returns std::nullopt for a null codec.
  *

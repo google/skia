@@ -46,7 +46,6 @@ public:
      */
     static std::unique_ptr<SkCodec> MakeFromStream(std::unique_ptr<SkStream>, Result*);
 
-    bool getHotSpot(int frameIndex, SkIPoint* hotSpot) const;
     SkISize defaultDimensions() const { return fDefaultDimensions; }
     std::optional<SkIPoint> getDefaultHotSpot() const;
     bool defaultImageIsAvailable() const;
@@ -135,7 +134,6 @@ private:
         // Non-null for BMP entries, null for PNG entries.
         sk_sp<const SkData> fBmpEntryData;
         SkISize fReportedFrameSize;
-        SkIPoint fHotSpot;
     };
 
     /**

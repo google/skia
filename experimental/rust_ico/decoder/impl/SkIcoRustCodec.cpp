@@ -180,7 +180,6 @@ std::unique_ptr<SkCodec> SkIcoRustCodec::MakeFromStream(std::unique_ptr<SkStream
         std::unique_ptr<SkCodec> codec;
         sk_sp<const SkData> bmpEntryData;  // Raw entry data for BMP (nullptr for PNG)
         SkISize reportedFrameSize;
-        SkIPoint hotSpot;
         uint16_t bitCount;
         uint32_t directoryIndex;
     };
@@ -267,14 +266,11 @@ std::unique_ptr<SkCodec> SkIcoRustCodec::MakeFromStream(std::unique_ptr<SkStream
         if (nullptr != codec) {
             const SkISize directorySize = SkISize::Make(entry.width == 0 ? 256 : entry.width,
                                                         entry.height == 0 ? 256 : entry.height);
-            const SkIPoint hotSpot = SkIPoint::Make(entry.hotspot_x, entry.hotspot_y);
-
             // Store codec with its bit count for sorting
             entries.push_back({
                     std::move(codec),
                     std::move(bmpData),
                     directorySize,
-                    hotSpot,
                     entry.bit_count,
                     entry.directory_index,
             });
@@ -336,8 +332,7 @@ std::unique_ptr<SkCodec> SkIcoRustCodec::MakeFromStream(std::unique_ptr<SkStream
     for (auto& entry : entries) {
         embeddedImages.push_back({std::move(entry.codec),
                                   std::move(entry.bmpEntryData),
-                                  entry.reportedFrameSize,
-                                  entry.hotSpot});
+                                  entry.reportedFrameSize});
     }
 
     // Canvas-fitting entries sort first, so frame zero supplies the container's
@@ -383,14 +378,6 @@ SkIcoRustCodec::SkIcoRustCodec(SkEncodedInfo&& info,
                 image.fCodec->getInfo().makeDimensions(image.fReportedFrameSize);
         fFrameHolder.appendFrame(i, frameInfo, image.fCodec->getEncodedInfo().alpha());
     }
-}
-
-bool SkIcoRustCodec::getHotSpot(int frameIndex, SkIPoint* hotSpot) const {
-    if (!fIsCursor || !hotSpot || frameIndex < 0 || frameIndex >= SkToInt(fEmbeddedImages.size())) {
-        return false;
-    }
-    *hotSpot = fEmbeddedImages[frameIndex].fHotSpot;
-    return true;
 }
 
 std::optional<SkIPoint> SkIcoRustCodec::getDefaultHotSpot() const {

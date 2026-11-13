@@ -522,12 +522,12 @@ DEF_TEST(RustIcoCodec_cursor_hotspots, r) {
     REPORTER_ASSERT_SUCCESSFUL_CODEC_RESULT(r, result);
     REPORTER_ASSERT(r, icoCodec);
 
-    const SkIPoint kUnchangedHotSpot = SkIPoint::Make(-1, -1);
-    SkIPoint hotSpot = kUnchangedHotSpot;
-    REPORTER_ASSERT(r, !SkIcoRustDecoder::GetHotSpot(nullptr, 0, &hotSpot));
-    REPORTER_ASSERT(r, hotSpot == kUnchangedHotSpot);
-    REPORTER_ASSERT(r, !SkIcoRustDecoder::GetHotSpot(icoCodec.get(), 0, &hotSpot));
-    REPORTER_ASSERT(r, hotSpot == kUnchangedHotSpot);
+    const auto icoInfo = SkIcoRustDecoder::GetDefaultImageInfo(icoCodec.get());
+    REPORTER_ASSERT(r, icoInfo);
+    if (!icoInfo) {
+        return;
+    }
+    REPORTER_ASSERT(r, !icoInfo->hotSpot);
 
     sk_sp<SkData> cursorData = GetResourceAsData("images/color_wheel.cur");
     REPORTER_ASSERT(r, cursorData);
@@ -554,11 +554,15 @@ DEF_TEST(RustIcoCodec_cursor_hotspots, r) {
     if (!cursorCodec) {
         return;
     }
+    const auto cursorInfo = SkIcoRustDecoder::GetDefaultImageInfo(cursorCodec.get());
+    REPORTER_ASSERT(r, cursorInfo);
+    if (!cursorInfo) {
+        return;
+    }
+    REPORTER_ASSERT(r, cursorInfo->hotSpot == SkIPoint::Make(5, 10));
     REPORTER_ASSERT(r, cursorCodec->getFrameCount() == static_cast<int>(entryCount));
     for (int frameIndex = 0; frameIndex < cursorCodec->getFrameCount(); ++frameIndex) {
         const int originalEntryIndex = static_cast<int>(entryCount) - frameIndex - 1;
-        REPORTER_ASSERT(r, SkIcoRustDecoder::GetHotSpot(cursorCodec.get(), frameIndex, &hotSpot));
-        REPORTER_ASSERT(r, hotSpot == SkIPoint::Make(originalEntryIndex + 1, originalEntryIndex + 6));
         SkCodec::FrameInfo frameInfo;
         REPORTER_ASSERT(r, cursorCodec->getFrameInfo(frameIndex, &frameInfo));
         const size_t entryOffset = kDirectoryHeaderSize + originalEntryIndex * kDirectoryEntrySize;
@@ -566,14 +570,6 @@ DEF_TEST(RustIcoCodec_cursor_hotspots, r) {
         const int height = bytes[entryOffset + 1] == 0 ? 256 : bytes[entryOffset + 1];
         REPORTER_ASSERT(r, frameInfo.fFrameRect == SkIRect::MakeWH(width, height));
     }
-
-    hotSpot = kUnchangedHotSpot;
-    REPORTER_ASSERT(r, !SkIcoRustDecoder::GetHotSpot(cursorCodec.get(), -1, &hotSpot));
-    REPORTER_ASSERT(r, hotSpot == kUnchangedHotSpot);
-    REPORTER_ASSERT(r, !SkIcoRustDecoder::GetHotSpot(
-                              cursorCodec.get(), cursorCodec->getFrameCount(), &hotSpot));
-    REPORTER_ASSERT(r, hotSpot == kUnchangedHotSpot);
-    REPORTER_ASSERT(r, !SkIcoRustDecoder::GetHotSpot(cursorCodec.get(), 0, nullptr));
 
     const auto writeU32 = [](uint8_t* ptr, uint32_t value) {
         ptr[0] = static_cast<uint8_t>(value);
@@ -601,8 +597,12 @@ DEF_TEST(RustIcoCodec_cursor_hotspots, r) {
         return;
     }
     REPORTER_ASSERT(r, completeAfterPartial->getFrameCount() == static_cast<int>(entryCount));
-    REPORTER_ASSERT(r, SkIcoRustDecoder::GetHotSpot(completeAfterPartial.get(), 0, &hotSpot));
-    REPORTER_ASSERT(r, hotSpot == SkIPoint::Make(5, 10));
+    const auto completeInfo = SkIcoRustDecoder::GetDefaultImageInfo(completeAfterPartial.get());
+    REPORTER_ASSERT(r, completeInfo);
+    if (!completeInfo) {
+        return;
+    }
+    REPORTER_ASSERT(r, completeInfo->hotSpot == cursorInfo->hotSpot);
 
     sk_sp<SkData> zeroHotSpotData = SkData::MakeWithCopy(cursorData->data(), cursorData->size());
     auto* zeroBytes = static_cast<uint8_t*>(zeroHotSpotData->writable_data());
@@ -616,8 +616,6 @@ DEF_TEST(RustIcoCodec_cursor_hotspots, r) {
     if (!zeroHotSpotCodec) {
         return;
     }
-    REPORTER_ASSERT(r, SkIcoRustDecoder::GetHotSpot(zeroHotSpotCodec.get(), 0, &hotSpot));
-    REPORTER_ASSERT(r, hotSpot == SkIPoint::Make(0, 0));
     const auto zeroInfo = SkIcoRustDecoder::GetDefaultImageInfo(zeroHotSpotCodec.get());
     REPORTER_ASSERT(r, zeroInfo);
     if (!zeroInfo) {
@@ -627,8 +625,8 @@ DEF_TEST(RustIcoCodec_cursor_hotspots, r) {
     REPORTER_ASSERT(r, zeroInfo->hotSpot == SkIPoint::Make(0, 0));
 
     // Build two equal-quality entries whose payload offsets are the reverse of
-    // their directory order. Equal-quality frames retain directory order, and
-    // each frame must retain the hotspot from its own directory record.
+    // their directory order. The default hotspot must come from the first
+    // directory entry, not the first payload.
     const uint8_t* sourceEntry = bytes + kDirectoryHeaderSize;
     const uint32_t sourcePayloadSize = read_ico_u32(sourceEntry + 8);
     const uint32_t sourcePayloadOffset = read_ico_u32(sourceEntry + 12);
@@ -668,10 +666,6 @@ DEF_TEST(RustIcoCodec_cursor_hotspots, r) {
         return;
     }
     REPORTER_ASSERT(r, equalQualityCodec->getFrameCount() == 2);
-    REPORTER_ASSERT(r, SkIcoRustDecoder::GetHotSpot(equalQualityCodec.get(), 0, &hotSpot));
-    REPORTER_ASSERT(r, hotSpot == SkIPoint::Make(40, 41));
-    REPORTER_ASSERT(r, SkIcoRustDecoder::GetHotSpot(equalQualityCodec.get(), 1, &hotSpot));
-    REPORTER_ASSERT(r, hotSpot == SkIPoint::Make(20, 21));
     const auto defaultInfo = SkIcoRustDecoder::GetDefaultImageInfo(equalQualityCodec.get());
     REPORTER_ASSERT(r, defaultInfo);
     if (!defaultInfo) {
@@ -700,22 +694,18 @@ DEF_TEST(RustIcoCodec_cursor_hotspots, r) {
     if (!skippedEntryCodec) {
         return;
     }
-    const SkIPoint kExpectedHotSpots[] = {
-            SkIPoint::Make(4, 9),
-            SkIPoint::Make(3, 8),
-            SkIPoint::Make(2, 7),
-            SkIPoint::Make(1, 6),
-    };
-    REPORTER_ASSERT(
-            r,
-            skippedEntryCodec->getFrameCount() == static_cast<int>(std::size(kExpectedHotSpots)));
+    REPORTER_ASSERT(r, skippedEntryCodec->getFrameCount() == static_cast<int>(entryCount) - 1);
     SkCodec::FrameInfo fallbackFrameInfo;
     REPORTER_ASSERT(r, skippedEntryCodec->getFrameInfo(0, &fallbackFrameInfo));
     REPORTER_ASSERT(r, fallbackFrameInfo.fFrameRect == SkIRect::MakeWH(64, 64));
-    for (int frameIndex = 0; frameIndex < skippedEntryCodec->getFrameCount(); ++frameIndex) {
-        REPORTER_ASSERT(r, SkIcoRustDecoder::GetHotSpot(skippedEntryCodec.get(), frameIndex, &hotSpot));
-        REPORTER_ASSERT(r, hotSpot == kExpectedHotSpots[frameIndex]);
+    const auto skippedInfo = SkIcoRustDecoder::GetDefaultImageInfo(skippedEntryCodec.get());
+    REPORTER_ASSERT(r, skippedInfo);
+    if (!skippedInfo) {
+        return;
     }
+    REPORTER_ASSERT(r, skippedInfo->hotSpot == cursorInfo->hotSpot);
+    REPORTER_ASSERT(r, skippedInfo->dimensions == cursorInfo->dimensions);
+    REPORTER_ASSERT(r, skippedInfo->hasCompatibleFrame);
 }
 
 // Table-based test for handling invalid/corrupted ICO files.
