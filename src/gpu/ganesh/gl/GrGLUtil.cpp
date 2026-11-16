@@ -223,8 +223,13 @@ static GrGLRenderer get_renderer(const char* rendererString, const GrGLExtension
                                            : GrGLRenderer::kAdreno4xx_other;
             }
             if (adrenoNumber < 600) {
-                return adrenoNumber == 530 ? GrGLRenderer::kAdreno530
-                                           : GrGLRenderer::kAdreno5xx_other;
+                if (adrenoNumber == 508) {
+                    return GrGLRenderer::kAdreno508;
+                }
+                if (adrenoNumber == 530) {
+                    return GrGLRenderer::kAdreno530;
+                }
+                return GrGLRenderer::kAdreno5xx_other;
             }
             if (adrenoNumber < 700) {
                 if (adrenoNumber == 615) {

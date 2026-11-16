@@ -164,6 +164,7 @@ enum class GrGLRenderer {
     kAdreno3xx,
     kAdreno430,
     kAdreno4xx_other,
+    kAdreno508,
     kAdreno530,
     kAdreno5xx_other,
     kAdreno615,  // Pixel3a
