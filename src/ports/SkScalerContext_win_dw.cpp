@@ -21,6 +21,7 @@
 #include "include/core/SkOpenTypeSVGDecoder.h"
 #include "include/core/SkPath.h"
 #include "include/core/SkPictureRecorder.h"
+#include "include/core/SkSamplingOptions.h"
 #include "include/core/SkSpan.h"
 #include "include/effects/SkGradient.h"
 #include "include/private/SkMutex.h"
@@ -2382,7 +2383,8 @@ bool SkScalerContext_DW::drawPngImage(const SkGlyph& glyph, SkCanvas& canvas) {
     SkScalar ratio = fTextSizeRender / glyphData.pixelsPerEm;
     canvas.scale(ratio, ratio);
     canvas.translate(-glyphData.horizontalLeftOrigin.x, -glyphData.horizontalLeftOrigin.y);
-    canvas.drawImage(image, 0, 0);
+    SkSamplingOptions sampling(SkFilterMode::kLinear, SkMipmapMode::kNearest);
+    canvas.drawImage(image, 0, 0, sampling);
     return true;
 }
 
