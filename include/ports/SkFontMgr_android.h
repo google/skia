@@ -42,7 +42,10 @@ struct SkFontMgr_Android_CustomFonts {
     bool fIsolated;
 };
 
-/** Create a font manager for Android. If 'custom' is NULL, use only system fonts. */
+/** Create a font manager for Android. If 'custom' is NULL, use only system fonts.
+ *  When custom == nullptr or !custom->fIsolated, typefaces realize lazily and
+ *  scanner must be thread-safe.
+ */
 SK_API sk_sp<SkFontMgr> SkFontMgr_New_Android(const SkFontMgr_Android_CustomFonts* custom,
                                               std::unique_ptr<SkFontScanner> scanner);
 #endif // SkFontMgr_android_DEFINED

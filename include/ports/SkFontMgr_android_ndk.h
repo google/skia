@@ -20,6 +20,7 @@ class SkFontScanner;
 
     The Android NDK Font API only works correctly in an Android Application process.
     If running in a bare executable (for testing or the like) it will use the legacy fonts.xml data.
+    When cacheFontFiles is false, typefaces realize lazily and scanner must be thread-safe.
  */
 SK_API sk_sp<SkFontMgr> SkFontMgr_New_AndroidNDK(bool cacheFontFiles,
                                                  std::unique_ptr<SkFontScanner> scanner);

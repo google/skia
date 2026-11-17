@@ -8,9 +8,12 @@
 #include "include/core/SkBitmap.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColor.h"
+#include "include/core/SkData.h"
 #include "include/core/SkFont.h"
 #include "include/core/SkFontArguments.h"
 #include "include/core/SkFontMgr.h"
+#include "include/core/SkFontParameters.h"
+#include "include/core/SkFontScanner.h"
 #include "include/core/SkFontStyle.h"
 #include "include/core/SkPaint.h"
 #include "include/core/SkPoint.h"
@@ -25,30 +28,48 @@
 #include "include/private/SkFixed.h"
 #include "include/private/SkTArray.h"
 #include "include/private/SkTDArray.h"
+#include "src/core/SkAdvancedTypefaceMetrics.h"
+#include "src/core/SkFontDescriptor.h"
 #include "src/core/SkOSFile.h"
+#include "src/core/SkScalerContext.h"
 #include "src/core/SkTHash.h"
 #include "src/ports/SkFontMgr_android_parser.h"
+#include "src/ports/SkTypeface_proxy.h"
 #include "tests/Test.h"
 #include "tools/Resources.h"
 #include "tools/flags/CommandLineFlags.h"
 
 #ifdef SK_TYPEFACE_FACTORY_FONTATIONS
 #include "include/ports/SkFontScanner_Fontations.h"
+#include "src/ports/SkTypeface_fontations_factory.h"
 #endif
 #ifdef SK_TYPEFACE_FACTORY_FREETYPE
 #include "include/ports/SkFontScanner_FreeType.h"
+#include "src/ports/SkTypeface_FreeType.h"
 #endif
 
 #include <algorithm>
 #include <array>
 #include <climits>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
+#include <initializer_list>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
+
+#ifdef SK_TYPEFACE_FACTORY_FONTATIONS
+static_assert(SkTypeface_proxy::UnicodeCoverage::kFontationsFactoryId ==
+              SkTypefaces::Fontations::FactoryId);
+#endif
+#ifdef SK_TYPEFACE_FACTORY_FREETYPE
+static_assert(SkTypeface_proxy::UnicodeCoverage::kFreeTypeFactoryId ==
+              SkTypeface_FreeType::FactoryId);
+#endif
 
 DECLARE_bool(verboseFontMgr)
 
@@ -618,4 +639,938 @@ DEF_TEST_SCANNERS(FontMgrAndroidSystemFallbackFor, reporter) {
         "sans-serif", SkFontStyle(), nullptr, 0, '!'));
 
     REPORTER_ASSERT(reporter, typeface->fontStyle() == SkFontStyle::Bold());
+}
+
+namespace {
+
+class CountingScanner final : public SkFontScanner {
+public:
+    CountingScanner(std::unique_ptr<SkFontScanner> inner,
+                    int* makeCount,
+                    std::vector<const void*>* memoryBases = nullptr)
+            : fInner(std::move(inner))
+            , fMakeCount(makeCount)
+            , fMemoryBases(memoryBases) {}
+
+    bool scanFile(SkStreamAsset* stream, int* numFaces) const override {
+        return fInner->scanFile(stream, numFaces);
+    }
+    bool scanFace(SkStreamAsset* stream, int faceIndex, int* numInstances) const override {
+        return fInner->scanFace(stream, faceIndex, numInstances);
+    }
+    bool scanInstance(SkStreamAsset* stream,
+                      int faceIndex,
+                      int instanceIndex,
+                      SkString* name,
+                      SkFontStyle* style,
+                      bool* isFixedPitch,
+                      AxisDefinitions* axes,
+                      VariationPosition* position) const override {
+        return fInner->scanInstance(
+                stream, faceIndex, instanceIndex, name, style, isFixedPitch, axes, position);
+    }
+    sk_sp<SkTypeface> MakeFromStream(std::unique_ptr<SkStreamAsset> stream,
+                                     const SkFontArguments& args) const override {
+        ++(*fMakeCount);
+        if (fMemoryBases) {
+            fMemoryBases->push_back(stream ? stream->getMemoryBase() : nullptr);
+        }
+        return fInner->MakeFromStream(std::move(stream), args);
+    }
+    SkFourByteTag getFactoryId() const override { return fInner->getFactoryId(); }
+
+private:
+    std::unique_ptr<SkFontScanner> fInner;
+    int* fMakeCount;
+    std::vector<const void*>* fMemoryBases;
+};
+
+class FailingLazyProxy final : public SkTypeface_proxy {
+public:
+    explicit FailingLazyProxy(std::shared_ptr<const SkFontScanner> scanner)
+            : SkTypeface_proxy(
+                      LazyDescriptor{
+                              sk_make_sp<SharedLazyStream>(
+                                      SkString("/nonexistent/missing_font.ttf")),
+                              0,
+                              {},
+                              std::move(scanner)},
+                      SkFontStyle(),
+                      false) {}
+};
+
+static sk_sp<SkFontMgr> create_counting_font_mgr(
+        skiatest::Reporter* reporter,
+        std::unique_ptr<SkFontScanner> scanner,
+        bool isolated,
+        int* makeCount,
+        std::vector<const void*>* memoryBases = nullptr) {
+    constexpr char fontsXmlFilename[] = "fonts/fonts.xml";
+    SkString basePath = GetResourcePath("fonts/");
+    SkString fontsXml = GetResourcePath(fontsXmlFilename);
+
+    if (!sk_exists(fontsXml.c_str())) {
+        ERRORF(reporter, "file missing: %s\n", fontsXmlFilename);
+        return nullptr;
+    }
+
+    SkFontMgr_Android_CustomFonts custom;
+    custom.fSystemFontUse = SkFontMgr_Android_CustomFonts::kOnlyCustom;
+    custom.fBasePath = basePath.c_str();
+    custom.fFontsXml = fontsXml.c_str();
+    custom.fFallbackFontsXml = nullptr;
+    custom.fIsolated = isolated;
+
+    return SkFontMgr_New_Android(
+            &custom,
+            std::make_unique<CountingScanner>(std::move(scanner), makeCount, memoryBases));
+}
+
+}  // namespace
+
+DEF_TEST_SCANNERS(FontMgrAndroidLazyCacheFontFiles, reporter) {
+    int lazyMakeCount = 0;
+    sk_sp<SkFontMgr> lazyMgr =
+            create_counting_font_mgr(reporter, std::move(fs), false, &lazyMakeCount);
+    if (!lazyMgr) {
+        return;
+    }
+    const int startupCount = lazyMakeCount;
+    REPORTER_ASSERT(reporter, startupCount > 0);
+
+    sk_sp<SkTypeface> hangingS(lazyMgr->legacyMakeTypeface("HangingS", SkFontStyle()));
+    sk_sp<SkTypeface> spider(lazyMgr->legacyMakeTypeface("Spider", SkFontStyle()));
+    REPORTER_ASSERT(reporter, hangingS != nullptr);
+    REPORTER_ASSERT(reporter, spider != nullptr);
+    // Matching metadata alone must not realize the underlying typeface.
+    SkString hangingSResource;
+    REPORTER_ASSERT(reporter, hangingS->getResourceName(&hangingSResource) == 1);
+    REPORTER_ASSERT(reporter, !hangingSResource.isEmpty());
+    REPORTER_ASSERT(reporter, lazyMakeCount == startupCount);
+
+    // Uncovered fallback sweeps must not latch unrealized faces and must cache
+    // coverage across sibling proxies (Bold hits Distortable.ttf#0 via findCoverage).
+    REPORTER_ASSERT(reporter,
+                    lazyMgr->matchFamilyStyleCharacter(
+                            "serif", SkFontStyle(), nullptr, 0, 0xE000) == nullptr);
+    REPORTER_ASSERT(reporter, lazyMakeCount > startupCount);
+    const int afterMissCount = lazyMakeCount;
+    REPORTER_ASSERT(reporter,
+                    lazyMgr->matchFamilyStyleCharacter(
+                            "serif", SkFontStyle::Bold(), nullptr, 0, 0xE001) == nullptr);
+    REPORTER_ASSERT(reporter, lazyMakeCount == afterMissCount);
+
+    // First glyph query realizes only the queried typeface, then SkOnce caches it.
+    REPORTER_ASSERT(reporter, hangingS->countGlyphs() > 0);
+    REPORTER_ASSERT(reporter, lazyMakeCount == afterMissCount + 1);
+    REPORTER_ASSERT(reporter, hangingS->countGlyphs() > 0);
+    REPORTER_ASSERT(reporter, lazyMakeCount == afterMissCount + 1);
+
+    SkFont font(hangingS, 20.0f);
+    REPORTER_ASSERT(reporter, font.measureText("A", 1, SkTextEncoding::kUTF8) > 0);
+    REPORTER_ASSERT(reporter, lazyMakeCount == afterMissCount + 1);
+
+    // Lazy typeface must remain valid after its owning SkFontMgr is released,
+    // including copyTableData() on an unrealized proxy.
+    lazyMgr.reset();
+    sk_sp<SkData> headTable = spider->copyTableData(SkSetFourByteTag('h', 'e', 'a', 'd'));
+    REPORTER_ASSERT(reporter, headTable && headTable->size() > 0);
+    REPORTER_ASSERT(reporter, lazyMakeCount == afterMissCount + 2);
+    REPORTER_ASSERT(reporter, spider->countGlyphs() > 0);
+    REPORTER_ASSERT(reporter, lazyMakeCount == afterMissCount + 2);
+}
+
+DEF_TEST_SCANNERS(FontMgrAndroidEagerIsolatedCacheFontFiles, reporter) {
+    int eagerMakeCount = 0;
+    sk_sp<SkFontMgr> eagerMgr =
+            create_counting_font_mgr(reporter, std::move(fs), true, &eagerMakeCount);
+    if (!eagerMgr) {
+        return;
+    }
+    const int startupCount = eagerMakeCount;
+    REPORTER_ASSERT(reporter, startupCount > 0);
+
+    sk_sp<SkTypeface> hangingS(eagerMgr->legacyMakeTypeface("HangingS", SkFontStyle()));
+    REPORTER_ASSERT(reporter, hangingS != nullptr);
+    REPORTER_ASSERT(reporter, hangingS->countGlyphs() > 0);
+    REPORTER_ASSERT(reporter, eagerMakeCount == startupCount);
+}
+
+DEF_TEST_SCANNERS(FontMgrAndroidLazySharedStreamTTC, reporter) {
+    int lazyMakeCount = 0;
+    std::vector<const void*> makeBases;
+    sk_sp<SkFontMgr> lazyMgr =
+            create_counting_font_mgr(reporter, std::move(fs), false, &lazyMakeCount, &makeBases);
+    if (!lazyMgr) {
+        return;
+    }
+    const size_t startupCalls = makeBases.size();
+    REPORTER_ASSERT(reporter, startupCalls > 0);
+
+    // Collect both faces backed by fonts/test.ttc across the unnamed fallback style sets.
+    std::vector<sk_sp<SkTypeface>> ttcFaces;
+    for (unsigned i = 0; i < 32u; ++i) {
+        SkString fallbackName;
+        fallbackName.printf("%.2x##fallback", i);
+        sk_sp<SkFontStyleSet> candidate = lazyMgr->matchFamily(fallbackName.c_str());
+        if (!candidate) {
+            continue;
+        }
+        for (int j = 0; j < candidate->count(); ++j) {
+            if (sk_sp<SkTypeface> face = candidate->createTypeface(j)) {
+                ttcFaces.push_back(std::move(face));
+            }
+        }
+    }
+    REPORTER_ASSERT(reporter, ttcFaces.size() == 2);
+    if (ttcFaces.size() != 2) {
+        return;
+    }
+
+    sk_sp<SkTypeface> face0 = ttcFaces[0];
+    sk_sp<SkTypeface> face1 = ttcFaces[1];
+    REPORTER_ASSERT(reporter, makeBases.size() == startupCalls);
+
+    REPORTER_ASSERT(reporter, face0->countGlyphs() > 0);
+    REPORTER_ASSERT(reporter, makeBases.size() == startupCalls + 1);
+    REPORTER_ASSERT(reporter, face1->countGlyphs() > 0);
+    REPORTER_ASSERT(reporter, makeBases.size() == startupCalls + 2);
+
+    // Sibling collection faces must duplicate and share the same mmap-backed stream.
+    REPORTER_ASSERT(reporter, makeBases[startupCalls] != nullptr);
+    REPORTER_ASSERT(reporter, makeBases[startupCalls + 1] != nullptr);
+    REPORTER_ASSERT(reporter, makeBases[startupCalls] == makeBases[startupCalls + 1]);
+    int ttcIdx0 = -1;
+    int ttcIdx1 = -1;
+    std::unique_ptr<SkStreamAsset> s0 = face0->openStream(&ttcIdx0);
+    std::unique_ptr<SkStreamAsset> s1 = face1->openStream(&ttcIdx1);
+    REPORTER_ASSERT(reporter, s0 && s1);
+    REPORTER_ASSERT(reporter, ttcIdx0 == 0 && ttcIdx1 == 1);
+    if (s0 && s1) {
+        REPORTER_ASSERT(reporter, s0->getMemoryBase() != nullptr);
+        REPORTER_ASSERT(reporter, s1->getMemoryBase() != nullptr);
+        REPORTER_ASSERT(reporter, s0->getMemoryBase() == s1->getMemoryBase());
+    }
+}
+
+DEF_TEST_SCANNERS(FontMgrAndroidLazyCoveredFallback, reporter) {
+    int lazyMakeCount = 0;
+    sk_sp<SkFontMgr> lazyMgr =
+            create_counting_font_mgr(reporter, std::move(fs), false, &lazyMakeCount);
+    if (!lazyMgr) {
+        return;
+    }
+    const int startupCount = lazyMakeCount;
+    REPORTER_ASSERT(reporter, startupCount > 0);
+
+    sk_sp<SkTypeface> em(lazyMgr->legacyMakeTypeface("Em", SkFontStyle()));
+    sk_sp<SkTypeface> hangingS(lazyMgr->legacyMakeTypeface("HangingS", SkFontStyle()));
+    sk_sp<SkTypeface> spider(lazyMgr->legacyMakeTypeface("Spider", SkFontStyle()));
+    sk_sp<SkTypeface> funkster(lazyMgr->legacyMakeTypeface("Funkster", SkFontStyle()));
+    REPORTER_ASSERT(reporter, em && hangingS && spider && funkster);
+    REPORTER_ASSERT(reporter, lazyMakeCount == startupCount);
+
+    // Matching a late fallback glyph latches only the matched face; earlier missed
+    // faces stay unlatched (with coverage cached) and unvisited faces stay lazy.
+    sk_sp<SkTypeface> matchedSpider(
+            lazyMgr->matchFamilyStyleCharacter("serif", SkFontStyle(), nullptr, 0, 0xF021));
+    REPORTER_ASSERT(reporter, matchedSpider != nullptr);
+    REPORTER_ASSERT(reporter, matchedSpider->uniqueID() == spider->uniqueID());
+    const int afterSpiderMatch = lazyMakeCount;
+    REPORTER_ASSERT(reporter, afterSpiderMatch > startupCount);
+
+    // Repeating the late fallback query reuses cached coverage for earlier faces
+    // and the latched matched typeface, incurring zero MakeFromStream calls.
+    sk_sp<SkTypeface> matchedSpiderRepeat(
+            lazyMgr->matchFamilyStyleCharacter("serif", SkFontStyle(), nullptr, 0, 0xF021));
+    REPORTER_ASSERT(reporter, matchedSpiderRepeat != nullptr);
+    REPORTER_ASSERT(reporter, matchedSpiderRepeat->uniqueID() == spider->uniqueID());
+    REPORTER_ASSERT(reporter, lazyMakeCount == afterSpiderMatch);
+
+    // Spider stays latched on subsequent queries.
+    REPORTER_ASSERT(reporter, spider->countGlyphs() > 0);
+    REPORTER_ASSERT(reporter, lazyMakeCount == afterSpiderMatch);
+
+    // Earlier missed faces skipped Spider via cached coverage, realizing only the
+    // new match (+1 MakeFromStream total across all earlier faces).
+    sk_sp<SkTypeface> matchedS(
+            lazyMgr->matchFamilyStyleCharacter("serif", SkFontStyle(), nullptr, 0, 'S'));
+    REPORTER_ASSERT(reporter, matchedS != nullptr);
+    REPORTER_ASSERT(reporter, matchedS->uniqueID() == hangingS->uniqueID());
+    const int afterSMatch = lazyMakeCount;
+    REPORTER_ASSERT(reporter, afterSMatch == afterSpiderMatch + 1);
+
+    // Missed Em and unvisited Funkster remained unlatched until directly queried.
+    REPORTER_ASSERT(reporter, em->countGlyphs() > 0);
+    REPORTER_ASSERT(reporter, lazyMakeCount == afterSMatch + 1);
+    REPORTER_ASSERT(reporter, funkster->countGlyphs() > 0);
+    REPORTER_ASSERT(reporter, lazyMakeCount == afterSMatch + 2);
+}
+
+DEF_TEST_SCANNERS(SkTypefaceProxyFailedRealizeFallback, reporter) {
+    std::shared_ptr<const SkFontScanner> scanner(std::move(fs));
+    auto emptyProxy = sk_make_sp<FailingLazyProxy>(scanner);
+    // Probe hasCharacter() before countGlyphs() to cover the unrealized failure latch.
+    REPORTER_ASSERT(reporter, !emptyProxy->hasCharacter('a'));
+    REPORTER_ASSERT(reporter, !emptyProxy->hasCharacter('a'));
+    REPORTER_ASSERT(reporter, emptyProxy->countGlyphs() == 0);
+    SkFont font(emptyProxy, 12.0f);
+    REPORTER_ASSERT(reporter, font.measureText("a", 1, SkTextEncoding::kUTF8) == 0);
+
+    // Probe copyTableData() directly on a fresh unrealized failing proxy.
+    auto copyProxy = sk_make_sp<FailingLazyProxy>(std::move(scanner));
+    REPORTER_ASSERT(reporter, copyProxy->copyTableData(SkSetFourByteTag('h', 'e', 'a', 'd')) ==
+                                      nullptr);
+    REPORTER_ASSERT(reporter, copyProxy->countGlyphs() == 0);
+}
+
+namespace {
+
+void append_be16(std::vector<uint8_t>& out, uint16_t v) {
+    out.push_back(static_cast<uint8_t>((v >> 8) & 0xFFu));
+    out.push_back(static_cast<uint8_t>(v & 0xFFu));
+}
+
+void append_be32(std::vector<uint8_t>& out, uint32_t v) {
+    out.push_back(static_cast<uint8_t>((v >> 24) & 0xFFu));
+    out.push_back(static_cast<uint8_t>((v >> 16) & 0xFFu));
+    out.push_back(static_cast<uint8_t>((v >> 8) & 0xFFu));
+    out.push_back(static_cast<uint8_t>(v & 0xFFu));
+}
+
+struct CmapSubtableSpec {
+    uint16_t platformId;
+    uint16_t encodingId;
+    std::vector<uint8_t> bytes;
+};
+
+std::vector<uint8_t> build_cmap_table(const std::vector<CmapSubtableSpec>& subtables) {
+    std::vector<uint8_t> out;
+    append_be16(out, 0);
+    append_be16(out, static_cast<uint16_t>(subtables.size()));
+    uint32_t offset = 4 + static_cast<uint32_t>(subtables.size()) * 8;
+    for (const auto& s : subtables) {
+        append_be16(out, s.platformId);
+        append_be16(out, s.encodingId);
+        append_be32(out, offset);
+        offset += static_cast<uint32_t>(s.bytes.size());
+    }
+    for (const auto& s : subtables) {
+        out.insert(out.end(), s.bytes.begin(), s.bytes.end());
+    }
+    return out;
+}
+
+struct Fmt4Seg {
+    uint16_t start;
+    uint16_t end;
+    uint16_t delta;
+    uint16_t rangeOff;
+};
+
+std::vector<uint8_t> build_cmap_format4(std::initializer_list<Fmt4Seg> segs,
+                                        std::initializer_list<uint16_t> glyphArray = {},
+                                        bool appendSentinel = true) {
+    std::vector<Fmt4Seg> all(segs);
+    if (appendSentinel) {
+        all.push_back({0xFFFFu, 0xFFFFu, 1u, 0u});
+    }
+    const uint16_t segCount = static_cast<uint16_t>(all.size());
+    const uint16_t segCountX2 = static_cast<uint16_t>(segCount * 2u);
+    uint16_t maxPow2 = 1;
+    uint16_t entrySelector = 0;
+    while (static_cast<uint16_t>(maxPow2 * 2u) <= segCount) {
+        maxPow2 = static_cast<uint16_t>(maxPow2 * 2u);
+        ++entrySelector;
+    }
+    const uint16_t searchRange = static_cast<uint16_t>(maxPow2 * 2u);
+    const uint16_t rangeShift = static_cast<uint16_t>(segCountX2 - searchRange);
+    const uint16_t length = static_cast<uint16_t>(16u + segCount * 8u + glyphArray.size() * 2u);
+
+    std::vector<uint8_t> out;
+    append_be16(out, 4);
+    append_be16(out, length);
+    append_be16(out, 0);
+    append_be16(out, segCountX2);
+    append_be16(out, searchRange);
+    append_be16(out, entrySelector);
+    append_be16(out, rangeShift);
+    for (const auto& s : all) {
+        append_be16(out, s.end);
+    }
+    append_be16(out, 0);
+    for (const auto& s : all) {
+        append_be16(out, s.start);
+    }
+    for (const auto& s : all) {
+        append_be16(out, s.delta);
+    }
+    for (const auto& s : all) {
+        append_be16(out, s.rangeOff);
+    }
+    for (uint16_t gid : glyphArray) {
+        append_be16(out, gid);
+    }
+    return out;
+}
+
+std::vector<uint8_t> build_cmap_format4_simple(
+        std::initializer_list<std::pair<uint16_t, uint16_t>> ranges) {
+    std::vector<Fmt4Seg> segs;
+    for (auto [lo, hi] : ranges) {
+        segs.push_back({lo, hi, static_cast<uint16_t>(1u - lo), 0u});
+    }
+    segs.push_back({0xFFFFu, 0xFFFFu, 1u, 0u});
+    const uint16_t segCount = static_cast<uint16_t>(segs.size());
+    const uint16_t segCountX2 = static_cast<uint16_t>(segCount * 2u);
+    uint16_t maxPow2 = 1;
+    uint16_t entrySelector = 0;
+    while (static_cast<uint16_t>(maxPow2 * 2u) <= segCount) {
+        maxPow2 = static_cast<uint16_t>(maxPow2 * 2u);
+        ++entrySelector;
+    }
+    const uint16_t searchRange = static_cast<uint16_t>(maxPow2 * 2u);
+    const uint16_t rangeShift = static_cast<uint16_t>(segCountX2 - searchRange);
+
+    std::vector<uint8_t> out;
+    append_be16(out, 4);
+    append_be16(out, static_cast<uint16_t>(16u + segCount * 8u));
+    append_be16(out, 0);
+    append_be16(out, segCountX2);
+    append_be16(out, searchRange);
+    append_be16(out, entrySelector);
+    append_be16(out, rangeShift);
+    for (const auto& s : segs) {
+        append_be16(out, s.end);
+    }
+    append_be16(out, 0);
+    for (const auto& s : segs) {
+        append_be16(out, s.start);
+    }
+    for (const auto& s : segs) {
+        append_be16(out, s.delta);
+    }
+    for (const auto& s : segs) {
+        append_be16(out, s.rangeOff);
+    }
+    return out;
+}
+
+std::vector<uint8_t> build_cmap_format6(uint16_t firstCode,
+                                        std::initializer_list<uint16_t> glyphIds) {
+    std::vector<uint8_t> out;
+    const uint16_t count = static_cast<uint16_t>(glyphIds.size());
+    append_be16(out, 6);
+    append_be16(out, static_cast<uint16_t>(10u + count * 2u));
+    append_be16(out, 0);
+    append_be16(out, firstCode);
+    append_be16(out, count);
+    for (uint16_t gid : glyphIds) {
+        append_be16(out, gid);
+    }
+    return out;
+}
+
+struct Fmt12Group {
+    uint32_t start;
+    uint32_t end;
+    uint32_t gid;
+};
+
+std::vector<uint8_t> build_cmap_format12_or_13(uint16_t format,
+                                               std::initializer_list<Fmt12Group> groups) {
+    std::vector<uint8_t> out;
+    const uint32_t count = static_cast<uint32_t>(groups.size());
+    append_be16(out, format);
+    append_be16(out, 0);
+    append_be32(out, 16u + count * 12u);
+    append_be32(out, 0);
+    append_be32(out, count);
+    for (const auto& g : groups) {
+        append_be32(out, g.start);
+        append_be32(out, g.end);
+        append_be32(out, g.gid);
+    }
+    return out;
+}
+
+std::vector<uint8_t> build_cmap_format10(uint32_t startChar,
+                                         std::initializer_list<uint16_t> glyphIds) {
+    std::vector<uint8_t> out;
+    const uint32_t count = static_cast<uint32_t>(glyphIds.size());
+    append_be16(out, 10);
+    append_be16(out, 0);
+    append_be32(out, 20u + count * 2u);
+    append_be32(out, 0);
+    append_be32(out, startChar);
+    append_be32(out, count);
+    for (uint16_t gid : glyphIds) {
+        append_be16(out, gid);
+    }
+    return out;
+}
+
+sk_sp<SkData> build_minimal_sfnt(const std::vector<uint8_t>& cmapTable) {
+    constexpr uint16_t kNumGlyphs = 16;
+    std::vector<uint8_t> glyf(4, 0);
+    std::vector<uint8_t> head(54, 0);
+    head[1] = 1;  // version 1.0
+    head[12] = 0x5Fu;
+    head[13] = 0x0Fu;
+    head[14] = 0x3Cu;
+    head[15] = 0xF5u;  // magicNumber
+    head[17] = 0x03u;  // flags
+    head[18] = 0x03u;
+    head[19] = 0xE8u;  // unitsPerEm = 1000
+
+    std::vector<uint8_t> hhea(36, 0);
+    hhea[1] = 1;       // version 1.0
+    hhea[4] = 0x03u;
+    hhea[5] = 0x20u;   // ascender = 800
+    hhea[6] = 0xFFu;
+    hhea[7] = 0x38u;   // descender = -200
+    hhea[35] = 1;      // numberOfHMetrics = 1
+
+    std::vector<uint8_t> hmtx(4 + (kNumGlyphs - 1) * 2, 0);
+    hmtx[0] = 0x01u;
+    hmtx[1] = 0xF4u;  // advanceWidth = 500
+
+    std::vector<uint8_t> loca((kNumGlyphs + 1) * 2, 0);
+
+    std::vector<uint8_t> maxp(32, 0);
+    maxp[1] = 1;  // version 1.0
+    maxp[5] = static_cast<uint8_t>(kNumGlyphs);
+
+    std::vector<uint8_t> name(6, 0);
+    name[5] = 6;  // stringOffset = 6
+
+    std::vector<uint8_t> post(32, 0);
+    post[1] = 3;  // version 3.0
+
+    struct Table {
+        uint32_t tag;
+        const std::vector<uint8_t>* bytes;
+    };
+    const Table tables[] = {
+            {SkSetFourByteTag('c', 'm', 'a', 'p'), &cmapTable},
+            {SkSetFourByteTag('g', 'l', 'y', 'f'), &glyf},
+            {SkSetFourByteTag('h', 'e', 'a', 'd'), &head},
+            {SkSetFourByteTag('h', 'h', 'e', 'a'), &hhea},
+            {SkSetFourByteTag('h', 'm', 't', 'x'), &hmtx},
+            {SkSetFourByteTag('l', 'o', 'c', 'a'), &loca},
+            {SkSetFourByteTag('m', 'a', 'x', 'p'), &maxp},
+            {SkSetFourByteTag('n', 'a', 'm', 'e'), &name},
+            {SkSetFourByteTag('p', 'o', 's', 't'), &post},
+    };
+    constexpr uint16_t kNumTables = sizeof(tables) / sizeof(tables[0]);
+    std::vector<uint8_t> sfnt;
+    append_be32(sfnt, 0x00010000u);
+    append_be16(sfnt, kNumTables);
+    append_be16(sfnt, 128);  // searchRange
+    append_be16(sfnt, 3);    // entrySelector
+    append_be16(sfnt, static_cast<uint16_t>(kNumTables * 16u - 128u));
+
+    uint32_t offset = 12u + kNumTables * 16u;
+    for (const auto& t : tables) {
+        const uint32_t len = static_cast<uint32_t>(t.bytes->size());
+        uint32_t checksum = 0;
+        for (size_t i = 0; i < len; i += 4) {
+            uint32_t word = 0;
+            for (size_t j = 0; j < 4; ++j) {
+                word <<= 8;
+                if (i + j < len) {
+                    word |= (*t.bytes)[i + j];
+                }
+            }
+            checksum += word;
+        }
+        append_be32(sfnt, t.tag);
+        append_be32(sfnt, checksum);
+        append_be32(sfnt, offset);
+        append_be32(sfnt, len);
+        offset += (len + 3u) & ~3u;
+    }
+    for (const auto& t : tables) {
+        sfnt.insert(sfnt.end(), t.bytes->begin(), t.bytes->end());
+        while ((sfnt.size() & 3u) != 0) {
+            sfnt.push_back(0);
+        }
+    }
+    return SkData::MakeWithCopy(sfnt.data(), sfnt.size());
+}
+
+class FakeCmapTypeface final : public SkTypeface {
+public:
+    explicit FakeCmapTypeface(std::vector<uint8_t> cmap)
+            : SkTypeface(SkFontStyle(), false), fCmap(std::move(cmap)) {}
+
+protected:
+    std::unique_ptr<SkStreamAsset> onOpenStream(int*) const override { return nullptr; }
+    sk_sp<SkTypeface> onMakeClone(const SkFontArguments&) const override {
+        return sk_ref_sp(this);
+    }
+    std::unique_ptr<SkScalerContext> onCreateScalerContext(
+            const SkScalerContextEffects& effects, const SkDescriptor* desc) const override {
+        return SkScalerContext::MakeEmpty(*const_cast<FakeCmapTypeface*>(this), effects, desc);
+    }
+    void onFilterRec(SkScalerContextRec*) const override {}
+    std::unique_ptr<SkAdvancedTypefaceMetrics> onGetAdvancedMetrics() const override {
+        return nullptr;
+    }
+    void onGetFontDescriptor(SkFontDescriptor* desc, bool* serialize) const override {
+        desc->setFactoryId(SkSetFourByteTag('f', 'a', 'k', 'e'));
+        *serialize = false;
+    }
+    void onCharsToGlyphs(SkSpan<const SkUnichar>, SkSpan<SkGlyphID> glyphs) const override {
+        std::fill(glyphs.begin(), glyphs.end(), 0);
+    }
+    int onCountGlyphs() const override { return 16; }
+    void getPostScriptGlyphNames(SkString*) const override {}
+    void getGlyphToUnicodeMap(SkSpan<SkUnichar>) const override {}
+    int onGetUPEM() const override { return 1000; }
+    bool onComputeBounds(SkRect*) const override { return false; }
+    class EmptyLocalized final : public SkTypeface::LocalizedStrings {
+    public:
+        bool next(SkTypeface::LocalizedString*) override { return false; }
+    };
+    void onGetFamilyName(SkString* familyName) const override { familyName->reset(); }
+    bool onGetPostScriptName(SkString*) const override { return false; }
+    SkTypeface::LocalizedStrings* onCreateFamilyNameIterator() const override {
+        return new EmptyLocalized;
+    }
+    bool onGlyphMaskNeedsCurrentColor() const override { return false; }
+    int onGetVariationDesignPosition(
+            SkSpan<SkFontArguments::VariationPosition::Coordinate>) const override {
+        return 0;
+    }
+    int onGetVariationDesignParameters(SkSpan<SkFontParameters::Variation::Axis>) const override {
+        return 0;
+    }
+    int onGetTableTags(SkSpan<SkFontTableTag> tags) const override {
+        if (!tags.empty()) {
+            tags[0] = SkSetFourByteTag('c', 'm', 'a', 'p');
+        }
+        return 1;
+    }
+    size_t onGetTableData(SkFontTableTag tag,
+                          size_t offset,
+                          size_t length,
+                          void* data) const override {
+        if (tag != SkSetFourByteTag('c', 'm', 'a', 'p') || offset >= fCmap.size()) {
+            return 0;
+        }
+        const size_t avail = std::min(length, fCmap.size() - offset);
+        if (data) {
+            std::memcpy(data, fCmap.data() + offset, avail);
+        }
+        return avail;
+    }
+
+private:
+    std::vector<uint8_t> fCmap;
+};
+
+class OverrideStreamScanner final : public SkFontScanner {
+public:
+    OverrideStreamScanner(std::shared_ptr<const SkFontScanner> inner,
+                          sk_sp<SkData> sfnt,
+                          int* makeCount)
+            : fInner(std::move(inner)), fSfnt(std::move(sfnt)), fMakeCount(makeCount) {}
+
+    bool scanFile(SkStreamAsset* stream, int* numFaces) const override {
+        return fInner->scanFile(stream, numFaces);
+    }
+    bool scanFace(SkStreamAsset* stream, int faceIndex, int* numInstances) const override {
+        return fInner->scanFace(stream, faceIndex, numInstances);
+    }
+    bool scanInstance(SkStreamAsset* stream,
+                      int faceIndex,
+                      int instanceIndex,
+                      SkString* name,
+                      SkFontStyle* style,
+                      bool* isFixedPitch,
+                      AxisDefinitions* axes,
+                      VariationPosition* position) const override {
+        return fInner->scanInstance(
+                stream, faceIndex, instanceIndex, name, style, isFixedPitch, axes, position);
+    }
+    sk_sp<SkTypeface> MakeFromStream(std::unique_ptr<SkStreamAsset>,
+                                     const SkFontArguments& args) const override {
+        ++(*fMakeCount);
+        return fInner->MakeFromStream(std::make_unique<SkMemoryStream>(fSfnt), args);
+    }
+    SkFourByteTag getFactoryId() const override { return fInner->getFactoryId(); }
+
+private:
+    std::shared_ptr<const SkFontScanner> fInner;
+    sk_sp<SkData> fSfnt;
+    int* fMakeCount;
+};
+
+class TestCmapProxy final : public SkTypeface_proxy {
+public:
+    TestCmapProxy(sk_sp<SharedLazyStream> stream,
+                  std::shared_ptr<const SkFontScanner> scanner)
+            : SkTypeface_proxy(
+                      LazyDescriptor{std::move(stream), 0, {}, std::move(scanner)},
+                      SkFontStyle(),
+                      false) {}
+};
+
+}  // namespace
+
+DEF_TEST(SkTypefaceProxyUnicodeCoverageEdgeCases, reporter) {
+    constexpr SkFourByteTag kFontations = SkTypeface_proxy::UnicodeCoverage::kFontationsFactoryId;
+    constexpr SkFourByteTag kFreeType = SkTypeface_proxy::UnicodeCoverage::kFreeTypeFactoryId;
+    constexpr SkFourByteTag kUnknown = SkSetFourByteTag('x', 'y', 'z', 'z');
+
+    // 1. Overlapping ranges with UINT32_MAX must coalesce without nesting.
+    for (uint16_t format : {static_cast<uint16_t>(12u), static_cast<uint16_t>(13u)}) {
+        auto cmap = build_cmap_table({{3, 10,
+                                       build_cmap_format12_or_13(
+                                               format,
+                                               {{0x7FFFFFF0u, 0xFFFFFFFFu, 1},
+                                                {0x7FFFFFF8u, 0x7FFFFFFEu, 2},
+                                                {0x41u, 0x41u, 3}})}});
+        auto face = sk_make_sp<FakeCmapTypeface>(std::move(cmap));
+        auto cov = SkTypeface_proxy::UnicodeCoverage::ExtractFromTypeface(
+                *face, format == 12 ? kFreeType : kFontations);
+        REPORTER_ASSERT(reporter, cov != nullptr);
+        REPORTER_ASSERT(reporter, cov->contains('A'));
+        REPORTER_ASSERT(reporter, cov->contains(0x7FFFFFFF));
+        REPORTER_ASSERT(reporter, !cov->contains(0x7FFFFFEF));
+    }
+
+    // 2. format 4: early 0xFFFF sentinel does not truncate later segments, and
+    //    idRangeOffset must be even and >= (segCount - i) * 2.
+    {
+        auto cmap = build_cmap_table({{3, 1,
+                                       build_cmap_format4(
+                                               {{0xFFFFu, 0xFFFFu, 1u, 0u},
+                                                {0x41u, 0x43u, static_cast<uint16_t>(1u - 0x41u),
+                                                 0u}},
+                                               {},
+                                               /*appendSentinel=*/false)}});
+        auto face = sk_make_sp<FakeCmapTypeface>(std::move(cmap));
+        auto cov = SkTypeface_proxy::UnicodeCoverage::ExtractFromTypeface(*face, kFreeType);
+        REPORTER_ASSERT(reporter, cov != nullptr);
+        REPORTER_ASSERT(reporter, cov->contains('A'));
+        REPORTER_ASSERT(reporter, cov->contains('B'));
+        REPORTER_ASSERT(reporter, cov->contains('C'));
+        REPORTER_ASSERT(reporter, !cov->contains(0xFFFF));
+    }
+    {
+        // Valid non-zero idRangeOffset: 2 segments, i = 0, idRangeOff = 4, glyphArray = {1, 0, 2}.
+        auto cmap = build_cmap_table(
+                {{3, 1, build_cmap_format4({{0x41u, 0x43u, 0u, 4u}}, {1u, 0u, 2u})}});
+        auto face = sk_make_sp<FakeCmapTypeface>(std::move(cmap));
+        auto cov = SkTypeface_proxy::UnicodeCoverage::ExtractFromTypeface(*face, kFreeType);
+        REPORTER_ASSERT(reporter, cov != nullptr);
+        REPORTER_ASSERT(reporter, cov->contains('A'));
+        REPORTER_ASSERT(reporter, !cov->contains('B'));
+        REPORTER_ASSERT(reporter, cov->contains('C'));
+    }
+    for (uint16_t badRangeOff : {static_cast<uint16_t>(2u), static_cast<uint16_t>(5u)}) {
+        auto cmap = build_cmap_table({{3, 1,
+                                       build_cmap_format4({{0x41u, 0x43u, 0u, badRangeOff}},
+                                                          {1u, 2u, 3u})}});
+        auto face = sk_make_sp<FakeCmapTypeface>(std::move(cmap));
+        auto badCov = SkTypeface_proxy::UnicodeCoverage::ExtractFromTypeface(*face, kFreeType);
+        REPORTER_ASSERT(reporter, badCov == nullptr);
+    }
+
+    // 3. Backend-specific subtable priority & format rules.
+    {
+        // (0, 6) format 12 vs (3, 1) format 4: Fontations takes (0, 6); FreeType takes (3, 1).
+        auto cmap = build_cmap_table({
+                {0, 6, build_cmap_format12_or_13(12, {{0x1F600u, 0x1F600u, 1}})},
+                {3, 1, build_cmap_format4_simple({{'A', 'A'}})},
+        });
+        auto face = sk_make_sp<FakeCmapTypeface>(std::move(cmap));
+        auto fnCov = SkTypeface_proxy::UnicodeCoverage::ExtractFromTypeface(*face, kFontations);
+        auto ftCov = SkTypeface_proxy::UnicodeCoverage::ExtractFromTypeface(*face, kFreeType);
+        REPORTER_ASSERT(reporter, fnCov != nullptr && ftCov != nullptr);
+        REPORTER_ASSERT(reporter, fnCov->contains(0x1F600) && !fnCov->contains('A'));
+        REPORTER_ASSERT(reporter, ftCov->contains('A') && !ftCov->contains(0x1F600));
+        REPORTER_ASSERT(
+                reporter,
+                SkTypeface_proxy::UnicodeCoverage::ExtractFromTypeface(*face, kUnknown) == nullptr);
+    }
+    {
+        // (0, 6) format 13 gets UCS-4 priority in FreeType too.
+        auto cmap = build_cmap_table({
+                {0, 6, build_cmap_format12_or_13(13, {{0x1F600u, 0x1F600u, 1}})},
+                {3, 1, build_cmap_format4_simple({{'A', 'A'}})},
+        });
+        auto face = sk_make_sp<FakeCmapTypeface>(std::move(cmap));
+        auto ftCov = SkTypeface_proxy::UnicodeCoverage::ExtractFromTypeface(*face, kFreeType);
+        REPORTER_ASSERT(reporter, ftCov != nullptr);
+        REPORTER_ASSERT(reporter, ftCov->contains(0x1F600) && !ftCov->contains('A'));
+    }
+    {
+        // FreeType picks (3, 10) format 10 over (3, 1) format 4 -> nullptr fallback;
+        // Fontations skips format 10 and keeps (3, 1) format 4.
+        auto cmap = build_cmap_table({
+                {3, 1, build_cmap_format4_simple({{'A', 'A'}})},
+                {3, 10, build_cmap_format10(0x1F600u, {1u, 2u})},
+        });
+        auto face = sk_make_sp<FakeCmapTypeface>(std::move(cmap));
+        auto ftCov = SkTypeface_proxy::UnicodeCoverage::ExtractFromTypeface(*face, kFreeType);
+        REPORTER_ASSERT(reporter, ftCov == nullptr);
+        auto fnCov = SkTypeface_proxy::UnicodeCoverage::ExtractFromTypeface(*face, kFontations);
+        REPORTER_ASSERT(reporter, fnCov != nullptr);
+        REPORTER_ASSERT(reporter, fnCov->contains('A') && !fnCov->contains(0x1F600));
+    }
+    {
+        // Dual (3, 0) + (3, 1): Fontations picks (3, 0) with 0xF000..0xF0FF mirror only;
+        // FreeType picks (3, 1) without unioning (3, 0).
+        auto cmap = build_cmap_table({
+                {3, 0, build_cmap_format4_simple({{0x0020u, 0x0020u}, {0xF021u, 0xF023u}})},
+                {3, 1, build_cmap_format4_simple({{'A', 'A'}})},
+        });
+        auto face = sk_make_sp<FakeCmapTypeface>(std::move(cmap));
+        auto fnCov = SkTypeface_proxy::UnicodeCoverage::ExtractFromTypeface(*face, kFontations);
+        auto ftCov = SkTypeface_proxy::UnicodeCoverage::ExtractFromTypeface(*face, kFreeType);
+        REPORTER_ASSERT(reporter, fnCov != nullptr && ftCov != nullptr);
+        REPORTER_ASSERT(reporter, fnCov->contains(' ') && fnCov->contains('!'));
+        REPORTER_ASSERT(reporter, fnCov->contains(0xF021) && !fnCov->contains('A'));
+        REPORTER_ASSERT(reporter, ftCov->contains('A') && !ftCov->contains(0xF021));
+        REPORTER_ASSERT(reporter, !ftCov->contains(' ') && !ftCov->contains('!'));
+    }
+    {
+        // Pure (3, 0) without Unicode subtable: Fontations mirrors 0xF021->'!', FreeType does not.
+        auto cmap = build_cmap_table(
+                {{3, 0, build_cmap_format4_simple({{0x0020u, 0x0020u}, {0xF021u, 0xF023u}})}});
+        auto face = sk_make_sp<FakeCmapTypeface>(std::move(cmap));
+        auto fnCov = SkTypeface_proxy::UnicodeCoverage::ExtractFromTypeface(*face, kFontations);
+        auto ftCov = SkTypeface_proxy::UnicodeCoverage::ExtractFromTypeface(*face, kFreeType);
+        REPORTER_ASSERT(reporter, fnCov != nullptr && ftCov != nullptr);
+        REPORTER_ASSERT(reporter, fnCov->contains(' ') && fnCov->contains('!') &&
+                                          fnCov->contains(0xF021));
+        REPORTER_ASSERT(reporter, ftCov->contains(' ') && ftCov->contains(0xF021) &&
+                                          !ftCov->contains('!'));
+    }
+}
+
+DEF_TEST_SCANNERS(SkTypefaceProxyCmapScannerParity, reporter) {
+    SkString emPath = GetResourcePath("fonts/Em.ttf");
+    if (!sk_exists(emPath.c_str())) {
+        ERRORF(reporter, "file missing: fonts/Em.ttf\n");
+        return;
+    }
+    std::shared_ptr<const SkFontScanner> baseScanner = std::move(fs);
+    const SkFourByteTag factoryId = baseScanner->getFactoryId();
+    const bool isFontations =
+            (factoryId == SkTypeface_proxy::UnicodeCoverage::kFontationsFactoryId);
+    const bool isFreeType = (factoryId == SkTypeface_proxy::UnicodeCoverage::kFreeTypeFactoryId);
+    REPORTER_ASSERT(reporter, isFontations || isFreeType);
+
+    auto makeProxy = [&](const std::vector<uint8_t>& cmap, int* makeCount) {
+        sk_sp<SkData> sfnt = build_minimal_sfnt(cmap);
+        auto stream = sk_make_sp<SkTypeface_proxy::SharedLazyStream>(emPath);
+        auto scanner = std::make_shared<OverrideStreamScanner>(baseScanner, std::move(sfnt),
+                                                               makeCount);
+        return sk_make_sp<TestCmapProxy>(std::move(stream), std::move(scanner));
+    };
+
+    // Case A: (0, 6) format 12 + (3, 1) format 4.
+    {
+        int makeCount = 0;
+        auto proxy = makeProxy(
+                build_cmap_table({
+                        {0, 6, build_cmap_format12_or_13(12, {{0x1F600u, 0x1F600u, 1}})},
+                        {3, 1, build_cmap_format4_simple({{'A', 'A'}})},
+                }),
+                &makeCount);
+        if (isFontations) {
+            REPORTER_ASSERT(reporter, !proxy->hasCharacter('A'));
+            REPORTER_ASSERT(reporter, makeCount == 1);
+            REPORTER_ASSERT(reporter, !proxy->hasCharacter('A'));
+            REPORTER_ASSERT(reporter, makeCount == 1);
+            REPORTER_ASSERT(reporter, proxy->hasCharacter(0x1F600));
+            REPORTER_ASSERT(reporter, makeCount == 2);
+        } else {
+            REPORTER_ASSERT(reporter, !proxy->hasCharacter(0x1F600));
+            REPORTER_ASSERT(reporter, makeCount == 1);
+            REPORTER_ASSERT(reporter, !proxy->hasCharacter(0x1F600));
+            REPORTER_ASSERT(reporter, makeCount == 1);
+            REPORTER_ASSERT(reporter, proxy->hasCharacter('A'));
+            REPORTER_ASSERT(reporter, makeCount == 2);
+        }
+    }
+
+    // Case B: Dual (3, 0) + (3, 1) must not union or falsely trigger realization.
+    {
+        int makeCount = 0;
+        auto proxy = makeProxy(
+                build_cmap_table({
+                        {3, 0, build_cmap_format4_simple({{0x0020u, 0x0020u}, {0xF021u, 0xF023u}})},
+                        {3, 1, build_cmap_format4_simple({{'A', 'A'}})},
+                }),
+                &makeCount);
+        if (isFontations) {
+            REPORTER_ASSERT(reporter, !proxy->hasCharacter('A'));
+            REPORTER_ASSERT(reporter, makeCount == 1);
+            REPORTER_ASSERT(reporter, !proxy->hasCharacter('A'));
+            REPORTER_ASSERT(reporter, makeCount == 1);
+            REPORTER_ASSERT(reporter, proxy->hasCharacter('!'));
+            REPORTER_ASSERT(reporter, makeCount == 2);
+        } else {
+            REPORTER_ASSERT(reporter, !proxy->hasCharacter(0xF021));
+            REPORTER_ASSERT(reporter, makeCount == 1);
+            REPORTER_ASSERT(reporter, !proxy->hasCharacter(' '));
+            REPORTER_ASSERT(reporter, !proxy->hasCharacter('!'));
+            REPORTER_ASSERT(reporter, makeCount == 1);
+            REPORTER_ASSERT(reporter, proxy->hasCharacter('A'));
+            REPORTER_ASSERT(reporter, makeCount == 2);
+        }
+    }
+
+    // Case C: Pure (3, 0) symbol table with U+0020 + 0xF021..0xF023 mirrors only under Fontations.
+    {
+        int makeCount = 0;
+        auto proxy = makeProxy(
+                build_cmap_table({{3, 0,
+                                   build_cmap_format4_simple({{0x0020u, 0x0020u},
+                                                              {0xF021u, 0xF023u}})}}),
+                &makeCount);
+        if (isFontations) {
+            REPORTER_ASSERT(reporter, !proxy->hasCharacter('A'));
+            REPORTER_ASSERT(reporter, makeCount == 1);
+            REPORTER_ASSERT(reporter, proxy->hasCharacter('!'));
+            REPORTER_ASSERT(reporter, makeCount == 2);
+        } else {
+            REPORTER_ASSERT(reporter, !proxy->hasCharacter('!'));
+            REPORTER_ASSERT(reporter, makeCount == 1);
+            REPORTER_ASSERT(reporter, !proxy->hasCharacter('!'));
+            REPORTER_ASSERT(reporter, makeCount == 1);
+            REPORTER_ASSERT(reporter, proxy->hasCharacter(0xF021));
+            REPORTER_ASSERT(reporter, makeCount == 2);
+        }
+    }
+
+    // Case D: Equal-priority (3, 1) format 6 after (3, 1) format 4 falls back cleanly on FreeType
+    //         while Fontations ignores format 6 and keeps (3, 1) format 4.
+    {
+        int makeCount = 0;
+        auto proxy = makeProxy(
+                build_cmap_table({
+                        {3, 1, build_cmap_format4_simple({{'A', 'A'}})},
+                        {3, 1, build_cmap_format6('B', {1u, 2u})},
+                }),
+                &makeCount);
+        if (isFontations) {
+            REPORTER_ASSERT(reporter, !proxy->hasCharacter('B'));
+            REPORTER_ASSERT(reporter, makeCount == 1);
+            REPORTER_ASSERT(reporter, !proxy->hasCharacter('B'));
+            REPORTER_ASSERT(reporter, makeCount == 1);
+            REPORTER_ASSERT(reporter, proxy->hasCharacter('A'));
+            REPORTER_ASSERT(reporter, makeCount == 2);
+        } else {
+            REPORTER_ASSERT(reporter, !proxy->hasCharacter('A'));
+            REPORTER_ASSERT(reporter, makeCount == 1);
+            REPORTER_ASSERT(reporter, proxy->hasCharacter('B'));
+            REPORTER_ASSERT(reporter, makeCount == 2);
+        }
+    }
 }

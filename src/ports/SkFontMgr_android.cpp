@@ -13,6 +13,7 @@
 #include "include/core/SkFontStyle.h"
 #include "include/core/SkPaint.h"
 #include "include/core/SkRefCnt.h"
+#include "include/core/SkSpan.h"
 #include "include/core/SkStream.h"
 #include "include/core/SkString.h"
 #include "include/ports/SkFontMgr_android.h"
@@ -32,6 +33,7 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <memory>
 
 using namespace skia_private;
 
@@ -56,6 +58,23 @@ public:
                                                   familyName, resourceName, lang, variantStyle));
     }
 
+    static sk_sp<SkTypeface_AndroidSystem> MakeLazy(
+            SkTypeface_proxy::LazyDescriptor lazy,
+            const SkFontStyle& style,
+            bool isFixedPitch,
+            const SkString& familyName,
+            const SkString& resourceName,
+            SkSpan<const SkALanguage> lang,
+            FontVariant variantStyle) {
+        return sk_sp(new SkTypeface_AndroidSystem(std::move(lazy),
+                                                  style,
+                                                  isFixedPitch,
+                                                  familyName,
+                                                  resourceName,
+                                                  lang,
+                                                  variantStyle));
+    }
+
     const SkString fFamilyName;
     const SkString fResourceName;
     const STArray<4, SkALanguage, true> fLang;
@@ -75,6 +94,20 @@ protected:
             , fLang(lang)
             , fVariantStyle(variantStyle)
     {}
+
+    SkTypeface_AndroidSystem(
+            SkTypeface_proxy::LazyDescriptor lazy,
+            const SkFontStyle& style,
+            bool isFixedPitch,
+            const SkString& familyName,
+            const SkString& resourceName,
+            SkSpan<const SkALanguage> lang,
+            FontVariant variantStyle)
+            : SkTypeface_proxy(std::move(lazy), style, isFixedPitch)
+            , fFamilyName(familyName)
+            , fResourceName(resourceName)
+            , fLang(lang)
+            , fVariantStyle(variantStyle) {}
 
     void onGetFamilyName(SkString* familyName) const override {
         *familyName = fFamilyName;
@@ -121,11 +154,16 @@ template <typename D, typename S> sk_sp<D> sk_sp_static_cast(sk_sp<S>&& s) {
 }
 
 using StreamForPathCache = skia_private::THashMap<SkString, std::unique_ptr<SkStreamAsset>>;
+using LazyStreamCache =
+        skia_private::THashMap<SkString, sk_sp<SkTypeface_proxy::SharedLazyStream>>;
 
 class SkFontStyleSet_Android : public SkFontStyleSet {
 public:
-    explicit SkFontStyleSet_Android(const FontFamily& family, const SkFontScanner* scanner,
-                                    const bool cacheFontFiles, StreamForPathCache& streamForPath) {
+    explicit SkFontStyleSet_Android(const FontFamily& family,
+                                    std::shared_ptr<const SkFontScanner> scanner,
+                                    const bool cacheFontFiles,
+                                    StreamForPathCache& streamForPath,
+                                    LazyStreamCache& lazyStreams) {
         const SkString* cannonicalFamilyName = nullptr;
         if (!family.fNames.empty()) {
             cannonicalFamilyName = &family.fNames[0];
@@ -162,7 +200,6 @@ public:
                     fontFile.fVariationDesignPosition.begin(),
                     fontFile.fVariationDesignPosition.size()
             };
-            // TODO: this creates the proxy with the given stream, so always cacheFontFiles.
             auto proxy = scanner->MakeFromStream(
                 std::move(stream),
                 SkFontArguments().setCollectionIndex(fontFile.fIndex)
@@ -197,11 +234,38 @@ public:
                 default: SkASSERT(false); break;
             }
             fontStyle = SkFontStyle(weight, fontStyle.width(), slant);
+            const bool isFixedPitch = proxy->isFixedPitch();
 
-            fStyles.push_back(
-                SkTypeface_AndroidSystem::Make(proxy,
-                                               fontStyle, proxy->isFixedPitch(),
-                                               familyName, pathName, lang, variant));
+            if (cacheFontFiles) {
+                fStyles.push_back(
+                    SkTypeface_AndroidSystem::Make(std::move(proxy),
+                                                   fontStyle, isFixedPitch,
+                                                   familyName, pathName, lang, variant));
+            } else {
+                // Drop the scanned typeface (and its mmap/font data) until actually used.
+                proxy.reset();
+                sk_sp<SkTypeface_proxy::SharedLazyStream>* lazyStreamPtr =
+                        lazyStreams.find(pathName);
+                if (!lazyStreamPtr) {
+                    lazyStreamPtr = lazyStreams.set(
+                            pathName,
+                            sk_make_sp<SkTypeface_proxy::SharedLazyStream>(pathName));
+                }
+                SkTypeface_proxy::LazyDescriptor lazy{
+                        *lazyStreamPtr,
+                        fontFile.fIndex,
+                        {fontFile.fVariationDesignPosition.begin(),
+                         fontFile.fVariationDesignPosition.size()},
+                        scanner};
+                fStyles.push_back(
+                    SkTypeface_AndroidSystem::MakeLazy(std::move(lazy),
+                                                       fontStyle,
+                                                       isFixedPitch,
+                                                       familyName,
+                                                       pathName,
+                                                       lang,
+                                                       variant));
+            }
         }
     }
 
@@ -326,13 +390,19 @@ protected:
         return sset->matchStyle(style);
     }
 
+    struct CharacterProbeContext {
+        THashSet<const SkTypeface*> visited;
+        SkTypeface_proxy::TransientStreamCache streamCache;
+    };
+
     using Matcher = bool (*)(const SkString& familyName, const NameToFamily&);
     static sk_sp<SkTypeface_AndroidSystem> find_family_style_character(
             const SkString& familyName,
             const TArray<NameToFamily, true>& nameToFamilyMap,
             const SkFontStyle& style, bool elegant,
             const SkALanguage& langTag, SkUnichar character,
-            Matcher matcher)
+            Matcher matcher,
+            CharacterProbeContext& probeCtx)
     {
         // Within one step a "zh-Hant" face beats an earlier "zh-Hant-HK" one for a "zh-Hant"
         // request, but the step order (requested family first, like minikin) beats the locale
@@ -356,11 +426,17 @@ protected:
                 continue;
             }
 
-            if (face->unicharToGlyph(character) != 0) {
+            if (probeCtx.visited.contains(face.get())) {
+                continue;
+            }
+
+            if (face->hasCharacter(character, &probeCtx.streamCache)) {
                 if (exact) {
                     return face;
                 }
                 prefixFace = std::move(face);
+            } else {
+                probeCtx.visited.add(face.get());
             }
         }
         return prefixFace;
@@ -383,9 +459,11 @@ protected:
         // 4. named font which does not match familyName
         // 5. fallback font with fallback-for which does not match familyName or empty
 
-        auto find = [this, &style, &character](const SkString& familyName,
-                                               const SkALanguage& lang,
-                                               bool elegant) -> sk_sp<SkTypeface_AndroidSystem>
+        CharacterProbeContext probeCtx;
+        auto find = [this, &style, &character, &probeCtx](
+                const SkString& familyName,
+                const SkALanguage& lang,
+                bool elegant) -> sk_sp<SkTypeface_AndroidSystem>
         {
             sk_sp<SkTypeface_AndroidSystem> matchingTypeface;
             if (!familyName.isEmpty()) {
@@ -393,7 +471,7 @@ protected:
                     familyName, fNameToFamilyMap, style, elegant, lang, character,
                     [](const SkString& familyName, const NameToFamily& nameToFamily) {
                         return familyName == nameToFamily.name;
-                    });
+                    }, probeCtx);
                 if (matchingTypeface) {
                     return matchingTypeface;
                 }
@@ -401,7 +479,7 @@ protected:
                     familyName, fFallbackNameToFamilyMap, style, elegant, lang, character,
                     [](const SkString& familyName, const NameToFamily& nameToFamily) {
                         return familyName == nameToFamily.styleSet->fFallbackFor;
-                    });
+                    }, probeCtx);
                 if (matchingTypeface) {
                     return matchingTypeface;
                 }
@@ -410,7 +488,7 @@ protected:
                 SkString(), fFallbackNameToFamilyMap, style, elegant, lang, character,
                 [](const SkString&, const NameToFamily& nameToFamily) {
                     return nameToFamily.styleSet->fFallbackFor.isEmpty();
-                });
+                }, probeCtx);
             if (matchingTypeface) {
                 return matchingTypeface;
             }
@@ -418,7 +496,7 @@ protected:
                 familyName, fNameToFamilyMap, style, elegant, lang, character,
                 [](const SkString& familyName, const NameToFamily& nameToFamily) {
                     return familyName != nameToFamily.name;
-                });
+                }, probeCtx);
             if (matchingTypeface) {
                 return matchingTypeface;
             }
@@ -427,7 +505,7 @@ protected:
                 [](const SkString& familyName, const NameToFamily& nameToFamily) {
                     return familyName != nameToFamily.styleSet->fFallbackFor &&
                            !nameToFamily.styleSet->fFallbackFor.isEmpty();
-                });
+                }, probeCtx);
             if (matchingTypeface) {
                 return matchingTypeface;
             }
@@ -497,7 +575,7 @@ protected:
 
 private:
 
-    std::unique_ptr<SkFontScanner> fScanner;
+    std::shared_ptr<const SkFontScanner> fScanner;
 
     TArray<sk_sp<SkFontStyleSet_Android>> fStyleSets;
     sk_sp<SkFontStyleSet> fDefaultStyleSet;
@@ -506,7 +584,7 @@ private:
     TArray<NameToFamily, true> fFallbackNameToFamilyMap;
 
     void addFamily(FontFamily& family, const bool isolated, int familyIndex,
-                   StreamForPathCache& streamForPath)
+                   StreamForPathCache& streamForPath, LazyStreamCache& lazyStreams)
     {
         TArray<NameToFamily, true>* nameToFamily = &fNameToFamilyMap;
         if (family.fIsFallbackFont) {
@@ -518,8 +596,8 @@ private:
             }
         }
 
-        sk_sp<SkFontStyleSet_Android> newSet =
-            sk_make_sp<SkFontStyleSet_Android>(family, fScanner.get(), isolated, streamForPath);
+        sk_sp<SkFontStyleSet_Android> newSet = sk_make_sp<SkFontStyleSet_Android>(
+                family, fScanner, isolated, streamForPath, lazyStreams);
         if (0 == newSet->count()) {
             return;
         }
@@ -532,11 +610,12 @@ private:
     void buildNameToFamilyMap(std::vector<std::unique_ptr<FontFamily>>& families,
                               const bool isolated) {
         StreamForPathCache streamForPath;
+        LazyStreamCache lazyStreams;
         int familyIndex = 0;
         for (std::unique_ptr<FontFamily>& family : families) {
-            addFamily(*family, isolated, familyIndex++, streamForPath);
+            addFamily(*family, isolated, familyIndex++, streamForPath, lazyStreams);
             for (const auto& [unused, fallbackFamily] : family->fallbackFamilies) {
-                addFamily(*fallbackFamily, isolated, familyIndex++, streamForPath);
+                addFamily(*fallbackFamily, isolated, familyIndex++, streamForPath, lazyStreams);
             }
         }
     }

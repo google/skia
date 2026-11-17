@@ -516,21 +516,54 @@ public:
         bool none() const { return fFlags == 0; }
         uint8_t fFlags = 0;
     };
+    static TArray<LocalizedString> CollectLocalizedNames(const SkTypeface& typeface) {
+        TArray<LocalizedString> localizedNames;
+        sk_sp<SkTypeface::LocalizedStrings> names(typeface.createFamilyNameIterator());
+        SkTypeface::LocalizedString localeName;
+        while (names && names->next(&localeName)) {
+            localizedNames.push_back(std::move(localeName));
+        }
+        return localizedNames;
+    }
+
     static sk_sp<SkTypeface_AndroidNDK> Make(sk_sp<SkTypeface> realTypeface,
                                              const SkFontStyle& style,
                                              bool isFixedPitch,
                                              const SkString& familyName,
                                              TArray<SkString>&& extraFamilyNames,
+                                             TArray<LocalizedString>&& localizedNames,
                                              TArray<SkALanguage>&& lang,
                                              const AutoAxis& autoAxis) {
         SkASSERT(realTypeface);
-        return sk_sp<SkTypeface_AndroidNDK>(new SkTypeface_AndroidNDK(std::move(realTypeface),
-                                                                      style,
-                                                                      isFixedPitch,
-                                                                      familyName,
-                                                                      std::move(extraFamilyNames),
-                                                                      std::move(lang),
-                                                                      autoAxis));
+        return sk_sp<SkTypeface_AndroidNDK>(
+                new SkTypeface_AndroidNDK(std::move(realTypeface),
+                                          style,
+                                          isFixedPitch,
+                                          familyName,
+                                          std::move(extraFamilyNames),
+                                          std::move(localizedNames),
+                                          std::move(lang),
+                                          autoAxis));
+    }
+
+    static sk_sp<SkTypeface_AndroidNDK> MakeLazy(
+            SkTypeface_proxy::LazyDescriptor lazy,
+            const SkFontStyle& style,
+            bool isFixedPitch,
+            const SkString& familyName,
+            TArray<SkString>&& extraFamilyNames,
+            TArray<LocalizedString>&& localizedNames,
+            TArray<SkALanguage>&& lang,
+            const AutoAxis& autoAxis) {
+        return sk_sp<SkTypeface_AndroidNDK>(new SkTypeface_AndroidNDK(
+                std::move(lazy),
+                style,
+                isFixedPitch,
+                familyName,
+                std::move(extraFamilyNames),
+                std::move(localizedNames),
+                std::move(lang),
+                autoAxis));
     }
 
 private:
@@ -539,14 +572,32 @@ private:
                           bool isFixedPitch,
                           const SkString& familyName,
                           TArray<SkString>&& extraFamilyNames,
+                          TArray<LocalizedString>&& localizedNames,
                           TArray<SkALanguage>&& lang,
                           const AutoAxis& autoAxis)
         : SkTypeface_proxy(std::move(realTypeface), style, isFixedPitch)
         , fFamilyName(familyName)
         , fExtraFamilyNames(std::move(extraFamilyNames))
+        , fLocalizedNames(std::move(localizedNames))
         , fLang(std::move(lang))
         , fAutoAxis(autoAxis)
     { }
+
+    SkTypeface_AndroidNDK(
+            SkTypeface_proxy::LazyDescriptor lazy,
+            const SkFontStyle& style,
+            bool isFixedPitch,
+            const SkString& familyName,
+            TArray<SkString>&& extraFamilyNames,
+            TArray<LocalizedString>&& localizedNames,
+            TArray<SkALanguage>&& lang,
+            const AutoAxis& autoAxis)
+        : SkTypeface_proxy(std::move(lazy), style, isFixedPitch)
+        , fFamilyName(familyName)
+        , fExtraFamilyNames(std::move(extraFamilyNames))
+        , fLocalizedNames(std::move(localizedNames))
+        , fLang(std::move(lang))
+        , fAutoAxis(autoAxis) {}
 
     void onGetFamilyName(SkString* familyName) const override {
         *familyName = fFamilyName;
@@ -568,12 +619,14 @@ private:
         }
         SkFontStyle style = proxy->fontStyle();
         bool fixedPitch = proxy->isFixedPitch();
+        TArray<LocalizedString> localizedNames = CollectLocalizedNames(*proxy);
         return SkTypeface_AndroidNDK::Make(
                 std::move(proxy),
                 style,
                 fixedPitch,
                 fFamilyName,
                 TArray<SkString>(fExtraFamilyNames),
+                std::move(localizedNames),
                 TArray<SkALanguage>(),
                 AutoAxis());
     }
@@ -589,19 +642,17 @@ private:
     SkTypeface::LocalizedStrings* onCreateFamilyNameIterator() const override {
         class ALocalizedStrings : public SkTypeface::LocalizedStrings {
         public:
-            ALocalizedStrings(sk_sp<SkTypeface_AndroidNDK> typeface,
-                              sk_sp<SkTypeface::LocalizedStrings> base)
-                : fTypeface(std::move(typeface))
-                , fBase(std::move(base))
-                , fExtraFamilyName(nullptr) {}
+            explicit ALocalizedStrings(sk_sp<const SkTypeface_AndroidNDK> typeface)
+                : fTypeface(std::move(typeface)) {}
         private:
-            sk_sp<SkTypeface_AndroidNDK> fTypeface;
-            sk_sp<SkTypeface::LocalizedStrings> fBase;
-            raw_ptr<const SkString, AllowPtrArithmetic> fExtraFamilyName;
+            sk_sp<const SkTypeface_AndroidNDK> fTypeface;
+            int fLocalizedIndex = 0;
+            raw_ptr<const SkString, AllowPtrArithmetic> fExtraFamilyName = nullptr;
 
             bool next(LocalizedString* localizedString) override {
                 if (!fExtraFamilyName) {
-                    if (fBase->next(localizedString)) {
+                    if (fLocalizedIndex < fTypeface->fLocalizedNames.size()) {
+                        *localizedString = fTypeface->fLocalizedNames[fLocalizedIndex++];
                         return true;
                     }
                     fExtraFamilyName = fTypeface->fExtraFamilyNames.begin();
@@ -614,13 +665,13 @@ private:
                 return true;
             }
         };
-        sk_sp<SkTypeface::LocalizedStrings> base(SkTypeface_proxy::onCreateFamilyNameIterator());
-        return new ALocalizedStrings(sk_ref_sp(this), std::move(base));
+        return new ALocalizedStrings(sk_ref_sp(this));
     }
 
 public:
     const SkString fFamilyName;
     const TArray<SkString> fExtraFamilyNames;
+    const TArray<LocalizedString> fLocalizedNames;
     const STArray<4, SkALanguage> fLang;
     const AutoAxis fAutoAxis;
 };
@@ -924,10 +975,13 @@ public:
         SkFontMgr_Android_Parser::GetSystemFontFamilies(xmlFamilies);
 
         skia_private::THashMap<SkString, std::unique_ptr<SkStreamAsset>> streamForPath;
+        skia_private::THashMap<SkString, sk_sp<SkTypeface_proxy::SharedLazyStream>>
+                lazyStreams;
 
         if constexpr (kSkFontMgrVerbose) { SkDebugf("SKIA: Iterating over AFonts\n"); }
         while (SkAFont font = fontIter.next()) {
-            sk_sp<SkTypeface_AndroidNDK> typeface = this->make(font, xmlFamilies, streamForPath);
+            sk_sp<SkTypeface_AndroidNDK> typeface =
+                    this->make(font, xmlFamilies, streamForPath, lazyStreams, cacheFontFiles);
             if (!typeface) {
                 continue;
             }
@@ -1124,7 +1178,10 @@ protected:
     sk_sp<SkTypeface_AndroidNDK> make(
         const SkAFont& font,
         const SkSpan<const std::unique_ptr<FontFamily>> xmlFamilies,
-        skia_private::THashMap<SkString, std::unique_ptr<SkStreamAsset>>& streamForPath) const
+        skia_private::THashMap<SkString, std::unique_ptr<SkStreamAsset>>& streamForPath,
+        skia_private::THashMap<SkString, sk_sp<SkTypeface_proxy::SharedLazyStream>>&
+                lazyStreams,
+        bool cacheFontFiles) const
     {
         SkString filePath(font.getFontFilePath());
 
@@ -1174,7 +1231,6 @@ protected:
         SkFontArguments::VariationPosition requestedPosition = {
                 requestAxisValues.get(), SkTo<int>(requestAxisCount)
         };
-        // TODO: this creates the proxy with the given stream, so always cacheFontFiles.
         auto proxy = fScanner->MakeFromStream(
                 std::move(stream),
                 SkFontArguments()
@@ -1281,17 +1337,51 @@ protected:
                      style.width(), style.slant());
         }
 
-        return SkTypeface_AndroidNDK::Make(
-            proxy, style, proxy->isFixedPitch(),
-            familyName, std::move(extraFamilyNames), std::move(skLangs), autoAxis);
+        const bool isFixedPitch = proxy->isFixedPitch();
+        TArray<SkTypeface::LocalizedString> localizedNames =
+                SkTypeface_AndroidNDK::CollectLocalizedNames(*proxy);
+        if (cacheFontFiles) {
+            return SkTypeface_AndroidNDK::Make(
+                std::move(proxy), style, isFixedPitch, familyName,
+                std::move(extraFamilyNames), std::move(localizedNames),
+                std::move(skLangs), autoAxis);
+        }
+
+        proxy.reset();
+        sk_sp<SkTypeface_proxy::SharedLazyStream>* lazyStreamPtr =
+                lazyStreams.find(filePath);
+        if (!lazyStreamPtr) {
+            lazyStreamPtr = lazyStreams.set(
+                    filePath, sk_make_sp<SkTypeface_proxy::SharedLazyStream>(filePath));
+        }
+        SkTypeface_proxy::LazyDescriptor lazy{
+                *lazyStreamPtr,
+                SkTo<int>(collectionIndex),
+                {requestAxisValues.get(), SkTo<int>(requestAxisCount)},
+                fScanner};
+        return SkTypeface_AndroidNDK::MakeLazy(
+            std::move(lazy),
+            style,
+            isFixedPitch,
+            familyName,
+            std::move(extraFamilyNames),
+            std::move(localizedNames),
+            std::move(skLangs),
+            autoAxis);
     }
 
+
+    struct CharacterProbeContext {
+        THashSet<const SkTypeface*> visited;
+        SkTypeface_proxy::TransientStreamCache streamCache;
+    };
 
     static bool has_locale_and_character(SkTypeface_AndroidNDK* face,
                                          const SkALanguage& langTag,
                                          SkALanguage::Match match,
                                          SkUnichar character,
-                                         const char* scope, size_t* step) {
+                                         const char* scope, size_t* step,
+                                         CharacterProbeContext& probeCtx) {
         ++*step;
         if (!langTag.isEmpty() &&
             std::none_of(face->fLang.begin(), face->fLang.end(), [&](const SkALanguage& lang) {
@@ -1301,7 +1391,12 @@ protected:
             return false;
         }
 
-        if (face->unicharToGlyph(character) == 0) {
+        if (probeCtx.visited.contains(face)) {
+            return false;
+        }
+
+        if (!face->hasCharacter(character, &probeCtx.streamCache)) {
+            probeCtx.visited.add(face);
             return false;
         }
 
@@ -1324,20 +1419,22 @@ protected:
         const SkFontStyle& style,
         const SkALanguage& langTag,
         SkALanguage::Match match,
-        SkUnichar character) const
+        SkUnichar character,
+        CharacterProbeContext& probeCtx) const
     {
         size_t step = 0;
         // Like minikin, an explicitly requested family beats a more exact locale in a fallback, so
         // familyFace ignores 'match'; among fallbacks an exact locale beats a style match
         if (familyFace && has_locale_and_character(familyFace, langTag, SkALanguage::Match::kPrefix,
-                                                   character, "face", &step)) {
+                                                   character, "face", &step, probeCtx)) {
             return sk_ref_sp(familyFace);
         }
 
         // Look through the styles that match in each family.
         for (SkFontStyleSet_AndroidNDK* styleSet : fFallbackStyleSets) {
             sk_sp<SkTypeface_AndroidNDK> face(styleSet->matchAStyle(style));
-            if (has_locale_and_character(face.get(), langTag, match, character, "style", &step)) {
+            if (has_locale_and_character(face.get(), langTag, match, character, "style", &step,
+                                         probeCtx)) {
                 return adjustForStyle(std::move(face), style, *fCache);
             }
         }
@@ -1357,7 +1454,7 @@ protected:
         for (SkFontStyleSet_AndroidNDK* styleSet : fFallbackStyleSets) {
             for (const sk_sp<SkTypeface_AndroidNDK>& face : styleSet->fStyles) {
                 if (has_locale_and_character(face.get(), langTag, match, character,
-                                             "anything", &step)) {
+                                             "anything", &step, probeCtx)) {
                     return adjustForStyle(sk_sp(face), style, *fCache);
                 }
             }
@@ -1381,6 +1478,7 @@ protected:
             afamilyFace = static_cast<SkTypeface_AndroidNDK*>(familyFace.get());
         }
 
+        CharacterProbeContext probeCtx;
         SkSpan langtags(bcp47, bcp47Count);
         for (auto&& langtag = langtags.rbegin(); langtag != langtags.rend(); ++langtag) {
             SkALanguage lang(*langtag);
@@ -1394,8 +1492,8 @@ protected:
             while (!lang.isEmpty()) {
                 // A "zh-Hant" request must prefer a "zh-Hant" face over a "zh-Hant-HK" one
                 for (auto match : {SkALanguage::Match::kExact, SkALanguage::Match::kPrefix}) {
-                    sk_sp<SkTypeface> typeface =
-                        findByCharacterLocaleFamily(afamilyFace, style, lang, match, character);
+                    sk_sp<SkTypeface> typeface = findByCharacterLocaleFamily(
+                            afamilyFace, style, lang, match, character, probeCtx);
                     if (typeface) {
                         return typeface;
                     }
@@ -1405,7 +1503,8 @@ protected:
         }
 
         sk_sp<SkTypeface> typeface = findByCharacterLocaleFamily(
-                afamilyFace, style, SkALanguage(), SkALanguage::Match::kPrefix, character);
+                afamilyFace, style, SkALanguage(), SkALanguage::Match::kPrefix, character,
+                probeCtx);
         if (typeface) {
             return typeface;
         }
@@ -1457,7 +1556,7 @@ protected:
 private:
     AndroidFontAPI fAPI;
     AndroidIcuAPI fICU;
-    std::unique_ptr<SkFontScanner> fScanner;
+    std::shared_ptr<const SkFontScanner> fScanner;
 
     TArray<sk_sp<SkFontStyleSet_AndroidNDK>> fStyleSets;
     TArray<SkFontStyleSet_AndroidNDK*> fFallbackStyleSets;
