@@ -13,6 +13,7 @@
 #include "include/codec/SkCodecAnimation.h"
 #include "include/core/SkColorType.h"
 #include "include/core/SkImageInfo.h"
+#include "include/core/SkRect.h"
 #include "include/core/SkSize.h"
 #include "include/core/SkStream.h"
 #include "include/core/SkTypes.h"
@@ -318,7 +319,7 @@ int SkCrabbyAvifCodec::onGetFrameCount() {
         for (int i = 0; i < fAvifDecoder->imageCount; i++) {
             Frame* frame = fFrameHolder.appendNewFrame(fAvifDecoder->alphaPresent ==
                                                        crabbyavif::CRABBY_AVIF_TRUE);
-            frame->setXYWH(0, 0, fAvifDecoder->image->width, fAvifDecoder->image->height);
+            frame->setXYWH(0, 0, this->dimensions().width(), this->dimensions().height());
             frame->setDisposalMethod(SkCodecAnimation::DisposalMethod::kKeep);
             crabbyavif::avifImageTiming timing;
             avifDecoderNthImageTiming(fAvifDecoder.get(), i, &timing);
@@ -417,8 +418,22 @@ SkCodec::Result SkCrabbyAvifCodec::onGetPixels(const SkImageInfo& dstInfo,
             return kUnimplemented;
     }
 
-    crabbyavif::avifResult result =
-            crabbyavif::avifDecoderNthImage(fAvifDecoder.get(), options.fFrameIndex);
+    crabbyavif::avifDecodeOptions decodeOptions{};
+    if (options.fSubset) {
+        if (!this->bounds().contains(*options.fSubset)) {
+            return kInvalidInput;
+        }
+        decodeOptions.enableCropRect = crabbyavif::CRABBY_AVIF_TRUE;
+        decodeOptions.cropRect = {
+                .x = static_cast<uint32_t>(options.fSubset->x()),
+                .y = static_cast<uint32_t>(options.fSubset->y()),
+                .width = static_cast<uint32_t>(options.fSubset->width()),
+                .height = static_cast<uint32_t>(options.fSubset->height()),
+        };
+    }
+
+    crabbyavif::avifResult result = crabbyavif::avifDecoderNthImageWithOptions(
+            fAvifDecoder.get(), options.fFrameIndex, &decodeOptions);
     if (result != crabbyavif::AVIF_RESULT_OK) {
         return kInvalidInput;
     }
@@ -426,14 +441,12 @@ SkCodec::Result SkCrabbyAvifCodec::onGetPixels(const SkImageInfo& dstInfo,
         return kInvalidInput;
     }
 
-    // At this point we have the decoded image. Now we have to perform cropping, subset computation
-    // and scaling. The right order of these operations is:
-    // 1) Cropping (as described by the CleanAperture property). This has to be the first step to
-    //    ensure that we don't accidentally expose the non-cropped portions of the image to the
-    //    subsequent operations.
-    // 2) Subset computation (as requested by options.fSubset).
-    // 3) Scaling (to match dstInfo.dimensions() if necessary). This has to be the last step to
-    //    ensure that we never fill in more pixels than what is requested by dstInfo.dimensions().
+    // At this point we have the decoded image. When options.fSubset is set,
+    // avifDecoderNthImageWithOptions() has already applied CleanAperture cropping followed by the
+    // requested subset crop (and cleared AVIF_TRANSFORM_CLAP). Otherwise, we still need to apply
+    // CleanAperture cropping if present, followed by scaling to match dstInfo.dimensions() if
+    // necessary. Scaling has to be the last step to ensure that we never fill in more pixels than
+    // what is requested by dstInfo.dimensions().
 
     crabbyavif::avifImage* image =
             fGainmapOnly ? fAvifDecoder->image->gainMap->image : fAvifDecoder->image;
@@ -454,21 +467,6 @@ SkCodec::Result SkCrabbyAvifCodec::onGetPixels(const SkImageInfo& dstInfo,
             }
             image = cropped_image.get();
         }
-    }
-
-    AvifImagePtr subset_image{nullptr, crabbyavif::crabby_avifImageDestroy};
-    if (options.fSubset) {
-        const crabbyavif::avifCropRect rect{
-                .x = static_cast<uint32_t>(options.fSubset->x()),
-                .y = static_cast<uint32_t>(options.fSubset->y()),
-                .width = static_cast<uint32_t>(options.fSubset->width()),
-                .height = static_cast<uint32_t>(options.fSubset->height())};
-        subset_image.reset(crabbyavif::crabby_avifImageCreateEmpty());
-        result = crabbyavif::crabby_avifImageSetViewRect(subset_image.get(), image, &rect);
-        if (result != crabbyavif::AVIF_RESULT_OK) {
-            return kInvalidInput;
-        }
-        image = subset_image.get();
     }
 
     AvifImagePtr scaled_image{nullptr, crabbyavif::crabby_avifImageDestroy};
