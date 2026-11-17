@@ -4,6 +4,7 @@
 
 #include <string>
 #include "include/core/SkSpan.h"
+#include "include/private/SkAttributes.h"
 #include "modules/skparagraph/src/TextLine.h"
 
 namespace skia {
@@ -84,7 +85,9 @@ class TextWrapper {
 
         void setMetrics(const InternalLineMetrics& metrics) { fMetrics = metrics; }
 
-        void extend(ParagraphImpl* owner, Cluster* cluster) {
+        // Keep inlined so fWords/fClusters never escape on the stack under Full LTO and defeat
+        // SROA + SIMD vectorization of InternalLineMetrics in ParagraphImpl::layout
+        SK_ALWAYS_INLINE void extend(ParagraphImpl* owner, Cluster* cluster) {
             if (fStart.cluster() == nullptr) {
                 fStart = ClusterPos(cluster, cluster->startPos());
             }
