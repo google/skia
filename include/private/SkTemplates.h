@@ -11,6 +11,7 @@
 #include "include/private/SkAlign.h"
 #include "include/private/SkAssert.h"
 #include "include/private/SkMalloc.h"
+#include "include/private/SkOnlyStackAllocatable.h"
 #include "include/private/SkTLogic.h"
 #include "include/private/SkTo.h"
 
@@ -483,6 +484,73 @@ private:
 };
 
 using UniqueVoidPtr = std::unique_ptr<void, SkOverloadedFunctionObject<void(void*), sk_free>>;
+
+/**
+ * Non-owning callable reference matching `R(Args...)` (similar to absl::FunctionRef).
+ *
+ * Intended strictly for synchronous callback parameters that do not outlive the call. Unlike
+ * std::function, FunctionRef never allocates on the heap regardless of lambda capture size
+ * (e.g. libc++ std::function's 24-byte SBO only leaves 16 bytes for captures after the vtable
+ * pointer, so capturing 3+ pointers spills to operator new).
+ */
+template <typename Signature>
+class FunctionRef;
+
+template <typename R, typename... Args>
+class FunctionRef<R(Args...)> {
+public:
+    SK_ONLY_STACK_ALLOCATABLE;
+
+    template <typename F,
+              typename DecayF = std::decay_t<F>,
+              std::enable_if_t<!std::is_same_v<DecayF, FunctionRef> &&
+                               !std::is_pointer_v<DecayF> &&
+                               std::is_invocable_r_v<R, F&, Args...>,
+                               int> = 0>
+    FunctionRef(F&& f) noexcept
+            : fCall([](const Storage& s, Args... args) -> R {
+                  auto& obj = *static_cast<std::remove_reference_t<F>*>(s.fObj);
+                  if constexpr (std::is_void_v<R>) {
+                      obj(std::forward<Args>(args)...);
+                  } else {
+                      return obj(std::forward<Args>(args)...);
+                  }
+              }) {
+        fStorage.fObj = const_cast<void*>(static_cast<const void*>(std::addressof(f)));
+    }
+
+    template <typename F,
+              std::enable_if_t<std::is_function_v<F> &&
+                               std::is_invocable_r_v<R, F*, Args...>,
+                               int> = 0>
+    FunctionRef(F* fn) noexcept
+            : fCall([](const Storage& s, Args... args) -> R {
+                  auto typedFn = reinterpret_cast<F*>(s.fFn);
+                  if constexpr (std::is_void_v<R>) {
+                      typedFn(std::forward<Args>(args)...);
+                  } else {
+                      return typedFn(std::forward<Args>(args)...);
+                  }
+              }) {
+        SkASSERT(fn != nullptr);
+        fStorage.fFn = reinterpret_cast<void (*)()>(fn);
+    }
+
+    FunctionRef(const FunctionRef&) noexcept = default;
+    FunctionRef& operator=(const FunctionRef&) noexcept = default;
+
+    R operator()(Args... args) const {
+        return fCall(fStorage, std::forward<Args>(args)...);
+    }
+
+private:
+    union Storage {
+        void* fObj;
+        void (*fFn)();
+    };
+    Storage fStorage;
+    R (*fCall)(const Storage&, Args...);
+};
 
 }  // namespace skia_private
 

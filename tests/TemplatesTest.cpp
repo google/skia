@@ -9,6 +9,7 @@
 #include "tests/Test.h"
 
 #include <cstddef>
+#include <functional>
 #include <utility>
 
 using namespace skia_private;
@@ -214,4 +215,60 @@ DEF_TEST(AutoTMallocSelfMove, r) {
 #elif defined(__GNUC__) && __GNUC__ >= 13
     #pragma GCC diagnostic pop
 #endif
+}
+
+static int add_fn(int a, int b) { return a + b; }
+static void accum_fn(int* out, int delta) { *out += delta; }
+
+DEF_TEST(FunctionRef, r) {
+    auto invokeInt = [](const FunctionRef<int(int, int)>& fn, int a, int b) { return fn(a, b); };
+    auto invokeVoid = [](const FunctionRef<void(int*, int)>& fn, int* out, int delta) {
+        fn(out, delta);
+    };
+
+    // Free function name and function pointer.
+    REPORTER_ASSERT(r, invokeInt(add_fn, 3, 4) == 7);
+    REPORTER_ASSERT(r, invokeInt(&add_fn, 10, -2) == 8);
+    int total = 0;
+    invokeVoid(accum_fn, &total, 5);
+    invokeVoid(&accum_fn, &total, 6);
+    REPORTER_ASSERT(r, total == 11);
+
+    // Const lambda with large captures (> 24 bytes, exceeds libc++ std::function SBO).
+    int c1 = 1, c2 = 2, c3 = 3, c4 = 4, c5 = 5, c6 = 6;
+    auto largeLambda = [c1, c2, c3, c4, c5, c6](int a, int b) {
+        return a + b + c1 + c2 + c3 + c4 + c5 + c6;
+    };
+    static_assert(sizeof(largeLambda) >= 24);
+    REPORTER_ASSERT(r, invokeInt(largeLambda, 10, 20) == 51);
+    const auto& constLargeLambda = largeLambda;
+    REPORTER_ASSERT(r, invokeInt(constLargeLambda, 1, 2) == 24);
+
+    // Mutable lambda (stateful lvalue).
+    int calls = 0;
+    auto mutLambda = [calls](int a, int b) mutable {
+        calls += a + b;
+        return calls;
+    };
+    REPORTER_ASSERT(r, invokeInt(mutLambda, 2, 3) == 5);
+    REPORTER_ASSERT(r, invokeInt(mutLambda, 4, 1) == 10);
+
+    // Void FunctionRef ignores non-void callable return value.
+    auto returnsInt = [](int* out, int delta) -> int {
+        *out += delta * 2;
+        return *out;
+    };
+    invokeVoid(returnsInt, &total, 3);
+    REPORTER_ASSERT(r, total == 17);
+
+    // Wrapping an existing std::function.
+    std::function<int(int, int)> stdFn = [](int a, int b) { return a * b; };
+    REPORTER_ASSERT(r, invokeInt(stdFn, 6, 7) == 42);
+
+    // Copy construction and assignment of FunctionRef.
+    FunctionRef<int(int, int)> ref1(add_fn);
+    FunctionRef<int(int, int)> ref2(ref1);
+    REPORTER_ASSERT(r, ref2(9, 1) == 10);
+    ref2 = stdFn;
+    REPORTER_ASSERT(r, ref2(3, 5) == 15);
 }
