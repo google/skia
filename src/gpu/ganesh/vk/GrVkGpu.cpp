@@ -951,12 +951,6 @@ bool GrVkGpu::uploadTexDataOptimal(GrVkImage* texImage,
     SkASSERT(this->vkCaps().isVkFormatTexturable(texImage->imageFormat()));
     size_t bpp = GrColorTypeBytesPerPixel(dataColorType);
 
-    // texels is const.
-    // But we may need to adjust the fPixels ptr based on the copyRect, or fRowBytes.
-    // Because of this we need to make a non-const shallow copy of texels.
-    AutoTArray<GrMipLevel> texelsShallowCopy(mipLevelCount);
-    std::copy_n(texels, mipLevelCount, texelsShallowCopy.get());
-
     SkASSERT(bpp > 0);
     SkSafeMath safe;
     size_t rowAlignment = safe.lcm(bpp, this->vkCaps().transferBufferRowBytesAlignment());
@@ -965,10 +959,10 @@ bool GrVkGpu::uploadTexDataOptimal(GrVkImage* texImage,
     }
 
     if (mipLevelCount == 1) {
-        SkASSERT(texelsShallowCopy[0].fPixels && texelsShallowCopy[0].fRowBytes);
+        SkASSERT(texels[0].fPixels && texels[0].fRowBytes);
     }
 
-    TArray<size_t> individualMipOffsets;
+    STArray<16, size_t, true> individualMipOffsets;
     size_t combinedBufferSize = GrComputeCombinedBufferSize(bpp,
                                                             rect.size(),
                                                             &individualMipOffsets,
@@ -989,14 +983,17 @@ bool GrVkGpu::uploadTexDataOptimal(GrVkImage* texImage,
     int uploadTop = rect.top();
 
     char* buffer = (char*) slice.fOffsetMapPtr;
-    TArray<VkBufferImageCopy> regions(mipLevelCount);
+    STArray<16, VkBufferImageCopy, true> regions;
+    if (mipLevelCount > 16) {
+        regions.reserve_exact(mipLevelCount);
+    }
 
     int currentWidth = rect.width();
     int currentHeight = rect.height();
     for (int currentMipLevel = 0; currentMipLevel < mipLevelCount; currentMipLevel++) {
-        if (texelsShallowCopy[currentMipLevel].fPixels) {
+        if (texels[currentMipLevel].fPixels) {
             const size_t trimRowBytes = safe.mul(currentWidth, bpp);
-            const size_t rowBytes = texelsShallowCopy[currentMipLevel].fRowBytes;
+            const size_t rowBytes = texels[currentMipLevel].fRowBytes;
             size_t alignedRowBytes = safe.alignUpNonPow2(trimRowBytes, rowAlignment);
             if (!safe.ok()) {
                 return false;
@@ -1004,7 +1001,7 @@ bool GrVkGpu::uploadTexDataOptimal(GrVkImage* texImage,
 
             // copy data into the buffer, skipping the trailing bytes
             char* dst = buffer + individualMipOffsets[currentMipLevel];
-            const char* src = (const char*)texelsShallowCopy[currentMipLevel].fPixels;
+            const char* src = (const char*)texels[currentMipLevel].fPixels;
             SkRectMemcpy(dst, alignedRowBytes, src, rowBytes, trimRowBytes, currentHeight);
 
             VkBufferImageCopy& region = regions.push_back();
