@@ -133,8 +133,8 @@ public:
     int numSamples() const { return this->asRenderTargetProxy()->numSamples(); }
     bool wrapsVkSecondaryCB() const { return this->asRenderTargetProxy()->wrapsVkSecondaryCB(); }
 
-    SkArenaAlloc* arenaAlloc() { return this->arenas()->arenaAlloc(); }
-    sktext::gpu::SubRunAllocator* subRunAlloc() { return this->arenas()->subRunAlloc(); }
+    SkArenaAlloc* arenaAlloc() { return this->ensureArenas()->arenaAlloc(); }
+    sktext::gpu::SubRunAllocator* subRunAlloc() { return this->ensureArenas()->subRunAlloc(); }
 
     const GrSurfaceProxyView& writeSurfaceView() const { return fWriteView; }
 
@@ -158,6 +158,7 @@ protected:
 
 private:
     sk_sp<GrArenas> arenas() { return fWriteView.proxy()->asRenderTargetProxy()->arenas(); }
+    GrArenas* ensureArenas() { return fWriteView.proxy()->asRenderTargetProxy()->ensureArenas(); }
 
     void addDrawOp(GrOp::Owner);
 

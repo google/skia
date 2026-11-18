@@ -124,6 +124,13 @@ public:
         return fArenas;
     }
 
+    GrArenas* ensureArenas() {
+        if (fArenas == nullptr) {
+            fArenas = sk_make_sp<GrArenas>();
+        }
+        return fArenas.get();
+    }
+
     void clearArenas() {
         if (fArenas != nullptr) {
             fArenas->flush();
