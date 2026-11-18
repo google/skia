@@ -23,7 +23,7 @@ bool VulkanMemory::AllocBufferMemory(VulkanMemoryAllocator* allocator,
                                      skgpu::Protected isProtected,
                                      BufferUsage usage,
                                      bool shouldPersistentlyMapCpuToGpu,
-                                     const std::function<CheckResult>& checkResult,
+                                     const CheckResultRef& checkResult,
                                      VulkanAlloc* alloc) {
     VulkanBackendMemory memory = 0;
     uint32_t propFlags;
@@ -58,7 +58,7 @@ bool VulkanMemory::AllocImageMemory(VulkanMemoryAllocator* allocator,
                                     Protected isProtected,
                                     bool forceDedicatedMemory,
                                     bool useLazyAllocation,
-                                    const std::function<CheckResult>& checkResult,
+                                    const CheckResultRef& checkResult,
                                     VulkanAlloc* alloc) {
     VulkanBackendMemory memory = 0;
 
@@ -103,7 +103,7 @@ void VulkanMemory::FreeImageMemory(VulkanMemoryAllocator* allocator,
 
 void* VulkanMemory::MapAlloc(VulkanMemoryAllocator* allocator,
                              const VulkanAlloc& alloc,
-                             const std::function<CheckResult>& checkResult) {
+                             const CheckResultRef& checkResult) {
     SkASSERT(VulkanAlloc::kMappable_Flag & alloc.fFlags);
     SkASSERT(alloc.fBackendMemory);
     void* mapPtr;
@@ -149,7 +149,7 @@ void VulkanMemory::FlushMappedAlloc(VulkanMemoryAllocator* allocator,
                                     const VulkanAlloc& alloc,
                                     VkDeviceSize offset,
                                     VkDeviceSize size,
-                                    const std::function<CheckResult>& checkResult) {
+                                    const CheckResultRef& checkResult) {
     if (alloc.fFlags & VulkanAlloc::kNoncoherent_Flag) {
         SkASSERT(offset == 0);
         SkASSERT(size <= alloc.fSize);
@@ -163,7 +163,7 @@ void VulkanMemory::InvalidateMappedAlloc(VulkanMemoryAllocator* allocator,
                                          const VulkanAlloc& alloc,
                                          VkDeviceSize offset,
                                          VkDeviceSize size,
-                                         const std::function<CheckResult>& checkResult) {
+                                         const CheckResultRef& checkResult) {
     if (alloc.fFlags & VulkanAlloc::kNoncoherent_Flag) {
         SkASSERT(offset == 0);
         SkASSERT(size <= alloc.fSize);

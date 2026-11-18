@@ -9,9 +9,8 @@
 #define skgpu_VulkanMemory_DEFINED
 
 #include "include/gpu/vk/VulkanMemoryAllocator.h"
+#include "include/private/SkTemplates.h"
 #include "include/private/gpu/vk/SkiaVulkan.h"
-
-#include <functional>
 
 namespace skgpu {
 enum class Protected : bool;
@@ -19,13 +18,14 @@ struct VulkanAlloc;
 
 namespace VulkanMemory {
     using CheckResult = bool(VkResult);
+    using CheckResultRef = skia_private::FunctionRef<CheckResult>;
 
     bool AllocBufferMemory(VulkanMemoryAllocator*,
                            VkBuffer buffer,
                            skgpu::Protected isProtected,
                            skgpu::VulkanMemoryAllocator::BufferUsage,
                            bool shouldPersistentlyMapCpuToGpu,
-                           const std::function<CheckResult>&,
+                           const CheckResultRef&,
                            VulkanAlloc* alloc);
 
     void FreeBufferMemory(VulkanMemoryAllocator*, const VulkanAlloc& alloc);
@@ -35,7 +35,7 @@ namespace VulkanMemory {
                           skgpu::Protected isProtected,
                           bool forceDedicatedMemory,
                           bool useLazyAllocation,
-                          const std::function<CheckResult>&,
+                          const CheckResultRef&,
                           VulkanAlloc* alloc);
 
     void FreeImageMemory(VulkanMemoryAllocator*, const VulkanAlloc& alloc);
@@ -47,7 +47,7 @@ namespace VulkanMemory {
     // block has been mapped.
     void* MapAlloc(VulkanMemoryAllocator*,
                    const VulkanAlloc&,
-                   const std::function<CheckResult>&);
+                   const CheckResultRef&);
     void UnmapAlloc(VulkanMemoryAllocator*, const VulkanAlloc& alloc);
 
     // For the Flush and Invalidate calls, the offset should be relative to the skgpu::VulkanAlloc.
@@ -57,12 +57,12 @@ namespace VulkanMemory {
                           const skgpu::VulkanAlloc&,
                           VkDeviceSize offset,
                           VkDeviceSize size,
-                          const std::function<CheckResult>&);
+                          const CheckResultRef&);
     void InvalidateMappedAlloc(VulkanMemoryAllocator*,
                                const VulkanAlloc& alloc,
                                VkDeviceSize offset,
                                VkDeviceSize size,
-                               const std::function<CheckResult>&);
+                               const CheckResultRef&);
 
     // Helper for aligning and setting VkMappedMemoryRange for flushing/invalidating noncoherent
     // memory.
