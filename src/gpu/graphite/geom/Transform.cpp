@@ -7,6 +7,7 @@
 #include "src/gpu/graphite/geom/Transform.h"
 
 #include "include/core/SkM44.h"
+#include "include/core/SkMatrix.h"
 #include "include/core/SkScalar.h"
 #include "include/private/SkAssert.h"
 #include "include/private/SkFloatingPoint.h"
@@ -17,6 +18,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <tuple>
 #include <utility>
 
@@ -193,6 +195,62 @@ Transform::Transform(const SkM44& m) : fM(m) {
             std::tie(fMinScaleFactor, fMaxScaleFactor) = compute_svd(sx, kx, ky, sy);
         }
     }
+}
+
+std::optional<SkMatrix> Transform::inverseM33() const {
+    SkASSERT(this->valid());
+
+    // We can do a fast 3x3 inverse calculation using the cached 4x4 inverse
+    // (notation: i02 = fInvM[0][2])
+    //          [ i00 - i02 * i20 / i22,   i01 - i02 * i21 / i22,   i03 - i02 * i23 / i22 ]
+    // M33inv = [ i10 - i12 * i20 / i22,   i11 - i12 * i21 / i22,   i13 - i12 * i23 / i22 ]
+    //          [ i30 - i32 * i20 / i22,   i31 - i32 * i21 / i22,   i33 - i32 * i23 / i22 ]
+
+    // There is a potential fast path in the above math for these 2 common cases.
+    //            [ *  *  *  * ]             [ *  *  0  * ]                [i00  i01  i03]
+    // if fInvM = [ *  *  *  * ]  or fInvM = [ *  *  0  * ]  then M33inv = [i10  i11  i13]
+    //            [ 0  0  *  0 ]             [ *  *  *  * ]                [i30  i31  i33]
+    //            [ *  *  *  * ]             [ *  *  0  * ]
+
+
+    // Fast path.
+    const float* inv = SkMatrixPriv::M44ColMajor(fInvM);
+    const auto c2 = skvx::float4::Load(inv + 8);
+    const skvx::float4 kIgnoreZ = {1.f, 1.f, 0.f, 1.f};
+    if (skvx::all(c2 * kIgnoreZ == 0.f)) {
+        // z col clean
+        return fInvM.asM33();
+    }
+    const skvx::float4 r2 = {inv[2], inv[6], inv[10], inv[14]};
+    if (skvx::all(r2 * kIgnoreZ == 0.f)) {
+        // z row clean
+        return fInvM.asM33();
+    }
+
+
+    // Slow path.
+    if (c2[2] == 0.f) {
+        // i22 being zero sends at least one value to infinity
+        return std::nullopt;
+    }
+
+    const auto c0 = skvx::float4::Load(inv + 0);
+    const auto c1 = skvx::float4::Load(inv + 4);
+    const auto c3 = skvx::float4::Load(inv + 12);
+
+    const auto zColNorm = c2 / c2[2];
+    const auto c0Result = c0 - zColNorm * c0[2];
+    const auto c1Result = c1 - zColNorm * c1[2];
+    const auto c3Result = c3 - zColNorm * c3[2];
+
+    SkMatrix m33Inv = SkMatrix::MakeAll(c0Result[0], c1Result[0], c3Result[0],
+                                        c0Result[1], c1Result[1], c3Result[1],
+                                        c0Result[3], c1Result[3], c3Result[3]);
+    if (!m33Inv.isFinite()) {
+        // large values in fInvM and/or a small i22 could overflow a float to inf
+        return std::nullopt;
+    }
+    return m33Inv;
 }
 
 std::pair<float, float> Transform::scaleFactors(const SkV2& p) const {

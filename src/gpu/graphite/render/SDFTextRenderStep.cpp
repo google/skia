@@ -8,6 +8,7 @@
 #include "src/gpu/graphite/render/SDFTextRenderStep.h"
 
 #include "include/core/SkM44.h"
+#include "include/core/SkMatrix.h"
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkSamplingOptions.h"
 #include "include/core/SkSize.h"
@@ -43,6 +44,8 @@
 #include "src/text/gpu/DistanceFieldAdjustTable.h"
 #endif
 
+#include <optional>
+
 namespace skgpu::graphite {
 
 namespace {
@@ -63,7 +66,7 @@ SDFTextRenderStep::SDFTextRenderStep(Layout layout)
                                              | Flags::kAppendInstances
                                              | Flags::kAllowsSelfIntersection,
                      /*uniforms=*/{{"maskToDevice", SkSLType::kFloat4x4},
-                                   {"localToDevice", SkSLType::kFloat3x3},
+                                   {"deviceToLocal", SkSLType::kFloat3x3},
                                    {"atlasSizeInv", SkSLType::kFloat2},
                                    {"gammaParams", SkSLType::kHalf2}},
                      PrimitiveType::kTriangleStrip,
@@ -91,7 +94,7 @@ std::string SDFTextRenderStep::vertexSkSL(const RootNodesInfo&) const {
     return "texIndex = half(indexAndFlags.x);"
            "float4 devPosition = text_vertex_fn(float2(sk_VertexID >> 1, sk_VertexID & 1), "
                                                "maskToDevice, "
-                                               "localToDevice, "
+                                               "deviceToLocal, "
                                                "atlasSizeInv, "
                                                "float2(size), "
                                                "float2(uvPos), "
@@ -172,12 +175,10 @@ void SDFTextRenderStep::writeUniformsAndTextures(const DrawParams& params,
     // TODO(b/238753996): The maskToDevice should be adjusted similar to CoverageMaskRenderStep so
     // that the integer translation is pulled into the instance data and this uniform is less likely
     // to change.
-    // TODO(b/307766179): Similarly, we should discard the local-to-device matrix uniform value (and
+    // TODO(b/307766179): Similarly, we should discard the device-to-local matrix uniform value (and
     // just set identity) if the paint doesn't actually require local coords.
-    // TODO(b/351923375): Precompute the 3x3 inverse of the local-to-device since it's shared by all
-    // instances? We can derive it from the Transform's existing 4x4 inverse.
     gatherer->write(subRunData.maskToDevice());
-    gatherer->write(params.transform().matrix().asM33()); // local-to-device
+    gatherer->write(params.transform().inverseM33().value_or(SkMatrix::I())); // device-to-local
     SkV2 atlasDimensionsInverse = {1.f/proxies[0]->dimensions().width(),
                                    1.f/proxies[0]->dimensions().height()};
     gatherer->write(atlasDimensionsInverse);
