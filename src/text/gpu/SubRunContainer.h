@@ -16,7 +16,6 @@
 #include "include/private/SkOnlyStackAllocatable.h"
 #include "include/private/SkTLogic.h"
 #include "src/core/SkColorData.h"  // IWYU pragma: keep
-#include "src/partition_alloc/raw_ptr.h"
 #include "src/text/gpu/GlyphVector.h"
 #include "src/text/gpu/SubRunAllocator.h"
 #include "src/text/gpu/VertexFiller.h"
@@ -172,11 +171,25 @@ public:
         SubRun* fPtr;
     };
 
-    void append(SubRunOwner subRun) {
-        SubRunOwner* newTail = &subRun->fNext;
-        *fTail = std::move(subRun);
-        fTail = newTail;
-    }
+    // SubRunList is only populated during SubRunContainer construction, so keep the tail pointer
+    // on the stack instead of storing a long-lived fTail member inside every SubRunContainer.
+    class Appender {
+        SK_ONLY_STACK_ALLOCATABLE;
+
+    public:
+        explicit Appender(SubRunList* list) : fTail{&list->fHead} {
+            SkASSERT(list->isEmpty());
+        }
+        void append(SubRunOwner subRun) {
+            SubRunOwner* newTail = &subRun->fNext;
+            *fTail = std::move(subRun);
+            fTail = newTail;
+        }
+
+    private:
+        SubRunOwner* fTail;
+    };
+
     bool isEmpty() const { return fHead == nullptr; }
     Iterator begin() { return Iterator{ fHead.get()}; }
     Iterator end() { return Iterator{nullptr}; }
@@ -186,7 +199,6 @@ public:
 
 private:
     SubRunOwner fHead{nullptr};
-    raw_ptr<SubRunOwner> fTail{&fHead};
 };
 
 // -- SubRunContainer ------------------------------------------------------------------------------

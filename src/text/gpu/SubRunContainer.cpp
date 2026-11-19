@@ -1187,12 +1187,13 @@ SubRunContainerOwner SubRunContainer::MakeFromBufferInAlloc(SkReadBuffer& buffer
     }
     SubRunContainerOwner container = alloc->makeUnique<SubRunContainer>(positionMatrix);
 
+    SubRunList::Appender subRunAppender(&container->fSubRuns);
     int subRunCount = buffer.readInt();
     if (!buffer.validate(subRunCount > 0)) { return nullptr; }
     for (int i = 0; i < subRunCount; ++i) {
         auto subRunOwner = SubRun::MakeFromBuffer(buffer, positionMatrix, alloc, client);
         if (!buffer.validate(subRunOwner != nullptr)) { return nullptr; }
-        container->fSubRuns.append(std::move(subRunOwner));
+        subRunAppender.append(std::move(subRunOwner));
     }
     return container;
 }
@@ -1507,6 +1508,7 @@ SubRunContainerOwner SubRunContainer::MakeInAlloc(
     if (strikeDeviceInfo.fSubRunControl == nullptr) {
         return container;
     }
+    SubRunList::Appender subRunAppender(&container->fSubRuns);
 
     const SkSurfaceProps deviceProps = strikeDeviceInfo.fSurfaceProps;
     const SkScalerContextFlags scalerContextFlags = strikeDeviceInfo.fScalerContextFlags;
@@ -1592,7 +1594,7 @@ SubRunContainerOwner SubRunContainer::MakeInAlloc(
                     source = rejected;
 
                     if (creationBehavior == kAddSubRuns && !accepted.empty()) {
-                        container->fSubRuns.append(SDFTSubRun::Make(
+                        subRunAppender.append(SDFTSubRun::Make(
                                 accepted,
                                 runFont,
                                 strike->strikePromise(),
@@ -1644,7 +1646,7 @@ SubRunContainerOwner SubRunContainer::MakeInAlloc(
                         [&, bounds = creationBounds](
                                 SkZip<const SkPackedGlyphID, const SkPoint> subrun,
                                 MaskFormat format) {
-                            container->fSubRuns.append(
+                            subRunAppender.append(
                                     DirectMaskSubRun::Make(bounds,
                                                            subrun,
                                                            container->initialPosition(),
@@ -1672,7 +1674,7 @@ SubRunContainerOwner SubRunContainer::MakeInAlloc(
                 source = rejected;
 
                 if (creationBehavior == kAddSubRuns && !accepted.empty()) {
-                    container->fSubRuns.append(
+                    subRunAppender.append(
                             DrawableSubRun::Make(
                                 accepted,
                                 strikeToSourceScale,
@@ -1699,7 +1701,7 @@ SubRunContainerOwner SubRunContainer::MakeInAlloc(
                 if (creationBehavior == kAddSubRuns && !accepted.empty()) {
                     const bool isAntiAliased =
                             subRunControl->forcePathAA() || has_some_antialiasing(runFont);
-                    container->fSubRuns.append(
+                    subRunAppender.append(
                             PathSubRun::Make(accepted,
                                              isAntiAliased,
                                              strikeToSourceScale,
@@ -1796,7 +1798,7 @@ SubRunContainerOwner SubRunContainer::MakeInAlloc(
                             [&, bounds = creationBounds](
                                     SkZip<const SkPackedGlyphID, const SkPoint> subrun,
                                     MaskFormat format) {
-                                container->fSubRuns.append(
+                                subRunAppender.append(
                                         TransformedMaskSubRun::Make(subrun,
                                                                     container->initialPosition(),
                                                                     strike->strikePromise(),
