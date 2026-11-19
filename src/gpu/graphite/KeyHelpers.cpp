@@ -2259,12 +2259,6 @@ static void add_image_to_key(const KeyContext& keyContext,
             });
 }
 
-static void add_to_key(const KeyContext& keyContext, const SkImageShader* shader) {
-    SkASSERT(shader);
-    add_image_to_key(keyContext, shader->image().get(), shader->subset(), shader->sampling(),
-                     shader->tileModeX(), shader->tileModeY(), shader->isRaw());
-}
-
 static SkMatrix get_image_origin_matrix(const SkImage* image) {
     // If the image is not graphite backed then we can assume the origin will be TopLeft as we
     // require that in the ImageProvider utility. Also Graphite YUV images are assumed to be TopLeft
@@ -2286,6 +2280,24 @@ static SkMatrix get_image_origin_matrix(const SkImage* image) {
     }
     // Otherwise no modification required
     return SkMatrix::I();
+}
+
+static void add_to_key(const KeyContext& keyContext, const SkImageShader* shader) {
+    SkASSERT(shader);
+    // Always emit a LocalMatrixShaderBlock so bare image shaders (identity local matrix) produce
+    // the exact same PaintParamsKey as wrapped ones and still fold in the image origin matrix.
+    add_local_matrix_to_key(keyContext,
+                            SkMatrix::I(),
+                            /*postInverseMatrix=*/get_image_origin_matrix(shader->image().get()),
+                            [&](const KeyContext& childCtx) {
+                                add_image_to_key(childCtx,
+                                                 shader->image().get(),
+                                                 shader->subset(),
+                                                 shader->sampling(),
+                                                 shader->tileModeX(),
+                                                 shader->tileModeY(),
+                                                 shader->isRaw());
+                            });
 }
 
 static SkMatrix get_gradient_matrix(const SkGradientBaseShader* gradShader) {
@@ -2310,26 +2322,47 @@ static SkMatrix get_gradient_matrix(const SkGradientBaseShader* gradShader) {
     }
 }
 
+static void add_gradient_shader_to_key(const KeyContext& keyContext,
+                                       const SkGradientBaseShader* shader);
+
 static void add_to_key(const KeyContext& keyContext, const SkLocalMatrixShader* shader) {
     SkASSERT(shader);
     // Fold the texture's origin flip into the local matrix so that the image shader doesn't need
     // additional state; the same goes for gradient shader's gradient matrix coord conversion.
+    // Call the inner image/gradient key helpers directly so we don't emit a second
+    // LocalMatrixShaderBlock when wrapping an image or gradient shader.
     SkShaderBase* wrappedShaderBase = as_SB(shader->wrappedShader().get());
-    SkMatrix xtraMatrix = SkMatrix::I();
     if (wrappedShaderBase->type() == SkShaderBase::ShaderType::kImage) {
         auto imgShader = static_cast<const SkImageShader*>(wrappedShaderBase);
-        xtraMatrix = get_image_origin_matrix(imgShader->image().get());
+        add_local_matrix_to_key(
+                keyContext,
+                shader->localMatrix(),
+                /*postInverseMatrix=*/get_image_origin_matrix(imgShader->image().get()),
+                [&](const KeyContext& childCtx) {
+                    add_image_to_key(childCtx,
+                                     imgShader->image().get(),
+                                     imgShader->subset(),
+                                     imgShader->sampling(),
+                                     imgShader->tileModeX(),
+                                     imgShader->tileModeY(),
+                                     imgShader->isRaw());
+                });
     } else if (wrappedShaderBase->type() == SkShaderBase::ShaderType::kGradientBase) {
         auto gradShader = static_cast<const SkGradientBaseShader*>(wrappedShaderBase);
-        xtraMatrix = get_gradient_matrix(gradShader);
-    }
-
-    add_local_matrix_to_key(keyContext,
-                            shader->localMatrix(),
-                            /*postInverseMatrix=*/xtraMatrix,
-                            [&](const KeyContext& childCtx) {
+        add_local_matrix_to_key(keyContext,
+                                shader->localMatrix(),
+                                /*postInverseMatrix=*/get_gradient_matrix(gradShader),
+                                [&](const KeyContext& childCtx) {
+                                    add_gradient_shader_to_key(childCtx, gradShader);
+                                });
+    } else {
+        add_local_matrix_to_key(keyContext,
+                                shader->localMatrix(),
+                                /*postInverseMatrix=*/SkMatrix::I(),
+                                [&](const KeyContext& childCtx) {
                                     AddToKey(childCtx, wrappedShaderBase);
-                            });
+                                });
+    }
 }
 
 // If either of these change then the corresponding change must also be made in the SkSL
@@ -2676,8 +2709,8 @@ static void add_gradient_to_key(const KeyContext& keyContext,
                         shader->tScale());
 }
 
-static void add_to_key(const KeyContext& keyContext,
-                       const SkGradientBaseShader* shader) {
+static void add_gradient_shader_to_key(const KeyContext& keyContext,
+                                       const SkGradientBaseShader* shader) {
     SkASSERT(shader);
     switch (shader->asGradient()) {
 #define M(type)                                                               \
@@ -2692,6 +2725,19 @@ static void add_to_key(const KeyContext& keyContext,
             return;
     }
     SkUNREACHABLE;
+}
+
+static void add_to_key(const KeyContext& keyContext,
+                       const SkGradientBaseShader* shader) {
+    SkASSERT(shader);
+    // Always emit a LocalMatrixShaderBlock so bare gradient shaders (identity local matrix)
+    // produce the exact same PaintParamsKey as wrapped ones and still fold in the gradient matrix.
+    add_local_matrix_to_key(keyContext,
+                            SkMatrix::I(),
+                            /*postInverseMatrix=*/get_gradient_matrix(shader),
+                            [&](const KeyContext& childCtx) {
+                                add_gradient_shader_to_key(childCtx, shader);
+                            });
 }
 
 void AddToKey(const KeyContext& keyContext, const SkShader* shader) {

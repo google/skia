@@ -318,7 +318,7 @@ sk_sp<SkShader> SkImageShader::MakeRaw(sk_sp<SkImage> image,
                                                   options,
                                                   /*raw=*/true,
                                                   /*clampAsIfUnpremul=*/false);
-    return s->makeWithLocalMatrix(localMatrix ? *localMatrix : SkMatrix::I());
+    return (localMatrix && !localMatrix->isIdentity()) ? s->makeWithLocalMatrix(*localMatrix) : s;
 }
 
 sk_sp<SkShader> SkImageShader::MakeSubset(sk_sp<SkImage> image,
@@ -350,7 +350,7 @@ sk_sp<SkShader> SkImageShader::MakeSubset(sk_sp<SkImage> image,
                                                   options,
                                                   /*raw=*/false,
                                                   clampAsIfUnpremul);
-    return s->makeWithLocalMatrix(localMatrix ? *localMatrix : SkMatrix::I());
+    return (localMatrix && !localMatrix->isIdentity()) ? s->makeWithLocalMatrix(*localMatrix) : s;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////

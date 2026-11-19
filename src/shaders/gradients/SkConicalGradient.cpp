@@ -111,7 +111,7 @@ sk_sp<SkShader> SkConicalGradient::Create(const SkPoint& c0,
 
     sk_sp<SkShader> s = sk_make_sp<SkConicalGradient>(
             c0, r0, c1, r1, desc, gradientType, gradientMatrix, focalData);
-    return s->makeWithLocalMatrix(localMatrix ? *localMatrix : SkMatrix::I());
+    return (localMatrix && !localMatrix->isIdentity()) ? s->makeWithLocalMatrix(*localMatrix) : s;
 }
 
 SkConicalGradient::SkConicalGradient(const SkPoint& start,
