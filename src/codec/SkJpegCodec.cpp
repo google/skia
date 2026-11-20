@@ -28,6 +28,7 @@
 #include "src/codec/SkJpegPriv.h"
 #include "src/codec/SkParseEncodedOrigin.h"
 #include "src/codec/SkSwizzler.h"
+#include "src/core/SkSafeMath.h"
 
 #ifdef SK_CODEC_DECODES_JPEG_GAINMAPS
 #include "include/private/SkGainmapInfo.h"
@@ -490,6 +491,48 @@ static inline bool needs_swizzler_to_convert_from_cmyk(J_COLOR_SPACE jpegColorTy
     return !hasCMYKColorSpace || !hasColorSpaceXform;
 }
 
+// Estimates working strip buffers and full-image DCT coefficient arrays allocated by
+// libjpeg-turbo during jpeg_start_decompress(). See libjpeg.txt ("Memory usage") and
+// jinit_d_coef_controller() in jdcoefct.c.
+static bool estimate_libjpeg_memory(jpeg_decompress_struct* dinfo, size_t* outBytes) {
+    SkSafeMath safe;
+    const size_t stripBytesPerCol = (dinfo->num_components == 1) ? 8 : 34;
+    size_t total = safe.mul(stripBytesPerCol, static_cast<size_t>(dinfo->image_width));
+
+    if (dinfo->progressive_mode || jpeg_has_multiple_scans(dinfo)) {
+        if (dinfo->num_components <= 0 || !dinfo->comp_info) {
+            return false;
+        }
+        for (int ci = 0; ci < dinfo->num_components; ++ci) {
+            const jpeg_component_info& comp = dinfo->comp_info[ci];
+            if (comp.h_samp_factor <= 0 || comp.v_samp_factor <= 0) {
+                return false;
+            }
+            const size_t hSamp = static_cast<size_t>(comp.h_samp_factor);
+            const size_t vSamp = static_cast<size_t>(comp.v_samp_factor);
+            // Each component's full-image JBLOCK[64] virtual array is padded to a multiple of
+            // (h_samp_factor, v_samp_factor) DCT blocks in each dimension.
+            const size_t widthBlocks = safe.mul(
+                    safe.add(static_cast<size_t>(comp.width_in_blocks), hSamp - 1) / hSamp, hSamp);
+            const size_t heightBlocks = safe.mul(
+                    safe.add(static_cast<size_t>(comp.height_in_blocks), vSamp - 1) / vSamp, vSamp);
+            const size_t compBlocks = safe.mul(widthBlocks, heightBlocks);
+            // TODO(b/587069506): Multi-scan lossless JPEGs are overestimated here because
+            // libjpeg-turbo sets data_unit = 1 (width_in_blocks/height_in_blocks count samples)
+            // and allocates JSAMPLE virtual arrays rather than JBLOCK[64] arrays, but
+            // cinfo->master->lossless is internal to libjpeg-turbo and not in public jpeglib.h.
+            total = safe.add(total, safe.mul(compBlocks, sizeof(JBLOCK)));
+            total = safe.add(total, safe.mul(heightBlocks, sizeof(JBLOCKROW)));
+        }
+    }
+
+    if (!safe.ok()) {
+        return false;
+    }
+    *outBytes = total;
+    return true;
+}
+
 /*
  * Performs the jpeg decode
  */
@@ -509,6 +552,12 @@ SkCodec::Result SkJpegCodec::onGetPixels(const SkImageInfo& dstInfo,
     skjpeg_error_mgr::AutoPushJmpBuf jmp(fDecoderMgr->errorMgr());
     if (setjmp(jmp)) {
         return fDecoderMgr->returnFailure("setjmp", kInvalidInput);
+    }
+
+    size_t estimatedLibJpegMemory = 0;
+    if (!estimate_libjpeg_memory(dinfo, &estimatedLibJpegMemory) ||
+        !this->allocateFromBudget(estimatedLibJpegMemory)) {
+        return kOutOfMemory;
     }
 
     const bool isProgressive = dinfo->progressive_mode;
@@ -534,12 +583,6 @@ SkCodec::Result SkJpegCodec::onGetPixels(const SkImageInfo& dstInfo,
     }
 
     if (isProgressive) {
-        // https://github.com/libjpeg-turbo/libjpeg-turbo/blob/af9c1c268520a29adf98cad5138dafe612b3d318/doc/libjpeg.txt
-        // "Worst case (1x1 sampling) [for a progressive JPEG] requires 6 bytes/pixel."
-        const size_t estimatedLibJpegMemory = 6 * this->dimensions().area();
-        if (!this->allocateFromBudget(estimatedLibJpegMemory)) {
-            return kOutOfMemory;
-        }
         // Keep consuming input until we can't anymore, and only output/read scanlines
         // if there is at least one valid output.
         int last_scan_completed = 0;
@@ -573,14 +616,6 @@ SkCodec::Result SkJpegCodec::onGetPixels(const SkImageInfo& dstInfo,
             return fDecoderMgr->returnFailure("Incomplete image data", kIncompleteInput);
         }
         return kSuccess;
-    }
-    // Baseline image
-    // https://github.com/libjpeg-turbo/libjpeg-turbo/blob/af9c1c268520a29adf98cad5138dafe612b3d318/doc/libjpeg.txt
-    // "The worst case for commonly used sampling factors is about 34 bytes * width in pixels for a
-    // color image."
-    const size_t estimatedLibJpegMemory = 34 * this->dimensions().width();
-    if (!this->allocateFromBudget(estimatedLibJpegMemory)) {
-        return kOutOfMemory;
     }
     int rows = 0;
     this->readRows(dstInfo, dst, dstRowBytes, dstInfo.height(), options, &rows);
@@ -682,6 +717,7 @@ SkSampler* SkJpegCodec::getSampler(bool createIfNecessary) {
             this->colorXform());
     this->initializeSwizzler(this->dstInfo(), this->options(), needsCMYKToRGB);
     if (!this->allocateStorage(this->dstInfo())) {
+        fSwizzler.reset(nullptr);
         return nullptr;
     }
     return fSwizzler.get();
@@ -694,6 +730,12 @@ SkCodec::Result SkJpegCodec::onStartScanlineDecode(const SkImageInfo& dstInfo,
     if (setjmp(jmp)) {
         SkCodecPrintf("setjmp: Error from libjpeg\n");
         return kInvalidInput;
+    }
+
+    size_t estimatedLibJpegMemory = 0;
+    if (!estimate_libjpeg_memory(fDecoderMgr->dinfo(), &estimatedLibJpegMemory) ||
+        !this->allocateFromBudget(estimatedLibJpegMemory)) {
+        return kOutOfMemory;
     }
 
     if (!jpeg_start_decompress(fDecoderMgr->dinfo())) {

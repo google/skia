@@ -3162,3 +3162,156 @@ DEF_TEST(Codec_budgeted_buffer, r) {
     REPORTER_ASSERT(r, moveAssigned.size() == 0);
     REPORTER_ASSERT(r, moveAssigned.data() == nullptr);
 }
+
+#if defined(SK_CODEC_DECODES_JPEG)
+DEF_TEST(Codec_jpeg_progressive_memory_budget, r) {
+    // 1. 4:2:0 progressive JPEG (2000x1500): legacy 6*area() would require 18 MB, while actual
+    // libjpeg DCT + strip working buffers are ~9.1 MB.
+    {
+        sk_sp<SkData> data = GetResourceAsData("images/crbug999986.jpeg");
+        REPORTER_ASSERT(r, data);
+        if (data) {
+            std::unique_ptr<SkCodec> codec = SkCodec::MakeFromData(data);
+            REPORTER_ASSERT(r, codec);
+            if (codec) {
+                const SkImageInfo info = codec->getInfo().makeColorType(kRGBA_8888_SkColorType);
+                SkAutoPixmapStorage pm;
+                pm.alloc(info);
+
+                SkCodec::Options opts;
+                opts.fMaxDecodeMemory = 12 * 1024 * 1024;
+                REPORTER_ASSERT(r,
+                                codec->getPixels(info, pm.writable_addr(), pm.rowBytes(), &opts) ==
+                                        SkCodec::kSuccess);
+
+                opts.fMaxDecodeMemory = 8 * 1024 * 1024;
+                REPORTER_ASSERT(r,
+                                codec->getPixels(info, pm.writable_addr(), pm.rowBytes(), &opts) ==
+                                        SkCodec::kOutOfMemory);
+
+                REPORTER_ASSERT(r,
+                                codec->startScanlineDecode(info, &opts) == SkCodec::kOutOfMemory);
+
+                opts.fMaxDecodeMemory = 12 * 1024 * 1024;
+                REPORTER_ASSERT(r, codec->startScanlineDecode(info, &opts) == SkCodec::kSuccess);
+                REPORTER_ASSERT(r, codec->getScanlines(pm.writable_addr(), 1, pm.rowBytes()) == 1);
+            }
+
+            std::unique_ptr<SkAndroidCodec> androidCodec = SkAndroidCodec::MakeFromData(data);
+            REPORTER_ASSERT(r, androidCodec);
+            if (androidCodec) {
+                SkAndroidCodec::AndroidOptions opts;
+                opts.fSampleSize = 3;
+                const SkISize sampledSize = androidCodec->getSampledDimensions(opts.fSampleSize);
+                const SkImageInfo sampledInfo = androidCodec->getInfo()
+                                                        .makeColorType(kRGBA_8888_SkColorType)
+                                                        .makeDimensions(sampledSize);
+                SkAutoPixmapStorage sampledPm;
+                sampledPm.alloc(sampledInfo);
+
+                opts.fMaxDecodeMemory = 8 * 1024 * 1024;
+                REPORTER_ASSERT(r,
+                                androidCodec->getAndroidPixels(sampledInfo,
+                                                               sampledPm.writable_addr(),
+                                                               sampledPm.rowBytes(),
+                                                               &opts) == SkCodec::kOutOfMemory);
+
+                opts.fMaxDecodeMemory = 12 * 1024 * 1024;
+                REPORTER_ASSERT(r,
+                                androidCodec->getAndroidPixels(sampledInfo,
+                                                               sampledPm.writable_addr(),
+                                                               sampledPm.rowBytes(),
+                                                               &opts) == SkCodec::kSuccess);
+            }
+        }
+    }
+
+    // 2. 4:4:4 progressive JPEG (512x512, ~1.59 MB): verify OOM recovery on the same SkCodec
+    // instance for both getPixels() and startScanlineDecode().
+    {
+        sk_sp<SkData> data = GetResourceAsData("images/brickwork-texture.jpg");
+        REPORTER_ASSERT(r, data);
+        if (data) {
+            std::unique_ptr<SkCodec> codec = SkCodec::MakeFromData(data);
+            REPORTER_ASSERT(r, codec);
+            if (codec) {
+                const SkImageInfo info = codec->getInfo().makeColorType(kRGBA_8888_SkColorType);
+                SkAutoPixmapStorage pm;
+                pm.alloc(info);
+
+                SkCodec::Options opts;
+                opts.fMaxDecodeMemory = 1200 * 1024;
+                REPORTER_ASSERT(r,
+                                codec->getPixels(info, pm.writable_addr(), pm.rowBytes(), &opts) ==
+                                        SkCodec::kOutOfMemory);
+
+                opts.fMaxDecodeMemory = 2 * 1024 * 1024;
+                REPORTER_ASSERT(r,
+                                codec->getPixels(info, pm.writable_addr(), pm.rowBytes(), &opts) ==
+                                        SkCodec::kSuccess);
+
+                opts.fMaxDecodeMemory = 1200 * 1024;
+                REPORTER_ASSERT(r,
+                                codec->startScanlineDecode(info, &opts) == SkCodec::kOutOfMemory);
+
+                opts.fMaxDecodeMemory = 2 * 1024 * 1024;
+                REPORTER_ASSERT(r, codec->startScanlineDecode(info, &opts) == SkCodec::kSuccess);
+                REPORTER_ASSERT(r, codec->getScanlines(pm.writable_addr(), 1, pm.rowBytes()) == 1);
+            }
+        }
+    }
+
+    // 3. Grayscale progressive JPEG (128x128): legacy 6*area() was 98 KB, while actual libjpeg
+    // DCT + strip buffers are ~34 KB.
+    {
+        sk_sp<SkData> data = GetResourceAsData("images/grayscale.jpg");
+        REPORTER_ASSERT(r, data);
+        if (data) {
+            std::unique_ptr<SkCodec> codec = SkCodec::MakeFromData(data);
+            REPORTER_ASSERT(r, codec);
+            if (codec) {
+                const SkImageInfo info = codec->getInfo().makeColorType(kRGBA_8888_SkColorType);
+                SkAutoPixmapStorage pm;
+                pm.alloc(info);
+
+                SkCodec::Options opts;
+                opts.fMaxDecodeMemory = 60 * 1024;
+                REPORTER_ASSERT(r,
+                                codec->getPixels(info, pm.writable_addr(), pm.rowBytes(), &opts) ==
+                                        SkCodec::kSuccess);
+
+                opts.fMaxDecodeMemory = 20 * 1024;
+                REPORTER_ASSERT(r,
+                                codec->getPixels(info, pm.writable_addr(), pm.rowBytes(), &opts) ==
+                                        SkCodec::kOutOfMemory);
+            }
+        }
+    }
+
+    // 4. Baseline single-scan JPEG (128x128): only strip buffers are allocated (~4.4 KB).
+    {
+        sk_sp<SkData> data = GetResourceAsData("images/color_wheel.jpg");
+        REPORTER_ASSERT(r, data);
+        if (data) {
+            std::unique_ptr<SkCodec> codec = SkCodec::MakeFromData(data);
+            REPORTER_ASSERT(r, codec);
+            if (codec) {
+                const SkImageInfo info = codec->getInfo().makeColorType(kRGBA_8888_SkColorType);
+                SkAutoPixmapStorage pm;
+                pm.alloc(info);
+
+                SkCodec::Options opts;
+                opts.fMaxDecodeMemory = 16 * 1024;
+                REPORTER_ASSERT(r,
+                                codec->getPixels(info, pm.writable_addr(), pm.rowBytes(), &opts) ==
+                                        SkCodec::kSuccess);
+
+                opts.fMaxDecodeMemory = 64;
+                REPORTER_ASSERT(r,
+                                codec->getPixels(info, pm.writable_addr(), pm.rowBytes(), &opts) ==
+                                        SkCodec::kOutOfMemory);
+            }
+        }
+    }
+}
+#endif
