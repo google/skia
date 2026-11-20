@@ -649,13 +649,14 @@ bool OneLineShaper::iterateThroughShapingRegions(const ShapeVisitor& shape) {
             SkShaper::RunHandler::Range(0, placeholder.fRange.width())
         };
         // Neighboring placeholders often share the style, and so the font
+        // Pass useHalfLeading (bool) before baselineShift (SkScalar) to match Run's constructor
         auto& run = fParagraph->fRuns.emplace_back(this->fParagraph,
                                        runInfo,
                                        this->fontMetrics(font),
                                        placeholder.fRange.start,
                                        0.0f,
-                                       0.0f,
                                        false,
+                                       0.0f,
                                        fParagraph->fRuns.size(),
                                        advanceX);
 

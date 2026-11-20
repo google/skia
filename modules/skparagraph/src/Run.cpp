@@ -289,11 +289,16 @@ void Run::updateMetrics(InternalLineMetrics* endlineMetrics) {
             fFontMetrics.fAscent = fFontMetrics.fDescent - height;
             break;
 
-        case PlaceholderAlignment::kMiddle:
-            auto mid = (-fFontMetrics.fDescent - fFontMetrics.fAscent)/2.0;
+        case PlaceholderAlignment::kMiddle: {
+            // Center on the font, not on fFontMetrics: it holds the previous layout's result,
+            // which drifts on rounding and turns into NaN after an infinite height
+            SkFontMetrics fontMetrics;
+            fFont.getMetrics(&fontMetrics);
+            auto mid = (-fontMetrics.fDescent - fontMetrics.fAscent)/2.0;
             fFontMetrics.fDescent = height/2.0 - mid;
             fFontMetrics.fAscent =  - height/2.0 - mid;
             break;
+        }
     }
 
     this->calculateMetrics();

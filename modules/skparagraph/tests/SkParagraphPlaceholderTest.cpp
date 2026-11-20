@@ -1089,3 +1089,54 @@ UNIX_ONLY_TEST(SkParagraph_SingleDummyPlaceholder, reporter) {
                         });
     }
 }
+
+// Relayout must reproduce kMiddle placeholder metrics exactly: centering on the previous layout's
+// metrics drifted the descent on float rounding and turned an infinite height into NaN
+DEF_TEST(SkParagraph_PlaceholderMetricsIdempotence, reporter) {
+    sk_sp<ResourceFontCollection> fontCollection = sk_make_sp<ResourceFontCollection>();
+    SKIP_IF_FONTS_NOT_FOUND(reporter, fontCollection)
+
+    for (SkScalar height : {30.4f, SK_ScalarInfinity}) {
+        ParagraphStyle paragraphStyle;
+        TextStyle textStyle;
+        textStyle.setFontFamilies({SkString("Ahem")});
+        textStyle.setFontSize(20.0f);
+        paragraphStyle.setTextStyle(textStyle);
+        ParagraphBuilderImpl builder(paragraphStyle, fontCollection, get_unicode());
+        builder.pushStyle(textStyle);
+        builder.addText("AB");
+        builder.addPlaceholder(PlaceholderStyle(30.0f, height, PlaceholderAlignment::kMiddle,
+                                                TextBaseline::kAlphabetic, 0.0f));
+        builder.addText("CD");
+        builder.pop();
+        auto paragraph = builder.Build();
+
+        paragraph->layout(500.0f);
+        std::vector<LineMetrics> before;
+        paragraph->getLineMetrics(before);
+        const auto boxesBefore = paragraph->getRectsForPlaceholders();
+
+        // 60 is narrower than "AB" plus the placeholder, so the relayout in between wraps
+        paragraph->layout(60.0f);
+        REPORTER_ASSERT(reporter, paragraph->lineNumber() > 1, "lines=%zu",
+                        paragraph->lineNumber());
+        paragraph->layout(500.0f);
+        std::vector<LineMetrics> after;
+        paragraph->getLineMetrics(after);
+        const auto boxesAfter = paragraph->getRectsForPlaceholders();
+
+        REPORTER_ASSERT(reporter, before.size() == 1 && after.size() == 1, "lines=%zu/%zu",
+                        before.size(), after.size());
+        REPORTER_ASSERT(reporter, boxesBefore.size() == 1 && boxesAfter.size() == 1,
+                        "boxes=%zu/%zu", boxesBefore.size(), boxesAfter.size());
+        if (before.size() == 1 && after.size() == 1) {
+            REPORTER_ASSERT(reporter, before[0].fAscent == after[0].fAscent, "ascent=%.9g/%.9g",
+                            before[0].fAscent, after[0].fAscent);
+            REPORTER_ASSERT(reporter, before[0].fDescent == after[0].fDescent,
+                            "descent=%.9g/%.9g", before[0].fDescent, after[0].fDescent);
+        }
+        if (boxesBefore.size() == 1 && boxesAfter.size() == 1) {
+            REPORTER_ASSERT(reporter, boxesBefore[0].rect == boxesAfter[0].rect);
+        }
+    }
+}
