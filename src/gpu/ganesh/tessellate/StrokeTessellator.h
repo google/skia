@@ -15,6 +15,7 @@
 #include "src/gpu/ganesh/GrGpuBuffer.h"
 #include "src/gpu/ganesh/GrVertexChunkArray.h"
 #include "src/gpu/tessellate/Tessellation.h"
+#include "src/partition_alloc/raw_ptr.h"
 
 class GrMeshDrawTarget;
 class GrOpFlushState;
@@ -35,7 +36,7 @@ public:
         SkPath fPath;
         SkStrokeRec fStroke;
         SkPMColor4f fColor;
-        PathStrokeList* fNext = nullptr;
+        raw_ptr<PathStrokeList> fNext;
     };
 
     StrokeTessellator(PatchAttribs attribs) : fAttribs(attribs | PatchAttribs::kJoinControlPoint) {}

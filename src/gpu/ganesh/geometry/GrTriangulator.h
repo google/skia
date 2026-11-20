@@ -15,8 +15,11 @@
 #include "include/core/SkPoint.h"
 #include "include/core/SkScalar.h"
 #include "include/private/SkAssert.h"
+#include "include/private/SkOnlyStackAllocatable.h"
 #include "src/core/SkArenaAlloc.h"
 #include "src/gpu/BufferWriter.h"
+#include "src/partition_alloc/raw_ptr.h"
+#include "src/partition_alloc/raw_ptr_exclusion.h"
 
 #include <algorithm>
 #include <cmath>
@@ -207,7 +210,7 @@ protected:
 
     // FIXME: fPath should be plumbed through function parameters instead.
     const SkPath fPath;
-    SkArenaAlloc* const fAlloc;
+    const raw_ptr<SkArenaAlloc> fAlloc;
     int fNumMonotonePolys = 0;
     int fNumEdges = 0;
     // Track how deep of a stack we get from mergeCollinearEdges()
@@ -242,10 +245,14 @@ protected:
     // all cancel out, leaving just the set of edges from the original polygon.
     class BreadcrumbTriangleList {
     public:
+        struct Node;
+        using NodePtr = raw_ptr<Node, DanglingUntriaged>;
+        using NodePtrPtr = raw_ptr<NodePtr, DanglingUntriaged>;
+
         struct Node {
             Node(SkPoint a, SkPoint b, SkPoint c) : fPts{a, b, c} {}
             SkPoint fPts[3];
-            Node* fNext = nullptr;
+            NodePtr fNext;
         };
         const Node* head() const { return fHead; }
         int count() const { return fCount; }
@@ -279,8 +286,8 @@ protected:
         }
 
     private:
-        Node* fHead = nullptr;
-        Node** fTail = &fHead;
+        NodePtr fHead;
+        NodePtrPtr fTail = &fHead;
         int fCount = 0;
     };
 
@@ -312,15 +319,16 @@ struct GrTriangulator::Vertex {
 #endif
     {}
     SkPoint fPoint;               // Vertex position
-    Vertex* fPrev;                // Linked list of contours, then Y-sorted vertices.
-    Vertex* fNext;                // "
-    Edge*   fFirstEdgeAbove;      // Linked list of edges above this vertex.
-    Edge*   fLastEdgeAbove;       // "
-    Edge*   fFirstEdgeBelow;      // Linked list of edges below this vertex.
-    Edge*   fLastEdgeBelow;       // "
-    Edge*   fLeftEnclosingEdge;   // Nearest edge in the AEL left of this vertex.
-    Edge*   fRightEnclosingEdge;  // Nearest edge in the AEL right of this vertex.
-    Vertex* fPartner;             // Corresponding inner or outer vertex (for AA).
+    // RAW_PTR_EXCLUSION: Performance: +233% on triangulator_PathToTriangles.
+    RAW_PTR_EXCLUSION Vertex* fPrev;                // List of contours, then Y-sorted vertices.
+    RAW_PTR_EXCLUSION Vertex* fNext;                // "
+    RAW_PTR_EXCLUSION Edge*   fFirstEdgeAbove;      // Linked list of edges above this vertex.
+    RAW_PTR_EXCLUSION Edge*   fLastEdgeAbove;       // "
+    RAW_PTR_EXCLUSION Edge*   fFirstEdgeBelow;      // Linked list of edges below this vertex.
+    RAW_PTR_EXCLUSION Edge*   fLastEdgeBelow;       // "
+    RAW_PTR_EXCLUSION Edge*   fLeftEnclosingEdge;   // Nearest edge in the AEL left of this vertex.
+    RAW_PTR_EXCLUSION Edge*   fRightEnclosingEdge;  // Nearest edge in the AEL right of this vertex.
+    RAW_PTR_EXCLUSION Vertex* fPartner;             // Corresponding inner or outer vertex (for AA).
     uint8_t fAlpha;
     bool    fSynthetic;           // Is this a synthetic vertex?
 #if TRIANGULATOR_LOGGING
@@ -332,8 +340,9 @@ struct GrTriangulator::Vertex {
 struct GrTriangulator::VertexList {
     VertexList() : fHead(nullptr), fTail(nullptr) {}
     VertexList(Vertex* head, Vertex* tail) : fHead(head), fTail(tail) {}
-    Vertex* fHead;
-    Vertex* fTail;
+    // RAW_PTR_EXCLUSION: Performance: +163% on triangulator_PathToTriangles.
+    RAW_PTR_EXCLUSION Vertex* fHead;
+    RAW_PTR_EXCLUSION Vertex* fTail;
     void insert(Vertex* v, Vertex* prev, Vertex* next);
     void append(Vertex* v) { insert(v, fTail, nullptr); }
     void append(const VertexList& list) {
@@ -435,21 +444,22 @@ struct GrTriangulator::Edge {
         , fUsedInRightPoly(false)
         , fLine(top, bottom) {}
     int      fWinding;          // 1 == edge goes downward; -1 = edge goes upward.
-    Vertex*  fTop;              // The top vertex in vertex-sort-order (sweep_lt).
-    Vertex*  fBottom;           // The bottom vertex in vertex-sort-order.
+    // RAW_PTR_EXCLUSION: Performance: +146% on triangulator_PathToTriangles.
+    RAW_PTR_EXCLUSION Vertex* fTop;            // The top vertex in vertex-sort-order (sweep_lt).
+    RAW_PTR_EXCLUSION Vertex* fBottom;         // The bottom vertex in vertex-sort-order.
     EdgeType fType;
-    Edge*    fLeft;             // The linked list of edges in the active edge list.
-    Edge*    fRight;            // "
-    Edge*    fPrevEdgeAbove;    // The linked list of edges in the bottom Vertex's "edges above".
-    Edge*    fNextEdgeAbove;    // "
-    Edge*    fPrevEdgeBelow;    // The linked list of edges in the top Vertex's "edges below".
-    Edge*    fNextEdgeBelow;    // "
-    Poly*    fLeftPoly;         // The Poly to the left of this edge, if any.
-    Poly*    fRightPoly;        // The Poly to the right of this edge, if any.
-    Edge*    fLeftPolyPrev;
-    Edge*    fLeftPolyNext;
-    Edge*    fRightPolyPrev;
-    Edge*    fRightPolyNext;
+    RAW_PTR_EXCLUSION Edge*   fLeft;           // The linked list of edges in the active edge list.
+    RAW_PTR_EXCLUSION Edge*   fRight;          // "
+    RAW_PTR_EXCLUSION Edge*   fPrevEdgeAbove;  // Edges in the bottom Vertex's "edges above" list.
+    RAW_PTR_EXCLUSION Edge*   fNextEdgeAbove;  // "
+    RAW_PTR_EXCLUSION Edge*   fPrevEdgeBelow;  // Edges in the top Vertex's "edges below" list.
+    RAW_PTR_EXCLUSION Edge*   fNextEdgeBelow;  // "
+    RAW_PTR_EXCLUSION Poly*   fLeftPoly;       // The Poly to the left of this edge, if any.
+    RAW_PTR_EXCLUSION Poly*   fRightPoly;      // The Poly to the right of this edge, if any.
+    RAW_PTR_EXCLUSION Edge*   fLeftPolyPrev;
+    RAW_PTR_EXCLUSION Edge*   fLeftPolyNext;
+    RAW_PTR_EXCLUSION Edge*   fRightPolyPrev;
+    RAW_PTR_EXCLUSION Edge*   fRightPolyNext;
     bool     fUsedInLeftPoly;
     bool     fUsedInRightPoly;
     Line     fLine;
@@ -479,6 +489,8 @@ struct GrTriangulator::Edge {
 };
 
 struct GrTriangulator::EdgeList {
+    SK_ONLY_STACK_ALLOCATABLE;
+
     EdgeList() : fHead(nullptr), fTail(nullptr) {}
     Edge* fHead;
     Edge* fTail;
@@ -511,10 +523,11 @@ struct GrTriangulator::MonotonePoly {
         this->addEdge(edge);
     }
     Side          fSide;
-    Edge*         fFirstEdge;
-    Edge*         fLastEdge;
-    MonotonePoly* fPrev;
-    MonotonePoly* fNext;
+    // RAW_PTR_EXCLUSION: Performance: +32% on triangulator_PathToTriangles.
+    RAW_PTR_EXCLUSION Edge*         fFirstEdge;
+    RAW_PTR_EXCLUSION Edge*         fLastEdge;
+    RAW_PTR_EXCLUSION MonotonePoly* fPrev;
+    RAW_PTR_EXCLUSION MonotonePoly* fNext;
     int fWinding;
     void addEdge(Edge*);
 };
@@ -524,12 +537,13 @@ struct GrTriangulator::Poly {
 
     Poly* addEdge(Edge* e, Side side, GrTriangulator*);
     Vertex* lastVertex() const { return fTail ? fTail->fLastEdge->fBottom : fFirstVertex; }
-    Vertex* fFirstVertex;
+    // RAW_PTR_EXCLUSION: Performance: +13% on triangulator_TriangulateInnerFan.
+    RAW_PTR_EXCLUSION Vertex* fFirstVertex;
     int fWinding;
-    MonotonePoly* fHead;
-    MonotonePoly* fTail;
-    Poly* fNext;
-    Poly* fPartner;
+    RAW_PTR_EXCLUSION MonotonePoly* fHead;
+    RAW_PTR_EXCLUSION MonotonePoly* fTail;
+    RAW_PTR_EXCLUSION Poly* fNext;
+    RAW_PTR_EXCLUSION Poly* fPartner;
     int fCount;
 #if TRIANGULATOR_LOGGING
     int fID;

@@ -18,6 +18,7 @@
 #include "src/gpu/ganesh/GrVertexChunkArray.h"
 #include "src/gpu/ganesh/geometry/GrInnerFanTriangulator.h"
 #include "src/gpu/tessellate/Tessellation.h"
+#include "src/partition_alloc/raw_ptr_exclusion.h"
 
 #include <tuple>
 
@@ -42,7 +43,8 @@ public:
         SkMatrix fPathMatrix;
         SkPath fPath;
         SkPMColor4f fColor;
-        PathDrawList* fNext;
+        // RAW_PTR_EXCLUSION: Performance: hot per-draw path list.
+        RAW_PTR_EXCLUSION PathDrawList* fNext;
 
         struct Iter {
             SK_ONLY_STACK_ALLOCATABLE;
