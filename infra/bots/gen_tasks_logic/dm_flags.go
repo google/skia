@@ -175,7 +175,9 @@ func (b *TaskBuilder) dmFlags(internalHardwareLabel string) {
 	sampleCount := 0
 	glPrefix := ""
 	if b.ExtraConfig("SwiftShader") {
+		args = append(args, "--nocpu")
 		if b.ExtraConfig("Graphite") {
+			args = append(args, "--nogpu") // disable non-Graphite tests
 			configs = append(configs, "grvk")
 			// b/441484662
 			skip(ALL, "test", ALL, "BigImage")
