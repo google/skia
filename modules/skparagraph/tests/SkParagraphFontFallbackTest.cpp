@@ -4,6 +4,7 @@
  * Use of this source code is governed by a BSD-style license that can be
  * found in the LICENSE file.
  */
+#include "include/core/SkBitmap.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColor.h"
 #include "include/core/SkFontMgr.h"
@@ -30,12 +31,15 @@
 #include "modules/skparagraph/utils/TestFontCollection.h"
 #include "modules/skunicode/include/SkUnicode.h"
 #include "src/core/SkTaskGroup.h"
+#include "src/core/SkUTF.h"
 #include "tests/Test.h"
 #include "tools/Resources.h"
 #include "tools/fonts/FontToolUtils.h"
 
 #include <string.h>
+#include <array>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -810,6 +814,186 @@ DEF_TEST(SkParagraph_FontCollectionSettersResetCaches, reporter) {
     toggled->disableFontFallback();
     REPORTER_ASSERT(reporter,
                     layoutWith(toggled, "Hello")->getMaxIntrinsicWidth() == widthWithoutFallback);
+}
+
+namespace {
+
+// Returns nullptr for unregistered families instead of falling back to the first typeface
+class StrictTypefaceFontProvider final : public TypefaceFontProvider {
+public:
+    sk_sp<SkTypeface> onLegacyMakeTypeface(const char familyName[],
+                                           SkFontStyle style) const override {
+        return familyName ? this->matchFamilyStyle(familyName, style) : nullptr;
+    }
+};
+
+// kGood text resolves to the "Good" family when registered; kMissing never resolves
+enum class Span { kGood, kMissing, kPlaceholder };
+
+struct GapCase {
+    std::vector<std::pair<Span, const char*>> spans;
+    SkScalar width;
+    size_t lines;
+    // Expected line per code point, '-' for an unshaped gap; every code point is one UTF-16 unit
+    const char* lineOf;
+    std::optional<TextRange> firstLine = std::nullopt;  // getActualTextRange(0, false)
+};
+
+// Checks that gaps stay unmapped and shaped code points keep their own grapheme in line,
+// cluster, glyph and range queries, that hit-testing a grapheme center lands on it, then paints
+void check_gaps(skiatest::Reporter* r, sk_sp<FontCollection> fonts, const GapCase& c) {
+    TextStyle good;
+    good.setFontFamilies({SkString("Good")});
+    TextStyle missing;
+    missing.setFontFamilies({SkString("Missing")});
+    ParagraphBuilderImpl builder(ParagraphStyle(), std::move(fonts), get_unicode());
+    SkString text;
+    for (auto [span, str] : c.spans) {
+        if (span == Span::kPlaceholder) {
+            builder.addPlaceholder(PlaceholderStyle(
+                    10, 10, PlaceholderAlignment::kBottom, TextBaseline::kAlphabetic, 0));
+            text.append("\uFFFC");
+            continue;
+        }
+        builder.pushStyle(span == Span::kGood ? good : missing);
+        builder.addText(str);
+        builder.pop();
+        text.append(str);
+    }
+    skiatest::ReporterContext ctx(r, text);
+    auto p = builder.Build();
+    p->layout(c.width);
+    REPORTER_ASSERT(
+            r, p->lineNumber() == c.lines, "got %zu expected %zu", p->lineNumber(), c.lines);
+    if (c.firstLine) {
+        auto got = p->getActualTextRange(0, false);
+        REPORTER_ASSERT(r,
+                        got == *c.firstLine,
+                        "got [%zu, %zu) expected [%zu, %zu)",
+                        got.start,
+                        got.end,
+                        c.firstLine->start,
+                        c.firstLine->end);
+    }
+    const size_t len16 = SkUTF::CountUTF8(text.c_str(), text.size());
+    REPORTER_ASSERT(r,
+                    strlen(c.lineOf) == len16,
+                    "lineOf has %zu entries for %zu code points",
+                    strlen(c.lineOf),
+                    len16);
+    if (strlen(c.lineOf) != len16) {
+        return;
+    }
+    const char* ptr = text.c_str();
+    const char* end = ptr + text.size();
+    for (size_t u16 = 0; ptr < end; ++u16) {
+        size_t u8 = ptr - text.c_str();
+        SkUTF::NextUTF8(&ptr, end);
+        bool shaped = c.lineOf[u16] != '-';
+        int line = shaped ? c.lineOf[u16] - '0' : -1;
+        REPORTER_ASSERT(r,
+                        p->getLineNumberAt(u8) == line,
+                        "at %zu got %d expected %d",
+                        u8,
+                        p->getLineNumberAt(u8),
+                        line);
+        Paragraph::GlyphClusterInfo ci{};
+        REPORTER_ASSERT(r, p->getGlyphClusterAt(u8, &ci) == shaped, "at %zu", u8);
+        Paragraph::GlyphInfo gi{};
+        REPORTER_ASSERT(r, p->getGlyphInfoAtUTF16Offset(u16, &gi) == shaped, "at %zu", u16);
+        auto g = gi.fGraphemeClusterTextRange;
+        REPORTER_ASSERT(
+                r,
+                !shaped || (g == TextRange(u16, u16 + 1) && gi.fGraphemeLayoutBounds.width() > 0),
+                "at %zu got [%zu, %zu) width %g",
+                u16,
+                g.start,
+                g.end,
+                gi.fGraphemeLayoutBounds.width());
+        if (shaped) {
+            auto pos = p->getGlyphPositionAtCoordinate(gi.fGraphemeLayoutBounds.centerX(),
+                                                       gi.fGraphemeLayoutBounds.centerY());
+            // The affinity picks either edge of the hit grapheme
+            REPORTER_ASSERT(r,
+                            pos.position == SkToInt(u16) || pos.position == SkToInt(u16 + 1),
+                            "at %zu got position %d",
+                            u16,
+                            pos.position);
+        }
+    }
+    // A range gets boxes exactly when it covers a shaped code point
+    for (size_t s = 0; s < len16; ++s) {
+        bool coversShaped = false;
+        for (size_t e = s + 1; e <= len16; ++e) {
+            coversShaped |= c.lineOf[e - 1] != '-';
+            auto boxes = p->getRectsForRange(s, e, RectHeightStyle::kTight, RectWidthStyle::kTight);
+            REPORTER_ASSERT(r,
+                            boxes.empty() != coversShaped,
+                            "[%zu, %zu) got %zu boxes",
+                            s,
+                            e,
+                            boxes.size());
+        }
+    }
+    SkBitmap bm;
+    bm.allocN32Pixels(200, 100);
+    SkCanvas canvas(bm);
+    p->paint(&canvas, 0, 0);
+    p->visit([](int, const Paragraph::VisitorInfo*) {});
+}
+
+}  // namespace
+
+// Ref: flutter#107006 — with no fonts only placeholders get lines; the text stays unmapped,
+// including a gap before the first line
+DEF_TEST(SkParagraph_NoFontsGaps, reporter) {
+    auto fonts = sk_make_sp<FontCollection>();
+    fonts->setDefaultFontManager(SkFontMgr::RefEmpty());
+    const std::array<GapCase, 3> kCases = {{
+            {{{Span::kGood, "Hello"}}, 1000, 0, "-----"},
+            {{{Span::kPlaceholder, ""}, {Span::kGood, "hi"}}, 100, 1, "0--"},
+            {{{Span::kGood, "hi"}, {Span::kPlaceholder, ""}, {Span::kPlaceholder, ""}},
+             12,
+             2,
+             "--01"},
+    }};
+    for (const auto& c : kCases) {
+        check_gaps(reporter, fonts, c);
+    }
+}
+
+// Ref: flutter#107006 — text in an unresolved family is dropped by the shaper and leaves a gap
+// at the start, end or middle of the only line, including inside a grapheme ("a" + U+0301)
+DEF_TEST(SkParagraph_PartialFontGaps, reporter) {
+    auto goodFace = ToolUtils::TestFontMgr()->makeFromStream(
+            GetResourceAsStream("fonts/Roboto-Regular.ttf"), {});
+    if (!goodFace) {
+        // Under --nonativeFonts, MakePortableFontMgr returns null for streams
+        goodFace = ToolUtils::DefaultPortableTypeface();
+    }
+    auto provider = sk_make_sp<StrictTypefaceFontProvider>();
+    provider->registerTypeface(std::move(goodFace), SkString("Good"));
+    auto fonts = sk_make_sp<FontCollection>();
+    fonts->setAssetFontManager(std::move(provider));
+    fonts->disableFontFallback();
+    const std::array<GapCase, 5> kCases = {{
+            {{{Span::kMissing, "x"}, {Span::kGood, "a"}}, 200, 1, "-0", TextRange(1, 2)},
+            {{{Span::kGood, "a"}, {Span::kMissing, "x"}}, 200, 1, "0-", TextRange(0, 1)},
+            {{{Span::kGood, "a"}, {Span::kMissing, "x"}, {Span::kGood, "b"}}, 200, 1, "0-0"},
+            {{{Span::kGood, "a"}, {Span::kMissing, "\u0301"}, {Span::kGood, "b"}}, 200, 1, "0-0"},
+            // RTL override around the gap; the unshaped controls are gaps too
+            {{{Span::kMissing, "\u202E"},
+              {Span::kGood, "ab"},
+              {Span::kMissing, "x"},
+              {Span::kGood, "c"},
+              {Span::kMissing, "\u202C"}},
+             200,
+             1,
+             "-00-0-"},
+    }};
+    for (const auto& c : kCases) {
+        check_gaps(reporter, fonts, c);
+    }
 }
 
 // Repeating the current font settings must keep the cached paragraphs

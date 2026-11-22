@@ -150,43 +150,6 @@ void Run::copyTo(SkTextBlobBuilder& builder, size_t pos, size_t size) const {
     }
 }
 
-// Find a cluster range from text range (within one run)
-// Cluster range is normalized ([start:end) start < end regardless of TextDirection
-// Boolean value in triple indicates whether the cluster range was found or not
-std::tuple<bool, ClusterIndex, ClusterIndex> Run::findLimitingClusters(TextRange text) const {
-    if (text.width() == 0) {
-        // Special Flutter case for "\n" and "...\n"
-        if (text.end > this->fTextRange.start) {
-            ClusterIndex index = fOwner->clusterIndex(text.end - 1);
-            return std::make_tuple(true, index, index);
-        } else {
-            return std::make_tuple(false, 0, 0);
-        }
-    }
-
-    ClusterRange clusterRange;
-    bool found = true;
-    // Deal with the case when either start or end are not align with glyph cluster edge
-    // In such case we shift the text range to the right
-    // (cutting from the left and adding to the right)
-    if (leftToRight()) {
-        // LTR: [start:end)
-        found = clusterRange.start != fClusterRange.end;
-        clusterRange.start = fOwner->clusterIndex(text.start);
-        clusterRange.end = fOwner->clusterIndex(text.end - 1);
-    } else {
-        // RTL: (start:end]
-        clusterRange.start = fOwner->clusterIndex(text.end);
-        clusterRange.end = fOwner->clusterIndex(text.start + 1);
-        found = clusterRange.end != fClusterRange.start;
-    }
-
-    return std::make_tuple(
-            found,
-            clusterRange.start,
-            clusterRange.end);
-}
-
 std::tuple<bool, TextIndex, TextIndex> Run::findLimitingGlyphClusters(TextRange text) const {
     TextIndex start = fOwner->findPreviousGlyphClusterBoundary(text.start);
     TextIndex end = fOwner->findNextGlyphClusterBoundary(text.end);

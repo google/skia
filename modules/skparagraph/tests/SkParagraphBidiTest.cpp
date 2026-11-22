@@ -27,11 +27,13 @@
 #include "modules/skparagraph/src/Run.h"
 #include "modules/skparagraph/src/TextLine.h"
 #include "modules/skparagraph/tests/SkParagraphTestUtils.h"
+#include "src/core/SkUTF.h"
 #include "tests/Test.h"
 #include "tools/Resources.h"
 #include "tools/fonts/FontToolUtils.h"
 
 #include <string.h>
+#include <array>
 #include <string>
 #include <utility>
 #include <vector>
@@ -894,42 +896,142 @@ UNIX_ONLY_TEST(SkParagraph_ReproNoSpaceBidiCrash, reporter) {
     checkParagraph("\u200e\u2068", false, true);
 }
 
-// Ensure BiDi control characters and dropped glyphs do not leave gaps in code unit cluster mapping
-DEF_TEST(SkParagraph_BidiControlGaps, reporter) {
-    auto fontCollection = sk_make_sp<FontCollection>();
-    fontCollection->setDefaultFontManager(ToolUtils::TestFontMgr());
+static bool isBidiControl(SkUnichar u) {
+    return u == 0x200E || u == 0x200F || (u >= 0x202A && u <= 0x202E) ||
+           (u >= 0x2066 && u <= 0x2069);
+}
 
-    auto checkGaps = [&](const char* text) {
-        ParagraphStyle paragraphStyle;
-        ParagraphBuilderImpl builder(paragraphStyle, fontCollection, get_unicode());
-        TextStyle style;
-        style.setFontSize(14.0f);
-        builder.pushStyle(style);
-        builder.addText(text);
-        builder.pop();
+// Checks that the control at UTF-8 offset start / UTF-16 offset utf16 is a zero-width glyph
+// cluster and grapheme holding only BiDi controls (zero-width splitting kept visible neighbors out)
+static void checkBidiControlCluster(skiatest::Reporter* reporter,
+                                    Paragraph* p,
+                                    const char* text,
+                                    size_t start,
+                                    size_t utf16,
+                                    size_t units16) {
+    Paragraph::GlyphClusterInfo ci{};
+    REPORTER_ASSERT(reporter, p->getGlyphClusterAt(start, &ci));
+    REPORTER_ASSERT(reporter, ci.fBounds.width() == 0, "got %g", ci.fBounds.width());
+    const char* cp = text + ci.fClusterTextRange.start;
+    const char* cpEnd = text + ci.fClusterTextRange.end;
+    while (cp < cpEnd) {
+        SkUnichar cu = SkUTF::NextUTF8(&cp, cpEnd);
+        REPORTER_ASSERT(reporter, isBidiControl(cu), "got U+%04X", static_cast<unsigned>(cu));
+    }
+    Paragraph::GlyphInfo gi{};
+    REPORTER_ASSERT(reporter, p->getGlyphInfoAtUTF16Offset(utf16, &gi));
+    auto g = gi.fGraphemeClusterTextRange;
+    REPORTER_ASSERT(reporter,
+                    g == TextRange(utf16, utf16 + units16),
+                    "got [%zu, %zu) expected [%zu, %zu)",
+                    g.start,
+                    g.end,
+                    utf16,
+                    utf16 + units16);
+    REPORTER_ASSERT(reporter,
+                    gi.fGraphemeLayoutBounds.width() == 0,
+                    "got %g",
+                    gi.fGraphemeLayoutBounds.width());
+}
 
-        auto paragraph = builder.Build();
-        paragraph->layout(1000.0f);
+// Lays out text and checks that every UTF-8 code unit maps to a line, every BiDi control is a
+// zero-width control-only cluster, and the paragraph paints nothing when expectBlank is set
+static void checkBidiControlGaps(skiatest::Reporter* reporter,
+                                 sk_sp<FontCollection> fonts,
+                                 const std::vector<SkString>& families,
+                                 const char* text,
+                                 bool expectBlank) {
+    skiatest::ReporterContext ctx(reporter, SkString(text));
+    ParagraphBuilderImpl builder(ParagraphStyle(), std::move(fonts), get_unicode());
+    TextStyle style;
+    style.setFontFamilies(families);
+    style.setFontSize(14.0f);
+    style.setColor(SK_ColorBLACK);
+    builder.pushStyle(style);
+    builder.addText(text);
+    builder.pop();
+    auto p = builder.Build();
+    p->layout(400.0f);
 
-        auto impl = static_cast<ParagraphImpl*>(paragraph.get());
-        for (size_t i = 0; i <= impl->text().size(); ++i) {
-            REPORTER_ASSERT(reporter, impl->clusterIndex(i) != EMPTY_INDEX);
+    const char* ptr = text;
+    const char* end = text + strlen(text);
+    size_t utf16 = 0;
+    int controls = 0;
+    for (size_t start = 0; ptr < end; start = ptr - text) {
+        SkUnichar u = SkUTF::NextUTF8(&ptr, end);
+        size_t nextByte = ptr - text;
+        // Verify every UTF-8 code unit (visible chars and continuation bytes) stays mapped
+        for (size_t byte = start; byte < nextByte; ++byte) {
+            int line = p->getLineNumberAt(byte);
+            REPORTER_ASSERT(reporter, line >= 0, "at byte %zu got %d", byte, line);
         }
+        size_t units16 = SkUTF::ToUTF16(u);
+        if (isBidiControl(u)) {
+            ++controls;
+            checkBidiControlCluster(reporter, p.get(), text, start, utf16, units16);
+        }
+        utf16 += units16;
+    }
+    REPORTER_ASSERT(reporter, controls > 0, "got %d", controls);
 
-        SkBitmap bitmap;
-        bitmap.allocN32Pixels(1000, 100);
-        SkCanvas canvas(bitmap);
-        paragraph->paint(&canvas, 0, 0);
+    SkBitmap bm;
+    bm.allocN32Pixels(expectBlank ? 100 : 400, 40);
+    bm.eraseColor(SK_ColorTRANSPARENT);
+    SkCanvas canvas(bm);
+    p->paint(&canvas, 0, 0);
+    if (expectBlank) {
+        int nonZero = 0;
+        for (int y = 0; y < bm.height(); ++y) {
+            for (int x = 0; x < bm.width(); ++x) {
+                nonZero += bm.getColor(x, y) != SK_ColorTRANSPARENT;
+            }
+        }
+        REPORTER_ASSERT(reporter, nonZero == 0, "got %d", nonZero);
+    }
+}
+
+// Ref: flutter#107006 — BiDi controls produce zero-width control-only clusters (even with
+// space-less abc.ttf as primary font) and control-only text paints blank
+DEF_TEST(SkParagraph_BidiControlGaps, reporter) {
+    sk_sp<SkFontMgr> mgr = ToolUtils::TestFontMgr();
+    auto noSpace = mgr->makeFromStream(GetResourceAsStream("fonts/abc/abc.ttf"), {});
+    auto roboto = mgr->makeFromStream(GetResourceAsStream("fonts/Roboto-Regular.ttf"), {});
+    auto provider = sk_make_sp<TypefaceFontProvider>();
+    std::vector<SkString> families;
+    if (noSpace && roboto) {
+        provider->registerTypeface(std::move(noSpace), SkString("NoSpaceFont"));
+        provider->registerTypeface(std::move(roboto), SkString("Roboto"));
+        families = {SkString("NoSpaceFont"), SkString("Roboto")};
+    } else {
+        // Under --nonativeFonts or an empty native SkFontMgr, keep running with
+        // the built-in portable typeface instead of returning 0 lines
+        provider->registerTypeface(ToolUtils::DefaultPortableTypeface(), SkString("Portable"));
+        families = {SkString("Portable")};
+    }
+    auto fonts = sk_make_sp<FontCollection>();
+    fonts->setAssetFontManager(std::move(provider));
+    fonts->disableFontFallback();
+
+    struct Case {
+        const char* text;
+        bool expectBlank;
     };
-
-    checkGaps("hello world\u202B\u202E BOY HOW DO\u202C you \u202E DO SIR\u202C\u202C good bye");
-    checkGaps("\u200e");
-    checkGaps("A\u200e");
-    checkGaps("A\u202c");
-    checkGaps("\u202a\u202c");
-    checkGaps("\u200Ehello");
-    checkGaps("\u202Dhello\u202C");
-    checkGaps("\u2066hello\u2069");
+    constexpr std::array<Case, 11> kCases = {{
+            {"abc abc\u202B\u202E ABC CBA\u202C abc \u202E BAC\u202C\u202C cab", false},
+            {"\u200e", true},
+            {"a\u200e", false},
+            {"a\u202c", false},
+            {"\u202a\u202c", true},
+            {"\u200eabc", false},
+            {"\u202dabc\u202c", false},
+            {"\u202eabc\u202c", false},
+            {"\u202e\u200eabc\u202c", false},
+            {"\u2066abc\u2069", false},
+            {"a \u2067b\u2069 c", false},
+    }};
+    for (const Case& c : kCases) {
+        checkBidiControlGaps(reporter, fonts, families, c.text, c.expectBlank);
+    }
 }
 
 // Verify that a BiDi isolate starting a styled block with a space-less primary font

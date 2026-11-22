@@ -567,16 +567,17 @@ void ParagraphImpl::buildClusterTable() {
     // It's possible that one grapheme includes few runs; we cannot handle it
     // so we break graphemes by the runs instead
     // It's not the ideal solution and has to be revisited later
+    constexpr auto kRunEdgeFlags =
+            SkUnicode::CodeUnitFlags::kGraphemeStart | SkUnicode::CodeUnitFlags::kGlyphClusterStart;
     int cluster_count = 1;
     for (auto& run : fRuns) {
         // A 0-glyph run still produces one 0-width cluster covering its text range
         cluster_count += (run.isPlaceholder() || run.size() == 0) ? 1 : run.size();
-        fCodeUnitProperties[run.fTextRange.start] |= SkUnicode::CodeUnitFlags::kGraphemeStart;
-        fCodeUnitProperties[run.fTextRange.start] |= SkUnicode::CodeUnitFlags::kGlyphClusterStart;
-    }
-    if (!fRuns.empty()) {
-        fCodeUnitProperties[fRuns.back().textRange().end] |= SkUnicode::CodeUnitFlags::kGraphemeStart;
-        fCodeUnitProperties[fRuns.back().textRange().end] |= SkUnicode::CodeUnitFlags::kGlyphClusterStart;
+        fCodeUnitProperties[run.fTextRange.start] |= kRunEdgeFlags;
+        // Dropped runs leave gaps where run[i].end < run[i + 1].start;
+        // mark every run's end (not only fRuns.back().end) so forward
+        // grapheme/cluster scans stop at run.end instead of extending into the gap
+        fCodeUnitProperties[run.fTextRange.end] |= kRunEdgeFlags;
     }
     fClusters.reserve_exact(fClusters.size() + cluster_count);
 
@@ -709,24 +710,26 @@ void ParagraphImpl::buildClusterTable() {
                 }
             });
         }
-        fCodeUnitProperties[run.textRange().start] |= SkUnicode::CodeUnitFlags::kGlyphClusterStart;
-
         run.setClusterRange(runStart, fClusters.size());
         fMaxIntrinsicWidth += run.advance().fX;
     }
     fClustersIndexFromCodeUnit[fText.size()] = fClusters.size();
     fClusters.emplace_back(this, EMPTY_RUN, 0, 0, this->text({fText.size(), fText.size()}), 0);
 
-    // Invariant: guarantee no code unit remains EMPTY_INDEX in fClustersIndexFromCodeUnit.
-    // Any unmapped code units (0-glyph runs or dropped controls) attach to the last valid cluster
-    ClusterIndex lastValidCluster = 0;
-    for (size_t i = 0; i <= fText.size(); ++i) {
-        if (fClustersIndexFromCodeUnit[i] != EMPTY_INDEX) {
-            lastValidCluster = fClustersIndexFromCodeUnit[i];
-        } else {
-            fClustersIndexFromCodeUnit[i] = lastValidCluster;
+#ifdef SK_DEBUG
+    // Every code unit inside each emitted run and the trailing sentinel must map to a cluster;
+    // unshaped ranges dropped by OneLineShaper::finish stay EMPTY_INDEX so gaps stay explicit
+    for (const auto& run : fRuns) {
+        for (size_t i = run.textRange().start; i < run.textRange().end; ++i) {
+            SkASSERTF(fClustersIndexFromCodeUnit[i] != EMPTY_INDEX,
+                      "code unit %zu in run [%zu, %zu) has no cluster",
+                      i,
+                      run.textRange().start,
+                      run.textRange().end);
         }
     }
+    SkASSERT(fClustersIndexFromCodeUnit[fText.size()] != EMPTY_INDEX);
+#endif
 }
 
 bool ParagraphImpl::shapeTextIntoEndlessLine() {
@@ -754,10 +757,11 @@ void ParagraphImpl::breakShapedTextIntoLines(SkScalar maxWidth) {
     // Both branches below add new lines without text blobs, including the single-line fast path
     fTextBlobsReady.store(false, std::memory_order_relaxed);
 
-    if (!fHasLineBreaks &&
-        !fHasWhitespacesInside &&
-        fPlaceholders.size() == 1 &&
-        fRuns.size() == 1 && fRuns[0].fAdvance.fX <= maxWidth) {
+    // Ensure the single run spans all of fText: blocks with no resolved font are
+    // dropped with fUnresolvedGlyphs == 0, and must go through TextWrapper
+    if (!fHasLineBreaks && !fHasWhitespacesInside && fPlaceholders.size() == 1 &&
+        fRuns.size() == 1 && fRuns[0].textRange() == TextRange(0, fText.size()) &&
+        fRuns[0].fAdvance.fX <= maxWidth) {
         // This is a short version of a line breaking when we know that:
         // 1. We have only one line of text
         // 2. It's shaped into a single run
@@ -1431,17 +1435,29 @@ int ParagraphImpl::getLineNumberAt(TextIndex codeUnitIndex) const {
     if (codeUnitIndex >= fText.size()) {
         return -1;
     }
-    size_t startLine = 0;
-    size_t endLine = fLines.size() - 1;
-    if (fLines.empty() || fLines[endLine].textWithNewlines().end <= codeUnitIndex) {
+    // Reject empty layouts (e.g. no fonts) and tails truncated by maxLines
+    if (fLines.empty() || fLines.back().textWithNewlines().end <= codeUnitIndex) {
         return -1;
     }
+    // Unshaped gaps left by OneLineShaper::finish remain EMPTY_INDEX, including
+    // a leading gap before the first line and gaps inside a line's span
+    SkASSERT(codeUnitIndex < SkToSizeT(fClustersIndexFromCodeUnit.size()));
+    if (fClustersIndexFromCodeUnit[codeUnitIndex] == EMPTY_INDEX) {
+        return -1;
+    }
+    // The first line starts at the first cluster, so no mapped code unit precedes it
+    // and midLine - 1 below cannot underflow
+    SkASSERT(fLines.front().textWithNewlines().start <= codeUnitIndex);
+    size_t startLine = 0;
+    size_t endLine = fLines.size() - 1;
 
     while (endLine > startLine) {
         // startLine + 1 <= endLine, so we have startLine <= midLine <= endLine - 1.
         const size_t midLine = (endLine + startLine) / 2;
         const TextRange midLineRange = fLines[midLine].textWithNewlines();
         if (codeUnitIndex < midLineRange.start) {
+            // Contiguous TextWrapper textWithNewlines ranges maintain start <= codeUnitIndex < end
+            SkASSERT(midLine > startLine);
             endLine = midLine - 1;
         } else if (midLineRange.end <= codeUnitIndex) {
             startLine = midLine + 1;
@@ -1450,6 +1466,8 @@ int ParagraphImpl::getLineNumberAt(TextIndex codeUnitIndex) const {
         }
     }
     SkASSERT(startLine == endLine);
+    SkASSERT(fLines[startLine].textWithNewlines().start <= codeUnitIndex &&
+             codeUnitIndex < fLines[startLine].textWithNewlines().end);
     return startLine;
 }
 

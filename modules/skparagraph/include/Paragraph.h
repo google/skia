@@ -156,8 +156,9 @@ public:
     * @param index         a UTF-8 TextIndex into the paragraph
     * @return              the line number the glyph that corresponds to the
     *                      given codeUnitIndex is in, or -1 if the codeUnitIndex
-    *                      is out of bounds, or when the glyph is truncated or
-    *                      ellipsized away.
+    *                      is out of bounds, when the glyph is truncated or
+    *                      ellipsized away, or when the text was not shaped
+    *                      because no font could be resolved for it.
     */
     virtual int getLineNumberAt(TextIndex codeUnitIndex) const = 0;
 
@@ -166,8 +167,9 @@ public:
     * @param index         a UTF-16 offset into the paragraph
     * @return              the line number the glyph that corresponds to the
     *                      given codeUnitIndex is in, or -1 if the codeUnitIndex
-    *                      is out of bounds, or when the glyph is truncated or
-    *                      ellipsized away.
+    *                      is out of bounds, when the glyph is truncated or
+    *                      ellipsized away, or when the text was not shaped
+    *                      because no font could be resolved for it.
     */
     virtual int getLineNumberAtUTF16Offset(size_t codeUnitIndex) = 0;
 
@@ -229,7 +231,9 @@ public:
      * @param glyphInfo       an optional GlyphInfo struct to hold the
      *                        information associated with the glyph found at the
      *                        given index
-     * @return                false only if the offset is out of bounds
+     * @return                false if the offset is out of bounds, truncated or
+     *                        ellipsized away, or not shaped because no font
+     *                        could be resolved for it
      */
     virtual bool getGlyphInfoAtUTF16Offset(size_t codeUnitIndex, GlyphInfo* glyphInfo) = 0;
 
