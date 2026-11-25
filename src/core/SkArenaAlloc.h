@@ -13,6 +13,7 @@
 #include "include/private/SkAssert.h"
 #include "include/private/SkTFitsIn.h"
 #include "include/private/SkTo.h"
+#include "src/partition_alloc/raw_ptr_exclusion.h"
 
 #include <algorithm>
 #include <array>
@@ -312,9 +313,10 @@ private:
         return (T*)objStart;
     }
 
-    char*          fDtorCursor;
-    char*          fCursor;
-    char*          fEnd;
+    // RAW_PTR_EXCLUSION: Performance: +87% on picture_nesting_recording_0.
+    RAW_PTR_EXCLUSION char* fDtorCursor;
+    RAW_PTR_EXCLUSION char* fCursor;
+    RAW_PTR_EXCLUSION char* fEnd;
 
     SkFibBlockSizes<std::numeric_limits<uint32_t>::max()> fFibonacciProgression;
 };

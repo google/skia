@@ -13,6 +13,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "src/partition_alloc/raw_ptr_exclusion.h"
+
 namespace SkSL { class TraceHook; }
 // state shared by stack_checkpoint and stack_rewind
 struct SkRasterPipelineStage;
@@ -34,7 +36,9 @@ inline static constexpr size_t kMaxScratchPerPatch =
 
 // These structs hold the context data for many of the Raster Pipeline ops.
 struct MemoryCtx {
-    void* pixels;
+    // RAW_PTR_EXCLUSION: patch_memory_contexts() points it before the start of the scratch
+    // buffer, outside of any allocation.
+    RAW_PTR_EXCLUSION void* pixels;
     int   stride;
 };
 
@@ -54,7 +58,8 @@ struct MemoryCtx {
 // To do all of this, the pipeline creates a MemoryCtxPatch for each unique MemoryCtx referenced by
 // the pipeline.
 struct MemoryCtxInfo {
-    MemoryCtx* context;
+    // RAW_PTR_EXCLUSION: Part of MemoryCtxPatch, allocated via makeArray(), destructors aren't run.
+    RAW_PTR_EXCLUSION MemoryCtx* context;
 
     int bytesPerPixel;
     bool load;
@@ -65,7 +70,8 @@ struct MemoryCtxPatch {
     std::byte scratch[kMaxScratchPerPatch];
 
     MemoryCtxInfo info;
-    void* backup;  // Remembers context->pixels so we can restore it
+    // RAW_PTR_EXCLUSION: Allocated via makeArray(), destructors aren't run.
+    RAW_PTR_EXCLUSION void* backup;  // Remembers context->pixels so we can restore it
 };
 
 struct GatherCtx {
@@ -176,7 +182,8 @@ struct GradientCtx {
     size_t stopCount;
     std::array<float *, kRGBAChannels> factors;
     std::array<float *, kRGBAChannels> biases;
-    float* ts;
+    // RAW_PTR_EXCLUSION: Performance: +700% on hardstop_scale_num_colors_*_100_colors.
+    RAW_PTR_EXCLUSION float* ts;
 };
 
 struct EvenlySpaced2StopGradientCtx {
@@ -215,8 +222,9 @@ struct ConstantCtx {
 };
 
 struct UniformCtx {
-    int32_t* dst;
-    const int32_t* src;
+    // RAW_PTR_EXCLUSION: Performance: +32% on runtime_filtercolor4f.
+    RAW_PTR_EXCLUSION int32_t* dst;
+    RAW_PTR_EXCLUSION const int32_t* src;
 };
 
 struct BinaryOpCtx {

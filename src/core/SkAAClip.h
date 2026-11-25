@@ -17,6 +17,7 @@
 #include "include/private/SkDebug.h"
 #include "include/private/SkOnlyStackAllocatable.h"
 #include "include/private/SkTemplates.h"
+#include "src/partition_alloc/raw_ptr_exclusion.h"
 
 class SkPath;
 class SkRegion;
@@ -74,7 +75,8 @@ private:
     friend class SkAAClipBlitter;
 
     SkIRect  fBounds;
-    RunHead* fRunHead;
+    // RAW_PTR_EXCLUSION: Performance: +38% on aaclip_build_rect_BW.
+    RAW_PTR_EXCLUSION RunHead* fRunHead;
 
     void freeRuns();
 
