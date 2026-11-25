@@ -200,7 +200,7 @@ func (b *jobBuilder) finish() {
 		b.trigger(specs.TRIGGER_NIGHTLY)
 	} else if b.Frequency("Weekly") {
 		b.trigger(specs.TRIGGER_WEEKLY)
-	} else if b.ExtraConfig("Flutter", "PushBazelAppsFromWASMDockerImage") {
+	} else if b.ExtraConfig("Flutter", "PushBazelAppsFromWASMDockerImage") || (b.Role("Perf") && b.Release()) {
 		b.trigger(specs.TRIGGER_MAIN_ONLY)
 	} else if b.Frequency("OnDemand") || b.Role("Canary") {
 		b.trigger(specs.TRIGGER_ON_DEMAND)
