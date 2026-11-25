@@ -15,6 +15,7 @@
 #include "include/core/SkMaskFilter.h"
 #include "include/core/SkPaint.h"
 #include "include/core/SkPath.h"
+#include "include/core/SkPathBuilder.h"
 #include "include/core/SkPathUtils.h"
 #include "include/core/SkPixmap.h"
 #include "include/core/SkPoint.h"
@@ -24,6 +25,7 @@
 #include "include/core/SkScalar.h"
 #include "include/core/SkSize.h"
 #include "include/core/SkSpan.h"
+#include "include/core/SkString.h"
 #include "include/core/SkSurface.h"
 #include "include/core/SkTypes.h"
 #include "include/effects/SkImageFilters.h"
@@ -42,9 +44,15 @@
 #include "tools/ToolUtils.h"
 
 #if defined(SK_GANESH)
+#include "include/gpu/ganesh/GrBackendSurface.h"
+#include "include/gpu/ganesh/GrContextOptions.h"
 #include "include/gpu/ganesh/GrDirectContext.h"
+#include "include/gpu/ganesh/GrTypes.h"
 #include "include/gpu/ganesh/SkSurfaceGanesh.h"
+#include "src/core/SkNoDestructor.h"
+#include "src/gpu/ganesh/GrBackendUtils.h"
 #include "src/gpu/ganesh/GrBlurUtils.h"
+#include "tools/gpu/ContextType.h"
 #endif
 
 #if defined(SK_GRAPHITE)
@@ -52,12 +60,14 @@
 #include "include/gpu/graphite/Surface.h"
 #endif
 
+#include <math.h>
+#include <string.h>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
-#include <math.h>
-#include <string.h>
+#include <utility>
+#include <vector>
 
 struct GrContextOptions;
 
@@ -640,6 +650,304 @@ DEF_GANESH_TEST_FOR_RENDERING_CONTEXTS(BlurDegenerateAffineFuzzer,
     canvas->concat(matrix);
     canvas->drawRect(SkRect::MakeWH(100.f, 100.f), paint);
     context->flushAndSubmit();  // The test passes if no assertions are hit
+}
+
+// Concave L-shape with a quarter-side notch so direct_filter_mask declines analytic RRect/rect
+// fast paths even when large translations quantize float32 coordinates to 8px steps
+static SkPath notched_rect(float left, float size, bool isVolatile) {
+    float notch = size * 0.25f;
+    float right = left + size;
+    return SkPathBuilder()
+            .moveTo(left, left + notch)
+            .lineTo(left + notch, left + notch)
+            .lineTo(left + notch, left)
+            .lineTo(right, left)
+            .lineTo(right, right)
+            .lineTo(left, right)
+            .close()
+            .setIsVolatile(isVolatile)
+            .detach();
+}
+
+// Two tiny corner triangles: same mask bounds as notched_rect(2, end - 2) but zero interior
+static SkPath corner_triangles(float end) {
+    return SkPathBuilder()
+            .moveTo(2.f, 2.f)
+            .lineTo(2.5f, 2.f)
+            .lineTo(2.f, 2.5f)
+            .close()
+            .moveTo(end, end)
+            .lineTo(end - 0.5f, end)
+            .lineTo(end, end - 0.5f)
+            .close()
+            .setIsVolatile(true)
+            .detach();
+}
+
+// Populates the approx-fit A8 blur mask scratch textures (64x64 for SW, 128x128 for HW) with full
+// or zero coverage along the right and bottom edges before a smaller draw reuses them
+static void populate_scratch_blur_mask(GrDirectContext* dContext,
+                                       SkSurface* surface,
+                                       int seedShapeSize,
+                                       float sigma,
+                                       bool fullCoverage) {
+    SkPath path = fullCoverage ? notched_rect(2.f, seedShapeSize, true)
+                               : corner_triangles(2.f + seedShapeSize);
+    SkPaint paint;
+    paint.setAntiAlias(true);
+    paint.setColor(SK_ColorWHITE);
+    paint.setMaskFilter(SkMaskFilter::MakeBlur(kNormal_SkBlurStyle, sigma));
+    surface->getCanvas()->drawPath(path, paint);
+    dContext->flushAndSubmit(GrSyncCpu::kYes);
+}
+
+static std::vector<uint32_t> draw_clipped_blurred_path(skiatest::Reporter* reporter,
+                                                       SkSurface* surface,
+                                                       int left,
+                                                       int clipSize,
+                                                       float sigma,
+                                                       float scale,
+                                                       float translate) {
+    SkCanvas* canvas = surface->getCanvas();
+    canvas->clear(SK_ColorTRANSPARENT);
+    canvas->save();
+    // Clip inside the path so integer maskBounds edges do not snap to the path's quantized float
+    // grid under large translations
+    canvas->clipIRect(SkIRect::MakeXYWH(left, left, clipSize, clipSize));
+    canvas->concat(SkMatrix::Scale(scale, scale).preTranslate(translate, translate));
+
+    SkPaint paint;
+    paint.setAntiAlias(true);
+    paint.setColor(SK_ColorWHITE);
+    paint.setMaskFilter(SkMaskFilter::MakeBlur(kNormal_SkBlurStyle, sigma / scale));
+    canvas->drawPath(notched_rect((left - 4) / scale - translate, (clipSize + 8) / scale, true),
+                     paint);
+    canvas->restore();
+
+    SkImageInfo info = surface->imageInfo().makeColorType(kRGBA_8888_SkColorType);
+    std::vector<uint32_t> pixels(info.width() * info.height());
+    bool ok = surface->readPixels(info, pixels.data(), info.minRowBytes(), 0, 0);
+    REPORTER_ASSERT(reporter, ok);
+    return pixels;
+}
+
+struct BlurMaskBucketCase {
+    const char* fLabel;
+    int fSeedShapeSize;
+    int fClipSize;
+};
+
+// Draws the same clipped blurred path after populating the reused approx-fit mask texture with
+// full and with zero coverage; the two renders must match and keep a fully covered interior
+static void check_mask_subset_clamp(skiatest::Reporter* reporter,
+                                    GrDirectContext* dContext,
+                                    SkSurface* surface,
+                                    const BlurMaskBucketCase& mc,
+                                    float scale,
+                                    float translate,
+                                    int left) {
+    // Sigma 0.65 (radius 2, 5x5 <= 28 samples) uses single-pass 2D Gaussian on HW while maskSDC is
+    // still live, so the blurred output lands in a second uncleared 128x128 scratch texture
+    static constexpr float kSigma = 0.65f;
+    std::array<std::vector<uint32_t>, 2> results;
+    for (int prior = 0; prior < 2; ++prior) {
+        dContext->freeGpuResources();
+        populate_scratch_blur_mask(dContext, surface, mc.fSeedShapeSize, kSigma, prior == 1);
+        results[prior] = draw_clipped_blurred_path(
+                reporter, surface, left, mc.fClipSize, kSigma, scale, translate);
+    }
+    SkString label =
+            SkStringPrintf("%s scale=%g translate=%g left=%d", mc.fLabel, scale, translate, left);
+    int center = left + mc.fClipSize / 2;
+    uint32_t interior = results[0][center * surface->width() + center];
+    REPORTER_ASSERT(reporter,
+                    interior == 0xFFFFFFFF,
+                    "%s: interior pixel 0x%08x != 0xFFFFFFFF",
+                    label.c_str(),
+                    interior);
+    int diffs = 0;
+    for (size_t i = 0; i < results[0].size(); ++i) {
+        diffs += results[0][i] != results[1][i];
+    }
+    REPORTER_ASSERT(reporter,
+                    diffs == 0,
+                    "%s: %d pixels depend on texels past mask subset",
+                    label.c_str(),
+                    diffs);
+}
+
+// Contract: uncached CPU and GPU blur masks sit in approx-fit scratch textures with prior texels
+// past maskBounds; under large cancelled translations, rendered pixels must clamp to the subset
+DEF_GANESH_TEST_FOR_RENDERING_CONTEXTS(GrBlurUtils_HugeTranslateStaysInMaskSubset,
+                                       reporter,
+                                       ctxInfo,
+                                       CtsEnforcement::kNever) {
+    GrDirectContext* dContext = ctxInfo.directContext();
+    if (dContext->supportsProtectedContent()) {
+        return;
+    }
+    static constexpr int kSurfaceSize = 128;
+    SkImageInfo ii = SkImageInfo::Make(
+            kSurfaceSize, kSurfaceSize, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
+    sk_sp<SkSurface> surface = SkSurfaces::RenderTarget(dContext, skgpu::Budgeted::kNo, ii);
+    if (!surface) {
+        ERRORF(reporter, "Could not create surface.");
+        return;
+    }
+
+    // Unclipped shape size is fClipSize + 8: 48px stays <= 64px (CPU mask in 64x64 bucket); 98px
+    // exceeds 64px (GPU mask in 128x128 bucket). Zero translate and unit scale are exact controls
+    static constexpr std::array<BlurMaskBucketCase, 2> kCases = {{
+            {"sw", 58, 40},
+            {"hw", 118, 90},
+    }};
+    static constexpr std::array<float, 2> kScales = {1.f, 1.25f};
+    static constexpr std::array<float, 3> kTranslates = {0.f, 3e7f, 1e8f};
+
+    for (const BlurMaskBucketCase& mc : kCases) {
+        for (float scale : kScales) {
+            for (float translate : kTranslates) {
+                for (int left : {5, 11}) {
+                    check_mask_subset_clamp(
+                            reporter, dContext, surface.get(), mc, scale, translate, left);
+                }
+            }
+        }
+    }
+}
+
+class CountingPersistentCache : public GrContextOptions::PersistentCache {
+public:
+    sk_sp<SkData> load(const SkData&) override { return nullptr; }
+    void store(const SkData&, const SkData&, const SkString&) override { ++fStores; }
+    int resetStores() { return std::exchange(fStores, 0); }
+
+private:
+    int fStores = 0;
+};
+
+static CountingPersistentCache& shader_store_counter() {
+    static SkNoDestructor<CountingPersistentCache> cache;
+    return *cache;
+}
+
+static void count_sksl_stores(GrContextOptions* options) {
+    options->fPersistentCache = &shader_store_counter();
+    options->fShaderCacheStrategy = GrContextOptions::ShaderCacheStrategy::kSkSL;
+    // Keeps SoftwarePathRenderer from caching its own path mask next to the blur mask
+    options->fAllowPathMaskCaching = false;
+}
+
+struct CachedBlurMaskCase {
+    const char* fLabel;
+    int fShapeSize;
+    int fMaskSide;
+    int fApproxSide;
+    GrRenderable fRenderable;
+};
+
+static size_t alpha_mask_bytes_per_pixel(GrDirectContext* dContext, GrRenderable renderable) {
+    GrBackendFormat format = dContext->defaultBackendFormat(kAlpha_8_SkColorType, renderable);
+    if (!format.isValid()) {
+        format = dContext->defaultBackendFormat(kRGBA_8888_SkColorType, renderable);
+    }
+    return GrBackendFormatBytesPerPixel(format);
+}
+
+// Contract: cached GPU (> 64px) and CPU (<= 64px) blur masks use exact-fit lazy and backing
+// textures, allocating exact mask bytes and reusing the first-draw shader on cache hits
+DEF_GANESH_TEST_FOR_CONTEXTS(GrBlurUtils_CachedMasksAreExactFit,
+                             skgpu::IsRenderingContext,
+                             reporter,
+                             ctxInfo,
+                             count_sksl_stores,
+                             CtsEnforcement::kNever) {
+    GrDirectContext* dContext = ctxInfo.directContext();
+    if (dContext->supportsProtectedContent()) {
+        return;
+    }
+    static constexpr int kSurfaceSize = 128;
+    SkImageInfo ii = SkImageInfo::Make(
+            kSurfaceSize, kSurfaceSize, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
+    sk_sp<SkSurface> surface = SkSurfaces::RenderTarget(dContext, skgpu::Budgeted::kNo, ii);
+    if (!surface) {
+        ERRORF(reporter, "Could not create surface.");
+        return;
+    }
+
+    static constexpr float kSigma = 1.f;
+    int blurRadius = SkScalarCeilToInt(3 * kSigma);
+    // Run "hw" first on the fresh context so an uninstantiated kApprox lazyView cannot hide behind
+    // an exact-fit coverage shader already cached in the runtime program cache by "sw". The "hw"
+    // shape stays above SmallPathRenderer's 73px limit so no path atlas joins the cache delta
+    const std::array<CachedBlurMaskCase, 2> cases = {{
+            {"hw", 76, 76 + 2 * blurRadius, 128, GrRenderable::kYes},
+            {"sw", 33, 33 + 2 * blurRadius, 64, GrRenderable::kNo},
+    }};
+
+    SkCanvas* canvas = surface->getCanvas();
+    SkPaint plainPaint;
+    plainPaint.setAntiAlias(true);
+    plainPaint.setColor(SK_ColorWHITE);
+
+    SkPaint blurPaint = plainPaint;
+    blurPaint.setMaskFilter(SkMaskFilter::MakeBlur(kNormal_SkBlurStyle, kSigma));
+
+    for (const CachedBlurMaskCase& mc : cases) {
+        dContext->freeGpuResources();
+        canvas->clear(SK_ColorTRANSPARENT);
+        if (mc.fRenderable == GrRenderable::kYes) {
+            // Warm up GPU path-renderer buffers so the cache delta isolates the HW blur mask
+            canvas->drawPath(notched_rect(4.f, mc.fShapeSize, /*isVolatile=*/true), plainPaint);
+        }
+        dContext->flushAndSubmit(GrSyncCpu::kYes);
+        dContext->purgeUnlockedResources(GrPurgeResourceOptions::kScratchResourcesOnly);
+        size_t baseBytes = 0;
+        dContext->getResourceCacheUsage(nullptr, &baseBytes);
+
+        SkPath path = notched_rect(4.f, mc.fShapeSize, /*isVolatile=*/false);
+        shader_store_counter().resetStores();
+        canvas->clear(SK_ColorTRANSPARENT);
+        canvas->drawPath(path, blurPaint);
+        dContext->flushAndSubmit(GrSyncCpu::kYes);
+        int missShaderStores = shader_store_counter().resetStores();
+        // The first blur on a fresh context must compile, or the hit check below proves nothing
+        if (mc.fRenderable == GrRenderable::kYes) {
+            REPORTER_ASSERT(reporter,
+                            missShaderStores > 0,
+                            "%s: %d shaders compiled on cache miss",
+                            mc.fLabel,
+                            missShaderStores);
+        }
+
+        canvas->clear(SK_ColorTRANSPARENT);
+        canvas->drawPath(path, blurPaint);
+        dContext->flushAndSubmit(GrSyncCpu::kYes);
+        int hitShaderStores = shader_store_counter().resetStores();
+        REPORTER_ASSERT(reporter,
+                        hitShaderStores == 0,
+                        "%s: %d shaders compiled on cache hit",
+                        mc.fLabel,
+                        hitShaderStores);
+
+        dContext->purgeUnlockedResources(GrPurgeResourceOptions::kScratchResourcesOnly);
+        size_t afterBytes = 0;
+        dContext->getResourceCacheUsage(nullptr, &afterBytes);
+        size_t maskBytes = afterBytes > baseBytes ? afterBytes - baseBytes : 0;
+        size_t bpp = alpha_mask_bytes_per_pixel(dContext, mc.fRenderable);
+        size_t exactBytes = static_cast<size_t>(mc.fMaskSide) * mc.fMaskSide * bpp;
+        size_t approxBytes = static_cast<size_t>(mc.fApproxSide) * mc.fApproxSide * bpp;
+        // Vulkan retains a small active uniform buffer (< 1 KB) in budgeted bytes across flushes
+        size_t maxExactBytes = exactBytes + (approxBytes - exactBytes) / 2;
+        REPORTER_ASSERT(reporter,
+                        maskBytes >= exactBytes && maskBytes < maxExactBytes,
+                        "%s: cached mask bytes %zu not in [%zu, %zu) (approx %zu)",
+                        mc.fLabel,
+                        maskBytes,
+                        exactBytes,
+                        maxExactBytes,
+                        approxBytes);
+    }
 }
 #endif
 
