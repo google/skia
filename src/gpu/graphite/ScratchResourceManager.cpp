@@ -17,8 +17,8 @@ namespace skgpu::graphite {
 #if defined(SK_DEBUG)
 bool ProxyReadCountMap::hasPendingReads() const {
     bool hasPendingReads = false;
-    fCounts.foreach([&hasPendingReads](const TextureProxy*, int proxyReadCount) {
-        hasPendingReads |= (proxyReadCount > 0);
+    fCounts.foreach ([&hasPendingReads](const TextureProxy*, const Entry& entry) {
+        hasPendingReads |= (entry.fReadCount > 0);
     });
     return hasPendingReads;
 }
