@@ -8,6 +8,7 @@
 #include "src/gpu/graphite/task/DrawTask.h"
 
 #include "include/private/SkAssert.h"
+#include "src/gpu/graphite/ResourceTypes.h"
 #include "src/gpu/graphite/ScratchResourceManager.h"
 #include "src/gpu/graphite/Texture.h"  // IWYU pragma: keep
 
@@ -58,7 +59,11 @@ void DrawTask::onUseCompleted(ScratchResourceManager* scratchManager) {
     SkASSERT(!fTarget->isLazy() && fTarget->isInstantiated());
     SkASSERT(scratchManager->pendingReadCount(fTarget.get()) > 0);
     if (scratchManager->removePendingRead(fTarget.get())) {
-        scratchManager->returnTexture(fTarget->refTexture());
+        // Targets disallowed from scratch reuse (e.g. open across snap() or copied on the root
+        // task list) still decrement tracked reads here, but use non-scratch textures
+        if (fTarget->texture()->shareable() == Shareable::kScratch) {
+            scratchManager->returnTexture(fTarget->refTexture());
+        }
     }
 }
 

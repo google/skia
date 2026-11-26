@@ -206,6 +206,15 @@ std::unique_ptr<Recording> Recorder::snap() {
     // Collect all pending tasks on the deferred recording canvas and any other tracked device.
     this->priv().flushTrackedDevices(SK_DUMP_TASKS_CODE("Recorder::Snap"));
 
+    // Any scratch Device still registered after flushTrackedDevices() remains open (e.g. an
+    // unrestored saveLayer) and may be read or written in a later Recording, so its target cannot
+    // use a reusable scratch texture
+    for (const sk_sp<Device>& device : fTrackedDevices) {
+        if (device->isScratchDevice()) {
+            fProxyReadCounts->disallowScratch(device->target().proxy());
+        }
+    }
+
     // The scratch resources only need to be tracked until prepareResources() is finished, so
     // Recorder doesn't hold a persistent manager and it can be deleted when snap() returns.
     ScratchResourceManager scratchManager{fResourceProvider, std::move(fProxyReadCounts)};
@@ -277,6 +286,7 @@ std::unique_ptr<Recording> Recorder::snap() {
     for (const auto& device : fTrackedDevices) {
         if (device) {
             device->resetStorageCache();
+            device->clearLastTask();
         }
     }
     if (!fRequireOrderedRecordings && fAtlasProvider) {
@@ -624,6 +634,16 @@ sk_sp<RuntimeEffectDictionary> RecorderPriv::runtimeEffectDictionary() {
 void RecorderPriv::addPendingRead(const TextureProxy* proxy) {
     ASSERT_SINGLE_OWNER_PRIV
     fRecorder->fProxyReadCounts->increment(proxy);
+}
+
+void RecorderPriv::recordScratchWrite(const TextureProxy* proxy) {
+    ASSERT_SINGLE_OWNER_PRIV
+    fRecorder->fProxyReadCounts->recordWrite(proxy);
+}
+
+void RecorderPriv::disallowScratch(const TextureProxy* proxy) {
+    ASSERT_SINGLE_OWNER_PRIV
+    fRecorder->fProxyReadCounts->disallowScratch(proxy);
 }
 
 void RecorderPriv::add(sk_sp<Task> task) {
