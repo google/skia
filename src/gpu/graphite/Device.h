@@ -173,6 +173,8 @@ public:
 
     // Only used for scratch devices.
     sk_sp<Task> lastDrawTask() const;
+    // Clears the cached last DrawTask after Recorder::snap() finalizes the Recording's task graph
+    void clearLastTask();
 
     // Called by an Image wrapping this Device to mark that the pending contents of this Device
     // will be read by `recorder`, and specifically by `drawContext` (if non-null). Flushes any

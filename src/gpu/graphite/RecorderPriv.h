@@ -95,8 +95,12 @@ public:
     }
     ProxyCache* proxyCache() { return this->resourceProvider()->proxyCache(); }
 
-    // NOTE: Temporary access for DrawTask to manipulate pending read counts.
+    // Temporary access for DrawContext, DrawTask, and Device to track scratch proxy reads/writes
     void addPendingRead(const TextureProxy*);
+    // Records that a scratch proxy has a newly snapped DrawTask write in the current Recording
+    void recordScratchWrite(const TextureProxy*);
+    // Prevents proxy from instantiating as a reusable scratch texture in the current Recording
+    void disallowScratch(const TextureProxy*);
 
     static sk_sp<TextureProxy> CreateCachedProxy(Recorder*,
                                                  const SkBitmap&,
