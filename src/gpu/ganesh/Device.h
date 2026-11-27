@@ -105,9 +105,7 @@ public:
         return fContext->asRecorder();
     }
 
-    bool wait(int numSemaphores,
-              const GrBackendSemaphore* waitSemaphores,
-              bool deleteSemaphoresAfterWait);
+    bool wait(SkSpan<const GrBackendSemaphore> waitSemaphores, bool deleteSemaphoresAfterWait);
 
     void discard();
     void resolveMSAA();

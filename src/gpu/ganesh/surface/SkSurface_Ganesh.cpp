@@ -13,15 +13,18 @@
 #include "include/core/SkImage.h"
 #include "include/core/SkRect.h"
 #include "include/core/SkSize.h"
+#include "include/core/SkSpan.h"
 #include "include/core/SkSurface.h"
 #include "include/core/SkSurfaceProps.h"
 #include "include/gpu/GpuTypes.h"
+#include "include/gpu/ganesh/GrBackendSemaphore.h"
 #include "include/gpu/ganesh/GrBackendSurface.h"
 #include "include/gpu/ganesh/GrContextThreadSafeProxy.h"
 #include "include/gpu/ganesh/GrDirectContext.h"
 #include "include/gpu/ganesh/GrRecordingContext.h"
 #include "include/gpu/ganesh/GrTypes.h"
 #include "include/gpu/ganesh/SkSurfaceGanesh.h"
+#include "include/private/SkAttributes.h"
 #include "include/private/SkTo.h"
 #include "include/private/chromium/GrDeferredDisplayList.h"
 #include "include/private/chromium/GrSurfaceCharacterization.h"
@@ -246,10 +249,19 @@ void SkSurface_Ganesh::onDiscard() { fDevice->discard(); }
 
 void SkSurface_Ganesh::resolveMSAA() { fDevice->resolveMSAA(); }
 
+bool SkSurface_Ganesh::onWait(SkSpan<const GrBackendSemaphore> waitSemaphores,
+                              bool deleteSemaphoresAfterWait) {
+    return fDevice->wait(waitSemaphores, deleteSemaphoresAfterWait);
+}
+
 bool SkSurface_Ganesh::onWait(int numSemaphores,
                               const GrBackendSemaphore* waitSemaphores,
                               bool deleteSemaphoresAfterWait) {
-    return fDevice->wait(numSemaphores, waitSemaphores, deleteSemaphoresAfterWait);
+    // TODO(crbug.com/582862856): Remove once clients migrate to the SkSpan overload of
+    // SkSurface::wait(). The caller guarantees (see PRECONDITIONS in SkSurface.h) that
+    // waitSemaphores points to at least numSemaphores elements when numSemaphores > 0.
+    return this->onWait(SK_UNSAFE_TODO(SkSpan(waitSemaphores, numSemaphores)),
+                        deleteSemaphoresAfterWait);
 }
 
 bool SkSurface_Ganesh::onCharacterize(GrSurfaceCharacterization* characterization) const {

@@ -18,6 +18,7 @@
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkScalar.h"
 #include "include/core/SkSize.h"
+#include "include/core/SkSpan.h"
 #include "include/core/SkSurfaceProps.h"
 #include "include/private/SkTemplates.h"
 #include "src/core/SkImageInfoPriv.h"
@@ -237,8 +238,16 @@ skgpu::graphite::Recorder* SkSurface::recorder() const { return asConstSB(this)-
 
 SkRecorder* SkSurface::baseRecorder() const { return asConstSB(this)->onGetBaseRecorder(); }
 
+bool SkSurface::wait(SkSpan<const GrBackendSemaphore> waitSemaphores,
+                     bool deleteSemaphoresAfterWait) {
+    return asSB(this)->onWait(waitSemaphores, deleteSemaphoresAfterWait);
+}
+
 bool SkSurface::wait(int numSemaphores, const GrBackendSemaphore* waitSemaphores,
                      bool deleteSemaphoresAfterWait) {
+    // TODO(crbug.com/582862856): Remove once clients migrate to the SkSpan overload.
+    // GrBackendSemaphore is incomplete here, so this cannot build an SkSpan and forward to the
+    // overload above; the backend builds it instead (see SkSurface_Base::onWait).
     return asSB(this)->onWait(numSemaphores, waitSemaphores, deleteSemaphoresAfterWait);
 }
 

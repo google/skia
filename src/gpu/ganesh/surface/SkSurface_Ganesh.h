@@ -14,6 +14,7 @@
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkSamplingOptions.h"
 #include "include/core/SkScalar.h"
+#include "include/core/SkSpan.h"
 #include "include/gpu/ganesh/GrBackendSurface.h"
 #include "src/image/SkSurface_Base.h"
 
@@ -76,6 +77,10 @@ public:
                                            ReadPixelsContext context) override;
     bool onCopyOnWrite(ContentChangeMode) override;
     void onDiscard() override;
+    bool onWait(SkSpan<const GrBackendSemaphore> waitSemaphores,
+                bool deleteSemaphoresAfterWait) override;
+    // TODO(crbug.com/582862856): Remove once clients migrate to the SkSpan overload of
+    // SkSurface::wait().
     bool onWait(int numSemaphores,
                 const GrBackendSemaphore* waitSemaphores,
                 bool deleteSemaphoresAfterWait) override;

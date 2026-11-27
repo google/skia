@@ -14,6 +14,7 @@
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkSamplingOptions.h"
 #include "include/core/SkScalar.h"
+#include "include/core/SkSpan.h"
 #include "include/core/SkSurface.h"
 #include "include/core/SkTypes.h"
 #include "include/private/SkPixelStorage.h"
@@ -159,6 +160,18 @@ public:
      * commands on the gpu. Any previously submitting commands will not be blocked by these
      * semaphores.
      */
+    virtual bool onWait(SkSpan<const GrBackendSemaphore> waitSemaphores,
+                        bool deleteSemaphoresAfterWait) {
+        return false;
+    }
+
+    /**
+     * DEPRECATED: Backs the deprecated SkSurface::wait(int, const GrBackendSemaphore*, bool)
+     * overload. GrBackendSemaphore is incomplete in core, so an SkSpan cannot be constructed
+     * here; backends that support semaphores build it and forward to onWait(SkSpan, bool).
+     * Subclasses overriding either onWait() overload must override both to avoid hiding.
+     */
+    // TODO(crbug.com/582862856): Remove with the deprecated SkSurface::wait() pointer overload.
     virtual bool onWait(int numSemaphores, const GrBackendSemaphore* waitSemaphores,
                         bool deleteSemaphoresAfterWait) {
         return false;

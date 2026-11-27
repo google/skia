@@ -1187,13 +1187,10 @@ GrRenderTargetProxy* Device::targetProxy() {
     return this->readSurfaceView().asRenderTargetProxy();
 }
 
-bool Device::wait(int numSemaphores,
-                  const GrBackendSemaphore* waitSemaphores,
-                  bool deleteSemaphoresAfterWait) {
+bool Device::wait(SkSpan<const GrBackendSemaphore> waitSemaphores, bool deleteSemaphoresAfterWait) {
     ASSERT_SINGLE_OWNER
 
-    return fSurfaceDrawContext->waitOnSemaphores(numSemaphores, waitSemaphores,
-                                                 deleteSemaphoresAfterWait);
+    return fSurfaceDrawContext->waitOnSemaphores(waitSemaphores, deleteSemaphoresAfterWait);
 }
 
 void Device::discard() {

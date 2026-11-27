@@ -14,6 +14,7 @@
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkSamplingOptions.h"
 #include "include/core/SkScalar.h"
+#include "include/core/SkSpan.h"
 #include "include/core/SkSurfaceProps.h"
 #include "include/core/SkTypes.h"
 
@@ -646,11 +647,21 @@ public:
         knows that Skia has finished waiting on them. This can be done by using finishedProcs
         on flush calls.
 
-        @param numSemaphores               size of waitSemaphores array
-        @param waitSemaphores              array of semaphore containers
-        @paramm deleteSemaphoresAfterWait  who owns and should delete the semaphores
+        @param waitSemaphores              semaphore containers to wait on
+        @param deleteSemaphoresAfterWait   who owns and should delete the semaphores
         @return                            true if GPU is waiting on semaphores
     */
+    bool wait(SkSpan<const GrBackendSemaphore> waitSemaphores,
+              bool deleteSemaphoresAfterWait = true);
+
+    /** DEPRECATED: Prefer the SkSpan overload above, which bounds-checks waitSemaphores.
+        This pointer overload is kept for existing clients and behaves identically to it.
+
+        PRECONDITIONS: If numSemaphores > 0, waitSemaphores must point to at least
+        numSemaphores readable elements. Note that calls passing a count and a C-style array
+        still select this overload.
+    */
+    // TODO(crbug.com/582862856): Remove once clients migrate to the SkSpan overload.
     bool wait(int numSemaphores, const GrBackendSemaphore* waitSemaphores,
               bool deleteSemaphoresAfterWait = true);
 

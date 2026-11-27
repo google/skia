@@ -7,6 +7,7 @@
 
 #include "tools/window/VulkanWindowContext.h"
 
+#include "include/core/SkSpan.h"
 #include "include/core/SkSurface.h"
 #include "include/gpu/ganesh/GrBackendSemaphore.h"
 #include "include/gpu/ganesh/GrBackendSurface.h"
@@ -535,7 +536,7 @@ sk_sp<SkSurface> VulkanWindowContext::getBackbufferSurface() {
     // Set up the SkSurface associated with the current backbuffer's image and return it.
     SkSurface* surface = fImages[fCurrentImageIndex].fSurface.get();
     GrBackendSemaphore beSemaphore = GrBackendSemaphores::MakeVk(fAcquireSemaphore);
-    surface->wait(/*numSemaphores=*/1, &beSemaphore);
+    surface->wait(SkSpanFromRef(beSemaphore));
 
     return sk_ref_sp(surface);
 }

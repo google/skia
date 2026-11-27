@@ -15,6 +15,7 @@
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColorSpace.h"
 #include "include/core/SkImage.h"
+#include "include/core/SkSpan.h"
 #include "include/core/SkSurface.h"
 #include "include/gpu/MutableTextureState.h"
 #include "include/gpu/ganesh/GrBackendSemaphore.h"
@@ -975,7 +976,7 @@ bool VulkanTestHelper::importAndWaitOnSemaphore(skiatest::Reporter* reporter, in
     }
 
     GrBackendSemaphore beSemaphore = GrBackendSemaphores::MakeVk(semaphore);
-    if (!surface->wait(1, &beSemaphore)) {
+    if (!surface->wait(SkSpanFromRef(beSemaphore))) {
         ERRORF(reporter, "Failed to add wait semaphore to surface");
         fVkDestroySemaphore(fDevice, semaphore, nullptr);
         return false;
