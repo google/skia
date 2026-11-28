@@ -1898,6 +1898,40 @@ DEF_TEST(ClipStack_PreApply, r) {
                        result.fRRect == clipRRect,
                     "kDeviceRRect clip stack should be reported by preApply");
     cs.restore();
+
+    // Fractional non-AA axis-aligned rect clips (>= 1x1) snap to integer outerBounds so that
+    // preApply matches the integer scissor used by apply().
+    SkRect fracRect = {10.f, 10.f, 40.f, 11.5f};
+    cs.save();
+    cs.clipRect(SkMatrix::I(), fracRect, GrAA::kNo, SkClipOp::kIntersect);
+    result = cs.preApply(SkRect::Make(kDeviceBounds), GrAA::kNo);
+    REPORTER_ASSERT(r,
+                    result.fEffect == GrClip::Effect::kClipped && result.fAA == GrAA::kNo &&
+                            result.fIsRRect &&
+                            result.fRRect == SkRRect::MakeRect({10.f, 10.f, 40.f, 12.f}),
+                    "Fractional non-AA kDeviceRect should report rounded bounds from preApply");
+    cs.restore();
+
+    // Fractional AA rect clips and sub-1px non-AA clips with empty inner bounds keep unrounded
+    // bounds in preApply().
+    cs.save();
+    cs.clipRect(SkMatrix::I(), fracRect, GrAA::kYes, SkClipOp::kIntersect);
+    result = cs.preApply(SkRect::Make(kDeviceBounds), GrAA::kNo);
+    REPORTER_ASSERT(r,
+                    result.fEffect == GrClip::Effect::kClipped && result.fAA == GrAA::kYes &&
+                            result.fIsRRect && result.fRRect == SkRRect::MakeRect(fracRect),
+                    "Fractional AA kDeviceRect should keep unrounded bounds in preApply");
+    cs.restore();
+
+    cs.save();
+    SkRect subPixelRect = {10.48f, 10.2f, 10.8f, 10.8f};
+    cs.clipRect(SkMatrix::I(), subPixelRect, GrAA::kNo, SkClipOp::kIntersect);
+    result = cs.preApply(SkRect::Make(kDeviceBounds), GrAA::kNo);
+    REPORTER_ASSERT(r,
+                    result.fEffect == GrClip::Effect::kClipped && result.fAA == GrAA::kNo &&
+                            result.fIsRRect && result.fRRect == SkRRect::MakeRect(subPixelRect),
+                    "Sub-1px non-AA rect near pixel center should keep unrounded bounds");
+    cs.restore();
 }
 
 // Tests the clip shader entry point
