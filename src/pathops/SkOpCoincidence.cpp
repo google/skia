@@ -8,6 +8,8 @@
 
 #include "include/core/SkPoint.h"
 #include "include/core/SkScalar.h"
+#include "include/core/SkSpan.h"
+#include "include/private/SkAttributes.h"
 #include "include/private/SkTDArray.h"
 #include "src/core/SkArenaAlloc.h"
 #include "src/pathops/SkIntersections.h"
@@ -1395,18 +1397,27 @@ bool SkOpCoincidence::Ordered(const SkOpSegment* coinSeg, const SkOpSegment* opp
     if (coinSeg->verb() > oppSeg->verb()) {
         return false;
     }
-    int count = (SkPathOpsVerbToPoints(coinSeg->verb()) + 1) * 2;
-    const SkScalar* cPt = &coinSeg->pts()[0].fX;
-    const SkScalar* oPt = &oppSeg->pts()[0].fX;
+    int count = SkPathOpsVerbToPoints(coinSeg->verb()) + 1;
+    // TODO(crbug.com/582862856): Use a bounded accessor once SkOpSegment exposes its points as
+    // an SkSpan. pts() addresses SkPathOpsVerbToPoints(verb()) + 1 points, and both segments
+    // have the same verb here.
+    SkSpan<const SkPoint> cPts = SK_UNSAFE_TODO(SkSpan(coinSeg->pts(), count));
+    SkSpan<const SkPoint> oPts = SK_UNSAFE_TODO(SkSpan(oppSeg->pts(), count));
     for (int index = 0; index < count; ++index) {
-        if (*cPt < *oPt) {
+        const SkPoint& cPt = cPts[index];
+        const SkPoint& oPt = oPts[index];
+        if (cPt.fX < oPt.fX) {
             return true;
         }
-        if (*cPt > *oPt) {
+        if (cPt.fX > oPt.fX) {
             return false;
         }
-        ++cPt;
-        ++oPt;
+        if (cPt.fY < oPt.fY) {
+            return true;
+        }
+        if (cPt.fY > oPt.fY) {
+            return false;
+        }
     }
     return true;
 }

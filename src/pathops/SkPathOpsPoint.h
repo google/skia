@@ -278,4 +278,8 @@ struct SkDPoint {
     static void DumpHex(const SkPoint& pt);
 };
 
+// Selects one coordinate of an SkDPoint. Lets curve helpers operate per axis on a
+// SkSpan<const SkDPoint, N> without reinterpreting fX/fY as a strided double array.
+using SkDPointAxis = double SkDPoint::*;
+
 #endif

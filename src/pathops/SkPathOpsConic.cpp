@@ -8,7 +8,6 @@
 
 #include "include/core/SkSpan.h"
 #include "include/core/SkTypes.h"
-#include "include/private/SkAttributes.h"
 #include "include/private/SkFloatingPoint.h"
 #include "src/pathops/SkIntersections.h"
 #include "src/pathops/SkPathOpsCubic.h"
@@ -22,26 +21,34 @@
 struct SkDLine;
 
 // cribbed from the float version in SkGeometry.cpp
-static void conic_deriv_coeff(SkSpan<const double, 5> src, SkScalar w, SkSpan<double, 3> coeff) {
-    const double P20 = src[4] - src[0];
-    const double P10 = src[2] - src[0];
+static void conic_deriv_coeff(SkSpan<const SkDPoint, 3> pts,
+                              SkDPointAxis axis,
+                              SkScalar w,
+                              SkSpan<double, 3> coeff) {
+    const double P20 = pts[2].*axis - pts[0].*axis;
+    const double P10 = pts[1].*axis - pts[0].*axis;
     const double wP10 = w * P10;
     coeff[0] = w * P20 - P20;
     coeff[1] = P20 - 2 * wP10;
     coeff[2] = wP10;
 }
 
-static double conic_eval_tan(const double coord[], SkScalar w, double t) {
+static double conic_eval_tan(SkSpan<const SkDPoint, 3> pts,
+                             SkDPointAxis axis,
+                             SkScalar w,
+                             double t) {
     std::array<double, 3> coeff;
-    // TODO(crbug.com/582862856): Spanify conic_eval_tan's parameter.
-    conic_deriv_coeff(SK_UNSAFE_TODO(SkSpan<const double, 5>(coord, 5)), w, coeff);
+    conic_deriv_coeff(pts, axis, w, coeff);
     return t * (t * coeff[0] + coeff[1]) + coeff[2];
 }
 
-int SkDConic::FindExtrema(const double src[], SkScalar w, double t[1]) {
+int SkDConic::FindExtrema(SkSpan<const SkDPoint, 3> pts,
+                          SkDPointAxis axis,
+                          SkScalar w,
+                          SkSpan<double> t) {
+    SkASSERT(!t.empty());
     std::array<double, 3> coeff;
-    // TODO(crbug.com/582862856): Spanify FindExtrema's parameter.
-    conic_deriv_coeff(SK_UNSAFE_TODO(SkSpan<const double, 5>(src, 5)), w, coeff);
+    conic_deriv_coeff(pts, axis, w, coeff);
 
     double tValues[2];
     int roots = SkDQuad::RootsValidT(coeff[0], coeff[1], coeff[2], tValues);
@@ -59,8 +66,8 @@ int SkDConic::FindExtrema(const double src[], SkScalar w, double t[1]) {
 
 SkDVector SkDConic::dxdyAtT(double t) const {
     SkDVector result = {
-        conic_eval_tan(&fPts[0].fX, fWeight, t),
-        conic_eval_tan(&fPts[0].fY, fWeight, t)
+        conic_eval_tan(fPts.fPts, &SkDPoint::fX, fWeight, t),
+        conic_eval_tan(fPts.fPts, &SkDPoint::fY, fWeight, t)
     };
     if (result.fX == 0 && result.fY == 0) {
         if (zero_or_one(t)) {
@@ -73,16 +80,17 @@ SkDVector SkDConic::dxdyAtT(double t) const {
     return result;
 }
 
-static double conic_eval_numerator(const double src[], SkScalar w, double t) {
-    SkASSERT(src);
+static double conic_eval_numerator(SkSpan<const SkDPoint, 3> pts,
+                                   SkDPointAxis axis,
+                                   SkScalar w,
+                                   double t) {
     SkASSERT(t >= 0 && t <= 1);
-    double src2w = src[2] * w;
-    double C = src[0];
-    double A = src[4] - 2 * src2w + C;
+    double src2w = pts[1].*axis * w;
+    double C = pts[0].*axis;
+    double A = pts[2].*axis - 2 * src2w + C;
     double B = 2 * (src2w - C);
     return (A * t + B) * t + C;
 }
-
 
 static double conic_eval_denominator(SkScalar w, double t) {
     double B = 2 * (w - 1);
@@ -104,8 +112,10 @@ SkDPoint SkDConic::ptAtT(double t) const {
     }
     double denominator = conic_eval_denominator(fWeight, t);
     SkDPoint result = {
-        sk_ieee_double_divide(conic_eval_numerator(&fPts[0].fX, fWeight, t), denominator),
-        sk_ieee_double_divide(conic_eval_numerator(&fPts[0].fY, fWeight, t), denominator)
+        sk_ieee_double_divide(conic_eval_numerator(fPts.fPts, &SkDPoint::fX, fWeight, t),
+                              denominator),
+        sk_ieee_double_divide(conic_eval_numerator(fPts.fPts, &SkDPoint::fY, fWeight, t),
+                              denominator)
     };
     return result;
 }
@@ -138,8 +148,8 @@ SkDConic SkDConic::subDivide(double t1, double t2) const {
         ay = fPts[0].fY;
         az = 1;
     } else if (t1 != 1) {
-        ax = conic_eval_numerator(&fPts[0].fX, fWeight, t1);
-        ay = conic_eval_numerator(&fPts[0].fY, fWeight, t1);
+        ax = conic_eval_numerator(fPts.fPts, &SkDPoint::fX, fWeight, t1);
+        ay = conic_eval_numerator(fPts.fPts, &SkDPoint::fY, fWeight, t1);
         az = conic_eval_denominator(fWeight, t1);
     } else {
         ax = fPts[2].fX;
@@ -147,8 +157,8 @@ SkDConic SkDConic::subDivide(double t1, double t2) const {
         az = 1;
     }
     double midT = (t1 + t2) / 2;
-    double dx = conic_eval_numerator(&fPts[0].fX, fWeight, midT);
-    double dy = conic_eval_numerator(&fPts[0].fY, fWeight, midT);
+    double dx = conic_eval_numerator(fPts.fPts, &SkDPoint::fX, fWeight, midT);
+    double dy = conic_eval_numerator(fPts.fPts, &SkDPoint::fY, fWeight, midT);
     double dz = conic_eval_denominator(fWeight, midT);
     double cx, cy, cz;
     if (t2 == 1) {
@@ -156,8 +166,8 @@ SkDConic SkDConic::subDivide(double t1, double t2) const {
         cy = fPts[2].fY;
         cz = 1;
     } else if (t2 != 0) {
-        cx = conic_eval_numerator(&fPts[0].fX, fWeight, t2);
-        cy = conic_eval_numerator(&fPts[0].fY, fWeight, t2);
+        cx = conic_eval_numerator(fPts.fPts, &SkDPoint::fX, fWeight, t2);
+        cy = conic_eval_numerator(fPts.fPts, &SkDPoint::fY, fWeight, t2);
         cz = conic_eval_denominator(fWeight, t2);
     } else {
         cx = fPts[0].fX;

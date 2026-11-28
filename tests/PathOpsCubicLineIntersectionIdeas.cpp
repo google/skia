@@ -172,7 +172,7 @@ DEF_TEST(PathOpsCubicLineRoots, reporter) {
         // skip answers with no intersections (although note the bug!) or two, or more
         // see if the line / cubic has a fun range of roots
         double A, B, C, D;
-        SkDCubic::Coefficients(&cubic[0].fY, &A, &B, &C, &D);
+        SkDCubic::Coefficients(cubic.fPts, &SkDPoint::fY, &A, &B, &C, &D);
         D -= pt.fY;
         double allRoots[3] = {0}, validRoots[3] = {0};
         int realRoots = SkDCubic::RootsReal(A, B, C, D, allRoots);
@@ -269,7 +269,7 @@ static double testOneFailure(const CubicLineFailures& failure) {
     cubic.debugSet(c.fPts);
     const SkDPoint& pt = failure.p;
     double A, B, C, D;
-    SkDCubic::Coefficients(&cubic[0].fY, &A, &B, &C, &D);
+    SkDCubic::Coefficients(cubic.fPts, &SkDPoint::fY, &A, &B, &C, &D);
     D -= pt.fY;
     double allRoots[3] = {0}, validRoots[3] = {0};
     int realRoots = SkDCubic::RootsReal(A, B, C, D, allRoots);

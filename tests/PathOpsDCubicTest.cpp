@@ -49,12 +49,9 @@ static void testConvertToPolynomial(skiatest::Reporter* reporter, const std::str
     REPORTER_ASSERT(reporter, curveInputs.size() == 4,
                     "Invalid test case. Need 4 points (start, control, control, end)");
 
-    const double* input = &curveInputs[0].fX;
-    if (yValues) {
-        input = &curveInputs[0].fY;
-    }
+    SkDPointAxis axis = yValues ? &SkDPoint::fY : &SkDPoint::fX;
     double A, B, C, D;
-    SkDCubic::Coefficients(input, &A, &B, &C, &D);
+    SkDCubic::Coefficients(curveInputs.first<4>(), axis, &A, &B, &C, &D);
 
     REPORTER_ASSERT(reporter, nearly_equal(expectedA, A), "%f != %f", expectedA, A);
     REPORTER_ASSERT(reporter, nearly_equal(expectedB, B), "%f != %f", expectedB, B);

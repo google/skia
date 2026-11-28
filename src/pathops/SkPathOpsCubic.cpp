@@ -6,6 +6,7 @@
  */
 #include "src/pathops/SkPathOpsCubic.h"
 
+#include "include/core/SkSpan.h"
 #include "include/private/SkFloatingPoint.h"
 #include "include/private/SkTPin.h"
 #include "include/private/SkTo.h"
@@ -92,21 +93,24 @@ double SkDCubic::calcPrecision() const {
 }
 
 /* classic one t subdivision */
-static void interp_cubic_coords(const double* src, double* dst, double t) {
-    double ab = SkDInterp(src[0], src[2], t);
-    double bc = SkDInterp(src[2], src[4], t);
-    double cd = SkDInterp(src[4], src[6], t);
+static void interp_cubic_coords(SkSpan<const SkDPoint, 4> src,
+                                SkDPointAxis axis,
+                                SkSpan<SkDPoint, 7> dst,
+                                double t) {
+    double ab = SkDInterp(src[0].*axis, src[1].*axis, t);
+    double bc = SkDInterp(src[1].*axis, src[2].*axis, t);
+    double cd = SkDInterp(src[2].*axis, src[3].*axis, t);
     double abc = SkDInterp(ab, bc, t);
     double bcd = SkDInterp(bc, cd, t);
     double abcd = SkDInterp(abc, bcd, t);
 
-    dst[0] = src[0];
-    dst[2] = ab;
-    dst[4] = abc;
-    dst[6] = abcd;
-    dst[8] = bcd;
-    dst[10] = cd;
-    dst[12] = src[6];
+    dst[0].*axis = src[0].*axis;
+    dst[1].*axis = ab;
+    dst[2].*axis = abc;
+    dst[3].*axis = abcd;
+    dst[4].*axis = bcd;
+    dst[5].*axis = cd;
+    dst[6].*axis = src[3].*axis;
 }
 
 SkDCubicPair SkDCubic::chopAt(double t) const {
@@ -126,17 +130,22 @@ SkDCubicPair SkDCubic::chopAt(double t) const {
         dst.pts[6] = fPts[3];
         return dst;
     }
-    interp_cubic_coords(&fPts[0].fX, &dst.pts[0].fX, t);
-    interp_cubic_coords(&fPts[0].fY, &dst.pts[0].fY, t);
+    interp_cubic_coords(fPts, &SkDPoint::fX, dst.pts, t);
+    interp_cubic_coords(fPts, &SkDPoint::fY, dst.pts, t);
     return dst;
 }
 
 // TODO(skbug.com/40045140) deduplicate this with SkBezierCubic::ConvertToPolynomial
-void SkDCubic::Coefficients(const double* src, double* A, double* B, double* C, double* D) {
-    *A = src[6];  // d
-    *B = src[4] * 3;  // 3*c
-    *C = src[2] * 3;  // 3*b
-    *D = src[0];  // a
+void SkDCubic::Coefficients(SkSpan<const SkDPoint, 4> pts,
+                            SkDPointAxis axis,
+                            double* A,
+                            double* B,
+                            double* C,
+                            double* D) {
+    *A = pts[3].*axis;  // d
+    *B = pts[2].*axis * 3;  // 3*c
+    *C = pts[1].*axis * 3;  // 3*b
+    *D = pts[0].*axis;  // a
     *A -= *D - *C + *B;     // A =   -a + 3*b - 3*c + d
     *B += 3 * *D - 2 * *C;  // B =  3*a - 6*b + 3*c
     *C -= 3 * *D;           // C = -3*a + 3*b
@@ -243,12 +252,12 @@ bool SkDCubic::isLinear(int startIndex, int endIndex) const {
 // c(t)  = a(1-t)^3 + 3bt(1-t)^2 + 3c(1-t)t^2 + dt^3
 // c'(t) = -3a(1-t)^2 + 3b((1-t)^2 - 2t(1-t)) + 3c(2t(1-t) - t^2) + 3dt^2
 //       = 3(b-a)(1-t)^2 + 6(c-b)t(1-t) + 3(d-c)t^2
-static double derivative_at_t(const double* src, double t) {
+static double derivative_at_t(SkSpan<const SkDPoint, 4> pts, SkDPointAxis axis, double t) {
     double one_t = 1 - t;
-    double a = src[0];
-    double b = src[2];
-    double c = src[4];
-    double d = src[6];
+    double a = pts[0].*axis;
+    double b = pts[1].*axis;
+    double c = pts[2].*axis;
+    double d = pts[3].*axis;
     return 3 * ((b - a) * one_t * one_t + 2 * (c - b) * t * one_t + (d - c) * t * t);
 }
 
@@ -311,8 +320,8 @@ int SkDCubic::ComplexBreak(const SkPoint pointsPtr[4], SkScalar* t) {
                         continue;
                     }
                     // don't call dxdyAtT since we want (0,0) results
-                    SkDVector dPt = { derivative_at_t(&cubic.fPts[0].fX, testT),
-                            derivative_at_t(&cubic.fPts[0].fY, testT) };
+                    SkDVector dPt = { derivative_at_t(cubic.fPts, &SkDPoint::fX, testT),
+                            derivative_at_t(cubic.fPts, &SkDPoint::fY, testT) };
                     double dPtLen = dPt.length();
                     if (dPtLen < precision) {
                         t[resultCount++] = testT;
@@ -506,7 +515,8 @@ int SkDCubic::RootsReal(double A, double B, double C, double D, double s[3]) {
 
 // OPTIMIZE? compute t^2, t(1-t), and (1-t)^2 and pass them to another version of derivative at t?
 SkDVector SkDCubic::dxdyAtT(double t) const {
-    SkDVector result = { derivative_at_t(&fPts[0].fX, t), derivative_at_t(&fPts[0].fY, t) };
+    SkDVector result = { derivative_at_t(fPts, &SkDPoint::fX, t),
+                         derivative_at_t(fPts, &SkDPoint::fY, t) };
     if (result.fX == 0 && result.fY == 0) {
         if (t == 0) {
             result = fPts[2] - fPts[0];
@@ -535,10 +545,12 @@ int SkDCubic::findInflections(double tValues[2]) const {
     return SkDQuad::RootsValidT(Bx * Cy - By * Cx, Ax * Cy - Ay * Cx, Ax * By - Ay * Bx, tValues);
 }
 
-static void formulate_F1DotF2(const double src[], double coeff[4]) {
-    double a = src[2] - src[0];
-    double b = src[4] - 2 * src[2] + src[0];
-    double c = src[6] + 3 * (src[2] - src[4]) - src[0];
+static void formulate_F1DotF2(SkSpan<const SkDPoint, 4> pts,
+                              SkDPointAxis axis,
+                              SkSpan<double, 4> coeff) {
+    double a = pts[1].*axis - pts[0].*axis;
+    double b = pts[2].*axis - 2 * pts[1].*axis + pts[0].*axis;
+    double c = pts[3].*axis + 3 * (pts[1].*axis - pts[2].*axis) - pts[0].*axis;
     coeff[0] = c * c;
     coeff[1] = 3 * b * c;
     coeff[2] = 2 * b * b + c * a;
@@ -551,17 +563,19 @@ static void formulate_F1DotF2(const double src[], double coeff[4]) {
     C = 3(b - a)
     Solve for t, keeping only those that fit between 0 < t < 1
 */
-int SkDCubic::FindExtrema(const double src[], double tValues[2]) {
+int SkDCubic::FindExtrema(SkSpan<const SkDPoint, 4> pts,
+                          SkDPointAxis axis,
+                          SkSpan<double> tValues) {
     // we divide A,B,C by 3 to simplify
-    double a = src[0];
-    double b = src[2];
-    double c = src[4];
-    double d = src[6];
+    double a = pts[0].*axis;
+    double b = pts[1].*axis;
+    double c = pts[2].*axis;
+    double d = pts[3].*axis;
     double A = d - a + 3 * (b - c);
     double B = 2 * (a - b - b + c);
     double C = b - a;
 
-    return SkDQuad::RootsValidT(A, B, C, tValues);
+    return SkDQuad::RootsValidT(A, B, C, tValues.first<2>().data());
 }
 
 /*  from SkGeometry.cpp
@@ -579,8 +593,8 @@ int SkDCubic::FindExtrema(const double src[], double tValues[2]) {
 int SkDCubic::findMaxCurvature(double tValues[]) const {
     double coeffX[4], coeffY[4];
     int i;
-    formulate_F1DotF2(&fPts[0].fX, coeffX);
-    formulate_F1DotF2(&fPts[0].fY, coeffY);
+    formulate_F1DotF2(fPts, &SkDPoint::fX, coeffX);
+    formulate_F1DotF2(fPts, &SkDPoint::fY, coeffY);
     for (i = 0; i < 4; i++) {
         coeffX[i] = coeffX[i] + coeffY[i];
     }
@@ -652,10 +666,10 @@ Group the known values on one side:
  C       = (N*2 - M)/18
  */
 
-static double interp_cubic_coords(const double* src, double t) {
-    double ab = SkDInterp(src[0], src[2], t);
-    double bc = SkDInterp(src[2], src[4], t);
-    double cd = SkDInterp(src[4], src[6], t);
+static double interp_cubic_coords(SkSpan<const SkDPoint, 4> src, SkDPointAxis axis, double t) {
+    double ab = SkDInterp(src[0].*axis, src[1].*axis, t);
+    double bc = SkDInterp(src[1].*axis, src[2].*axis, t);
+    double cd = SkDInterp(src[2].*axis, src[3].*axis, t);
     double abc = SkDInterp(ab, bc, t);
     double bcd = SkDInterp(bc, cd, t);
     double abcd = SkDInterp(abc, bcd, t);
@@ -672,14 +686,14 @@ SkDCubic SkDCubic::subDivide(double t1, double t2) const {
         return dst;
     }
     SkDCubic dst;
-    double ax = dst[0].fX = interp_cubic_coords(&fPts[0].fX, t1);
-    double ay = dst[0].fY = interp_cubic_coords(&fPts[0].fY, t1);
-    double ex = interp_cubic_coords(&fPts[0].fX, (t1*2+t2)/3);
-    double ey = interp_cubic_coords(&fPts[0].fY, (t1*2+t2)/3);
-    double fx = interp_cubic_coords(&fPts[0].fX, (t1+t2*2)/3);
-    double fy = interp_cubic_coords(&fPts[0].fY, (t1+t2*2)/3);
-    double dx = dst[3].fX = interp_cubic_coords(&fPts[0].fX, t2);
-    double dy = dst[3].fY = interp_cubic_coords(&fPts[0].fY, t2);
+    double ax = dst[0].fX = interp_cubic_coords(fPts, &SkDPoint::fX, t1);
+    double ay = dst[0].fY = interp_cubic_coords(fPts, &SkDPoint::fY, t1);
+    double ex = interp_cubic_coords(fPts, &SkDPoint::fX, (t1*2+t2)/3);
+    double ey = interp_cubic_coords(fPts, &SkDPoint::fY, (t1*2+t2)/3);
+    double fx = interp_cubic_coords(fPts, &SkDPoint::fX, (t1+t2*2)/3);
+    double fy = interp_cubic_coords(fPts, &SkDPoint::fY, (t1+t2*2)/3);
+    double dx = dst[3].fX = interp_cubic_coords(fPts, &SkDPoint::fX, t2);
+    double dy = dst[3].fY = interp_cubic_coords(fPts, &SkDPoint::fY, t2);
     double mx = ex * 27 - ax * 8 - dx;
     double my = ey * 27 - ay * 8 - dy;
     double nx = fx * 27 - ax - dx * 8;
@@ -719,22 +733,28 @@ void SkDCubic::subDivide(const SkDPoint& a, const SkDPoint& d,
     }
 }
 
-bool SkDCubic::toFloatPoints(SkPoint* pts) const {
-    const double* dCubic = &fPts[0].fX;
-    SkScalar* cubic = &pts[0].fX;
-    for (int index = 0; index < kPointCount * 2; ++index) {
-        cubic[index] = SkDoubleToScalar(dCubic[index]);
-        if (SkScalarAbs(cubic[index]) < FLT_EPSILON_ORDERABLE_ERR) {
-            cubic[index] = 0;
-        }
+static SkScalar to_float_coord(double coord) {
+    SkScalar result = SkDoubleToScalar(coord);
+    if (SkScalarAbs(result) < FLT_EPSILON_ORDERABLE_ERR) {
+        result = 0;
     }
-    return SkIsFinite(&pts->fX, kPointCount * 2);
+    return result;
+}
+
+bool SkDCubic::toFloatPoints(SkSpan<SkPoint, kPointCount> pts) const {
+    static_assert(kPointCount == 4);
+    for (int index = 0; index < kPointCount; ++index) {
+        pts[index].fX = to_float_coord(fPts[index].fX);
+        pts[index].fY = to_float_coord(fPts[index].fY);
+    }
+    return SkIsFinite(pts[0].fX, pts[0].fY, pts[1].fX, pts[1].fY,
+                      pts[2].fX, pts[2].fY, pts[3].fX, pts[3].fY);
 }
 
 double SkDCubic::top(const SkDCubic& dCurve, double startT, double endT, SkDPoint*topPt) const {
     double extremeTs[2];
     double topT = -1;
-    int roots = SkDCubic::FindExtrema(&fPts[0].fY, extremeTs);
+    int roots = SkDCubic::FindExtrema(fPts, &SkDPoint::fY, extremeTs);
     for (int index = 0; index < roots; ++index) {
         double t = startT + (endT - startT) * extremeTs[index];
         SkDPoint mid = dCurve.ptAtT(t);

@@ -6,6 +6,7 @@
  */
 #include "src/pathops/SkPathOpsQuad.h"
 
+#include "include/core/SkSpan.h"
 #include "src/pathops/SkIntersections.h"
 #include "src/pathops/SkLineParameters.h"
 #include "src/pathops/SkPathOpsConic.h"
@@ -237,15 +238,15 @@ SkDPoint SkDQuad::ptAtT(double t) const {
     return result;
 }
 
-static double interp_quad_coords(const double* src, double t) {
+static double interp_quad_coords(SkSpan<const SkDPoint, 3> src, SkDPointAxis axis, double t) {
     if (0 == t) {
-        return src[0];
+        return src[0].*axis;
     }
     if (1 == t) {
-        return src[4];
+        return src[2].*axis;
     }
-    double ab = SkDInterp(src[0], src[2], t);
-    double bc = SkDInterp(src[2], src[4], t);
+    double ab = SkDInterp(src[0].*axis, src[1].*axis, t);
+    double bc = SkDInterp(src[1].*axis, src[2].*axis, t);
     double abc = SkDInterp(ab, bc, t);
     return abc;
 }
@@ -287,12 +288,12 @@ SkDQuad SkDQuad::subDivide(double t1, double t2) const {
         return *this;
     }
     SkDQuad dst;
-    double ax = dst[0].fX = interp_quad_coords(&fPts[0].fX, t1);
-    double ay = dst[0].fY = interp_quad_coords(&fPts[0].fY, t1);
-    double dx = interp_quad_coords(&fPts[0].fX, (t1 + t2) / 2);
-    double dy = interp_quad_coords(&fPts[0].fY, (t1 + t2) / 2);
-    double cx = dst[2].fX = interp_quad_coords(&fPts[0].fX, t2);
-    double cy = dst[2].fY = interp_quad_coords(&fPts[0].fY, t2);
+    double ax = dst[0].fX = interp_quad_coords(fPts, &SkDPoint::fX, t1);
+    double ay = dst[0].fY = interp_quad_coords(fPts, &SkDPoint::fY, t1);
+    double dx = interp_quad_coords(fPts, &SkDPoint::fX, (t1 + t2) / 2);
+    double dy = interp_quad_coords(fPts, &SkDPoint::fY, (t1 + t2) / 2);
+    double cx = dst[2].fX = interp_quad_coords(fPts, &SkDPoint::fX, t2);
+    double cy = dst[2].fY = interp_quad_coords(fPts, &SkDPoint::fY, t2);
     /* bx = */ dst[1].fX = 2 * dx - (ax + cx) / 2;
     /* by = */ dst[1].fY = 2 * dy - (ay + cy) / 2;
     return dst;
@@ -341,21 +342,24 @@ SkDPoint SkDQuad::subDivide(const SkDPoint& a, const SkDPoint& c, double t1, dou
 }
 
 /* classic one t subdivision */
-static void interp_quad_coords(const double* src, double* dst, double t) {
-    double ab = SkDInterp(src[0], src[2], t);
-    double bc = SkDInterp(src[2], src[4], t);
-    dst[0] = src[0];
-    dst[2] = ab;
-    dst[4] = SkDInterp(ab, bc, t);
-    dst[6] = bc;
-    dst[8] = src[4];
+static void interp_quad_coords(SkSpan<const SkDPoint, 3> src,
+                               SkDPointAxis axis,
+                               SkSpan<SkDPoint, 5> dst,
+                               double t) {
+    double ab = SkDInterp(src[0].*axis, src[1].*axis, t);
+    double bc = SkDInterp(src[1].*axis, src[2].*axis, t);
+    dst[0].*axis = src[0].*axis;
+    dst[1].*axis = ab;
+    dst[2].*axis = SkDInterp(ab, bc, t);
+    dst[3].*axis = bc;
+    dst[4].*axis = src[2].*axis;
 }
 
 SkDQuadPair SkDQuad::chopAt(double t) const
 {
     SkDQuadPair dst;
-    interp_quad_coords(&fPts[0].fX, &dst.pts[0].fX, t);
-    interp_quad_coords(&fPts[0].fY, &dst.pts[0].fY, t);
+    interp_quad_coords(fPts, &SkDPoint::fX, dst.pts, t);
+    interp_quad_coords(fPts, &SkDPoint::fY, dst.pts, t);
     return dst;
 }
 
@@ -381,14 +385,15 @@ static int valid_unit_divide(double numer, double denom, double* ratio)
     B = 2(b - a)
     Solve for t, only if it fits between 0 < t < 1
 */
-int SkDQuad::FindExtrema(const double src[], double tValue[1]) {
+int SkDQuad::FindExtrema(SkSpan<const SkDPoint, 3> pts, SkDPointAxis axis, SkSpan<double> tValue) {
+    SkASSERT(!tValue.empty());
     /*  At + B == 0
         t = -B / A
     */
-    double a = src[0];
-    double b = src[2];
-    double c = src[4];
-    return valid_unit_divide(a - b, a - b - b + c, tValue);
+    double a = pts[0].*axis;
+    double b = pts[1].*axis;
+    double c = pts[2].*axis;
+    return valid_unit_divide(a - b, a - b - b + c, &tValue[0]);
 }
 
 /* Parameterization form, given A*t*t + 2*B*t*(1-t) + C*(1-t)*(1-t)
