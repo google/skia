@@ -10,10 +10,14 @@
 #ifndef SkTSearch_DEFINED
 #define SkTSearch_DEFINED
 
+#include "include/core/SkSpan.h"
 #include "include/private/SkAssert.h"
 #include "include/private/SkOnlyStackAllocatable.h"
+#include "include/private/SkTo.h"
 
 #include <cstddef>
+#include <cstring>
+#include <type_traits>
 
 /**
  *  All of the SkTSearch variants want to return the index (0...N-1) of the
@@ -92,19 +96,6 @@ int SkTSearch(T* base[], int count, T* target, size_t elemSize) {
                      [](const T* t, const T* k) { return LESS(*t, *k); });
 }
 
-int SkStrSearch(const char*const* base, int count, const char target[],
-                size_t target_len, size_t elemSize);
-int SkStrSearch(const char*const* base, int count, const char target[],
-                size_t elemSize);
-
-/** Like SkStrSearch, but treats target as if it were all lower-case. Assumes that
-    base points to a table of lower-case strings.
-*/
-int SkStrLCSearch(const char*const* base, int count, const char target[],
-                  size_t target_len, size_t elemSize);
-int SkStrLCSearch(const char*const* base, int count, const char target[],
-                  size_t elemSize);
-
 /** Helper class to convert a string to lower-case, but only modifying the ascii
     characters. This makes the routine very fast and never changes the string
     length, but it is not suitable for linguistic purposes. Normally this is
@@ -128,6 +119,83 @@ private:
     };
     char    fStorage[STORAGE+1];
 };
+
+namespace sk_tsearch_internal {
+// Binary searches 'count' strings, sorted by strcmp, where keyAt(i) returns the i-th string.
+template <typename KeyAt>
+int StrSearch(int count, const KeyAt& keyAt, const char target[], size_t target_len) {
+    if (count <= 0) {
+        return ~0;
+    }
+
+    int lo = 0;
+    int hi = count - 1;
+
+    while (lo < hi) {
+        int mid = (hi + lo) >> 1;
+        const char* elem = keyAt(mid);
+
+        int cmp = strncmp(elem, target, target_len);
+        if (cmp < 0) {
+            lo = mid + 1;
+        } else if (cmp > 0 || strlen(elem) > target_len) {
+            hi = mid;
+        } else {
+            return mid;
+        }
+    }
+
+    const char* elem = keyAt(hi);
+    int cmp = strncmp(elem, target, target_len);
+    if (cmp || strlen(elem) > target_len) {
+        if (cmp < 0) {
+            hi += 1;
+        }
+        hi = ~hi;
+    }
+    return hi;
+}
+}  // namespace sk_tsearch_internal
+
+/** Binary searches 'table', which must be sorted by strcmp on the string member selected by 'key'
+    (e.g. &Entry::fKey), for 'target'. Returns the index of the matching entry, or the bit-not of
+    the insertion index if there is no match (see SkTSearch above).
+*/
+template <typename T>
+int SkStrSearch(std::type_identity_t<SkSpan<const T>> table,
+                const char* const T::* key,
+                const char target[],
+                size_t target_len) {
+    return sk_tsearch_internal::StrSearch(
+            SkToInt(table.size()), [&](int i) { return table[i].*key; }, target, target_len);
+}
+template <typename T>
+int SkStrSearch(std::type_identity_t<SkSpan<const T>> table,
+                const char* const T::* key,
+                const char target[]) {
+    return SkStrSearch<T>(table, key, target, strlen(target));
+}
+
+/** Like SkStrSearch, but treats target as if it were all lower-case. Assumes that
+    the 'key' strings of 'table' are lower-case.
+*/
+template <typename T>
+int SkStrLCSearch(std::type_identity_t<SkSpan<const T>> table,
+                  const char* const T::* key,
+                  const char target[],
+                  size_t target_len) {
+    SkASSERT(target);
+
+    SkAutoAsciiToLC tolc(target, target_len);
+
+    return SkStrSearch<T>(table, key, tolc.lc(), target_len);
+}
+template <typename T>
+int SkStrLCSearch(std::type_identity_t<SkSpan<const T>> table,
+                  const char* const T::* key,
+                  const char target[]) {
+    return SkStrLCSearch<T>(table, key, target, strlen(target));
+}
 
 // Helper when calling qsort with a compare proc that has typed its arguments
 #define SkCastForQSort(compare) reinterpret_cast<int (*)(const void*, const void*)>(compare)

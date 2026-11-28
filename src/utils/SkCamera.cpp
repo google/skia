@@ -7,15 +7,13 @@
 
 #include "include/utils/SkCamera.h"
 
-static SkScalar SkScalarDotDiv(int count, const SkScalar a[], int step_a,
-                               const SkScalar b[], int step_b,
-                               SkScalar denom) {
+// Accumulates in x, y, z order starting from +0, like the original strided loop, so a -0 sum
+// becomes +0. Don't replace with SkV3::dot(): it would keep -0 and perturb the resulting matrix.
+static SkScalar SkScalarDotDiv(const SkV3& a, const SkV3& b, SkScalar denom) {
     SkScalar prod = 0;
-    for (int i = 0; i < count; i++) {
-        prod += a[0] * b[0];
-        a += step_a;
-        b += step_b;
-    }
+    prod += a.x * b.x;
+    prod += a.y * b.y;
+    prod += a.z * b.z;
     return prod / denom;
 }
 
@@ -116,11 +114,19 @@ void SkCamera3D::patchToMatrix(const SkPatch3D& quilt, SkMatrix* matrix) const {
         fNeedToUpdate = false;
     }
 
-    const SkScalar* mapPtr = (const SkScalar*)(const void*)&fOrientation;
-    const SkScalar* patchPtr;
+    // Rows of fOrientation. get() is const, so this does not reset fOrientation's type mask.
+    const SkV3 mapRow0 = {fOrientation.get(SkMatrix::kMScaleX),
+                          fOrientation.get(SkMatrix::kMSkewX),
+                          fOrientation.get(SkMatrix::kMTransX)};
+    const SkV3 mapRow1 = {fOrientation.get(SkMatrix::kMSkewY),
+                          fOrientation.get(SkMatrix::kMScaleY),
+                          fOrientation.get(SkMatrix::kMTransY)};
+    const SkV3 mapRow2 = {fOrientation.get(SkMatrix::kMPersp0),
+                          fOrientation.get(SkMatrix::kMPersp1),
+                          fOrientation.get(SkMatrix::kMPersp2)};
 
     SkV3 diff = quilt.fOrigin - fLocation;
-    SkScalar dot = diff.dot({mapPtr[6], mapPtr[7], mapPtr[8]});
+    SkScalar dot = diff.dot(mapRow2);
 
     // This multiplies fOrientation by the matrix [quilt.fU quilt.fV diff] -- U, V, and diff are
     // column vectors in the matrix -- then divides by the length of the projection of diff onto
@@ -131,19 +137,16 @@ void SkCamera3D::patchToMatrix(const SkPatch3D& quilt, SkMatrix* matrix) const {
     // The divide by 'dot' isn't strictly necessary as the homogeneous divide would do much the
     // same thing (it's just scaling the entire matrix by 1/dot). It looks like it's normalizing
     // the matrix into some canonical space.
-    patchPtr = (const SkScalar*)&quilt;
-    matrix->set(SkMatrix::kMScaleX, SkScalarDotDiv(3, patchPtr, 1, mapPtr, 1, dot));
-    matrix->set(SkMatrix::kMSkewY,  SkScalarDotDiv(3, patchPtr, 1, mapPtr+3, 1, dot));
-    matrix->set(SkMatrix::kMPersp0, SkScalarDotDiv(3, patchPtr, 1, mapPtr+6, 1, dot));
+    matrix->set(SkMatrix::kMScaleX, SkScalarDotDiv(quilt.fU, mapRow0, dot));
+    matrix->set(SkMatrix::kMSkewY,  SkScalarDotDiv(quilt.fU, mapRow1, dot));
+    matrix->set(SkMatrix::kMPersp0, SkScalarDotDiv(quilt.fU, mapRow2, dot));
 
-    patchPtr += 3;
-    matrix->set(SkMatrix::kMSkewX,  SkScalarDotDiv(3, patchPtr, 1, mapPtr, 1, dot));
-    matrix->set(SkMatrix::kMScaleY, SkScalarDotDiv(3, patchPtr, 1, mapPtr+3, 1, dot));
-    matrix->set(SkMatrix::kMPersp1, SkScalarDotDiv(3, patchPtr, 1, mapPtr+6, 1, dot));
+    matrix->set(SkMatrix::kMSkewX,  SkScalarDotDiv(quilt.fV, mapRow0, dot));
+    matrix->set(SkMatrix::kMScaleY, SkScalarDotDiv(quilt.fV, mapRow1, dot));
+    matrix->set(SkMatrix::kMPersp1, SkScalarDotDiv(quilt.fV, mapRow2, dot));
 
-    patchPtr = (const SkScalar*)(const void*)&diff;
-    matrix->set(SkMatrix::kMTransX, SkScalarDotDiv(3, patchPtr, 1, mapPtr, 1, dot));
-    matrix->set(SkMatrix::kMTransY, SkScalarDotDiv(3, patchPtr, 1, mapPtr+3, 1, dot));
+    matrix->set(SkMatrix::kMTransX, SkScalarDotDiv(diff, mapRow0, dot));
+    matrix->set(SkMatrix::kMTransY, SkScalarDotDiv(diff, mapRow1, dot));
     matrix->set(SkMatrix::kMPersp2, SK_Scalar1);
 }
 

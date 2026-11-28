@@ -2359,8 +2359,6 @@ bool SkFontScanner_FreeType::scanInstance(SkStreamAsset* stream,
 
     if (!hasOs2 && !hasAxes && 0 == FT_Get_PS_Font_Info(face.get(), &psFontInfo) && psFontInfo.weight) {
         struct CommonWeights {
-            // Must remain the first member: the lookup below indexes with a
-            // sizeof(CommonWeights) stride starting at &commonWeights[0].name.
             char const * const name;
             int const weight;
         };
@@ -2395,8 +2393,7 @@ bool SkFontScanner_FreeType::scanInstance(SkStreamAsset* stream,
                 CommonWeights{"ultraheavy", FS::kExtraBlack_Weight},
                 CommonWeights{"ultralight", FS::kExtraLight_Weight},
         });
-        int const index = SkStrLCSearch(&commonWeights[0].name, std::size(commonWeights),
-                                        psFontInfo.weight, sizeof(commonWeights[0]));
+        int const index = SkStrLCSearch(commonWeights, &CommonWeights::name, psFontInfo.weight);
         if (index >= 0) {
             weight = commonWeights[index].weight;
         } else {

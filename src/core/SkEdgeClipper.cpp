@@ -8,6 +8,7 @@
 #include "src/core/SkEdgeClipper.h"
 
 #include "include/core/SkRect.h"
+#include "include/core/SkSpan.h"
 #include "include/core/SkTypes.h"
 #include "include/private/SkAssert.h"
 #include "include/private/SkMacros.h"
@@ -253,15 +254,23 @@ bool SkEdgeClipper::clipQuad(const SkPoint srcPts[3], const SkRect& clip) {
 
 ///////////////////////////////////////////////////////////////////////////////
 
-static SkScalar mono_cubic_closestT(const SkScalar src[], SkScalar x) {
+// Returns the t at which the 'axis' coordinate (&SkPoint::fX or &SkPoint::fY) of the monotonic
+// cubic 'pts' is closest to 'x'.
+static SkScalar mono_cubic_closestT(SkSpan<const SkPoint, 4> pts,
+                                    SkScalar SkPoint::* axis,
+                                    SkScalar x) {
+    const SkScalar c0 = pts[0].*axis;
+    const SkScalar c1 = pts[1].*axis;
+    const SkScalar c2 = pts[2].*axis;
+    const SkScalar c3 = pts[3].*axis;
     SkScalar t = 0.5f;
     SkScalar lastT;
     SkScalar bestT  SK_INIT_TO_AVOID_WARNING;
     SkScalar step = 0.25f;
-    SkScalar D = src[0];
-    SkScalar A = src[6] + 3*(src[2] - src[4]) - D;
-    SkScalar B = 3*(src[4] - src[2] - src[2] + D);
-    SkScalar C = 3*(src[2] - D);
+    SkScalar D = c0;
+    SkScalar A = c3 + 3*(c1 - c2) - D;
+    SkScalar B = 3*(c2 - c1 - c1 + D);
+    SkScalar C = 3*(c1 - D);
     x -= D;
     SkScalar closest = SK_ScalarMax;
     do {
@@ -278,15 +287,15 @@ static SkScalar mono_cubic_closestT(const SkScalar src[], SkScalar x) {
     return bestT;
 }
 
-static void chop_mono_cubic_at_y(SkPoint src[4], SkScalar y, SkPoint dst[7]) {
-    if (SkChopMonoCubicAtY(src, y, dst)) {
+static void chop_mono_cubic_at_y(SkSpan<const SkPoint, 4> src, SkScalar y, SkSpan<SkPoint, 7> dst) {
+    if (SkChopMonoCubicAtY(src.data(), y, dst.data())) {
         return;
     }
-    SkChopCubicAt(src, dst, mono_cubic_closestT(&src->fY, y));
+    SkChopCubicAt(src.data(), dst.data(), mono_cubic_closestT(src, &SkPoint::fY, y));
 }
 
 // Modify pts[] in place so that it is clipped in Y to the clip rect
-static void chop_cubic_in_Y(SkPoint pts[4], const SkRect& clip) {
+static void chop_cubic_in_Y(SkSpan<SkPoint, 4> pts, const SkRect& clip) {
 
     // are we partially above
     if (pts[0].fY < clip.fTop) {
@@ -332,11 +341,11 @@ static void chop_cubic_in_Y(SkPoint pts[4], const SkRect& clip) {
     }
 }
 
-static void chop_mono_cubic_at_x(SkPoint src[4], SkScalar x, SkPoint dst[7]) {
-    if (SkChopMonoCubicAtX(src, x, dst)) {
+static void chop_mono_cubic_at_x(SkSpan<const SkPoint, 4> src, SkScalar x, SkSpan<SkPoint, 7> dst) {
+    if (SkChopMonoCubicAtX(src.data(), x, dst.data())) {
         return;
     }
-    SkChopCubicAt(src, dst, mono_cubic_closestT(&src->fX, x));
+    SkChopCubicAt(src.data(), dst.data(), mono_cubic_closestT(src, &SkPoint::fX, x));
 }
 
 // srcPts[] must be monotonic in X and Y

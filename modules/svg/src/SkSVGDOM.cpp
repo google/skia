@@ -218,7 +218,10 @@ struct AttrParseInfo {
     bool (*fSetter)(const sk_sp<SkSVGNode>& node, SkSVGAttribute attr, const char* stringValue);
 };
 
-static constexpr auto gAttributeParseInfo = std::to_array<SortedDictionaryEntry<AttrParseInfo>>({
+using AttrEntry = SortedDictionaryEntry<AttrParseInfo>;
+using TagEntry  = SortedDictionaryEntry<sk_sp<SkSVGNode> (*)()>;
+
+static constexpr auto gAttributeParseInfo = std::to_array<AttrEntry>({
     { "cx"                 , { SkSVGAttribute::kCx               , SetLengthAttribute       }},
     { "cy"                 , { SkSVGAttribute::kCy               , SetLengthAttribute       }},
     { "filterUnits"        , { SkSVGAttribute::kFilterUnits      ,
@@ -246,7 +249,7 @@ static constexpr auto gAttributeParseInfo = std::to_array<SortedDictionaryEntry<
     { "y2"                 , { SkSVGAttribute::kY2               , SetLengthAttribute       }},
 });
 
-static constexpr auto gTagFactories = std::to_array<SortedDictionaryEntry<sk_sp<SkSVGNode> (*)()>>({
+static constexpr auto gTagFactories = std::to_array<TagEntry>({
     { "a"                  , []() -> sk_sp<SkSVGNode> { return SkSVGG::Make();                   }},
     { "circle"             , []() -> sk_sp<SkSVGNode> { return SkSVGCircle::Make();              }},
     { "clipPath"           , []() -> sk_sp<SkSVGNode> { return SkSVGClipPath::Make();            }},
@@ -309,9 +312,7 @@ bool set_string_attribute(const sk_sp<SkSVGNode>& node, const char* name, const 
         return true;
     }
 
-    const int attrIndex = SkStrSearch(&gAttributeParseInfo[0].fKey,
-                                      SkTo<int>(std::size(gAttributeParseInfo)),
-                                      name, sizeof(gAttributeParseInfo[0]));
+    const int attrIndex = SkStrSearch(gAttributeParseInfo, &AttrEntry::fKey, name);
     if (attrIndex < 0) {
 #if defined(SK_VERBOSE_SVG_PARSING)
         SkDebugf("unhandled attribute: %s\n", name);
@@ -369,9 +370,7 @@ sk_sp<SkSVGNode> construct_svg_node(const SkDOM& dom, const ConstructionContext&
                                               : SkSVGSVG::Type::kRoot);
         }
 
-        const int tagIndex = SkStrSearch(&gTagFactories[0].fKey,
-                                         SkTo<int>(std::size(gTagFactories)),
-                                         elem, sizeof(gTagFactories[0]));
+        const int tagIndex = SkStrSearch(gTagFactories, &TagEntry::fKey, elem);
         if (tagIndex < 0) {
 #if defined(SK_VERBOSE_SVG_PARSING)
             SkDebugf("unhandled element: <%s>\n", elem);
