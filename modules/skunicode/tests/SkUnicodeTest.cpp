@@ -650,6 +650,32 @@ UNIX_ONLY_TEST(SkUnicode_Compiled_CharProperties, reporter) {
 }
 #endif
 
+#if defined(SK_UNICODE_RUNTIME_ICU_AVAILABLE)
+// The OS ICU must load (no icudtl.dat needed, so this also runs on Windows) and split ASCII words
+// and lines at spaces, which every ICU version agrees on
+DEF_TEST(SkUnicode_RuntimeICU_Loads, reporter) {
+    auto icu = SkUnicodes::ICU::Make();
+    REPORTER_ASSERT(reporter, icu);
+    if (!icu) {
+        return;
+    }
+    SkString text("1 22 333");
+    std::vector<SkUnicode::Position> expectedWords = {0, 1, 2, 4, 5, 8};
+    std::vector<SkUnicode::Position> words;
+    REPORTER_ASSERT(reporter, icu->getUtf8Words(text.data(), text.size(), "en", &words));
+    REPORTER_ASSERT(reporter, words == expectedWords, "words: %zu", words.size());
+
+    skia_private::TArray<SkUnicode::CodeUnitFlags, true> flags;
+    REPORTER_ASSERT(reporter, icu->computeCodeUnitFlags(text.data(), text.size(), false, &flags));
+    // Text start and end are soft breaks too; flags has one entry past the last byte
+    for (int i = 0; i < flags.size(); ++i) {
+        bool lineStart = i == 0 || i == 2 || i == 5 || i == 8;
+        bool softBreak = (flags[i] & SkUnicode::kSoftLineBreakBefore) != 0;
+        REPORTER_ASSERT(reporter, softBreak == lineStart, "index %d", i);
+    }
+}
+#endif
+
 #if defined(SK_UNICODE_APPLE_IMPLEMENTATION)
 DEF_TEST(SkUnicode_Apple_CharProperties, reporter) {
     auto apple = SkUnicodes::Apple::Make();

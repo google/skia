@@ -78,8 +78,10 @@ if (skia_use_icu || skia_use_client_icu || skia_use_libgrapheme ||
       sources += skia_unicode_bidi_full_sources
       sources += skia_unicode_icu_sources
 
-      # only available for Android at the moment
-      if (skia_use_runtime_icu && (is_android || is_linux)) {
+      # Loads the OS ICU at runtime (SkUnicode_icu_runtime.cpp): libicuuc.so on Android and
+      # Linux, icu.dll / icuuc.dll on Windows 10 1703+. Headers are only used for
+      # declarations; nothing from //third_party/icu is linked and icudtl.dat is not needed
+      if (skia_use_runtime_icu && (is_android || is_linux || is_win)) {
         sources += skia_unicode_runtime_icu_sources
         defines += [ "SK_UNICODE_RUNTIME_ICU_AVAILABLE" ]
         deps += [ "//third_party/icu:headers" ]
@@ -272,6 +274,10 @@ if (skia_use_icu || skia_use_client_icu || skia_use_libgrapheme ||
         ]
         sources = skia_unicode_tests
         deps += [ skia_icu_bidi_third_party_dir ]
+        if (skia_use_icu && skia_use_runtime_icu &&
+            (is_android || is_linux || is_win)) {
+          defines = [ "SK_UNICODE_RUNTIME_ICU_AVAILABLE" ]
+        }
       } else {
         sources = []
       }

@@ -173,12 +173,14 @@ def get_compile_flags(api, checkout_root, out_dir, workdir):
 
   if compiler != 'MSVC' and configuration == 'Debug':
     extra_cflags.append('-O1')
+  if configuration == 'OptimizeForSize':
+    # Load the OS ICU instead of bundling it (and icudtl.dat on Windows).
+    args['skia_use_runtime_icu'] = 'true'
   if compiler != 'MSVC' and configuration == 'OptimizeForSize':
     # build IDs are required for Bloaty if we want to use strip to ignore debug symbols.
     # https://github.com/google/bloaty/blob/master/doc/using.md#debugging-stripped-binaries
     extra_ldflags.append('-Wl,--build-id=sha1')
     args.update({
-      'skia_use_runtime_icu': 'true',
       'skia_enable_optimize_size': 'true',
       'skia_use_jpeg_gainmaps': 'false',
       'skia_use_partition_alloc': 'false',
