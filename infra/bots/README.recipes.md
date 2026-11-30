@@ -339,12 +339,12 @@ Prepare the variables.
 &mdash; **def [RunSteps](/infra/bots/recipe_modules/env/examples/full.py#13)(api):**
 ### *recipes* / [flavor:examples/full](/infra/bots/recipe_modules/flavor/examples/full.py)
 
-[DEPS](/infra/bots/recipe_modules/flavor/examples/full.py#6): [recipe\_engine/platform][recipe_engine/recipe_modules/platform], [recipe\_engine/properties][recipe_engine/recipe_modules/properties], [recipe\_engine/raw\_io][recipe_engine/recipe_modules/raw_io], [flavor](#recipe_modules-flavor), [run](#recipe_modules-run), [vars](#recipe_modules-vars)
+[DEPS](/infra/bots/recipe_modules/flavor/examples/full.py#6): [recipe\_engine/file][recipe_engine/recipe_modules/file], [recipe\_engine/path][recipe_engine/recipe_modules/path], [recipe\_engine/platform][recipe_engine/recipe_modules/platform], [recipe\_engine/properties][recipe_engine/recipe_modules/properties], [recipe\_engine/raw\_io][recipe_engine/recipe_modules/raw_io], [flavor](#recipe_modules-flavor), [run](#recipe_modules-run), [vars](#recipe_modules-vars)
 
 
-&mdash; **def [RunSteps](/infra/bots/recipe_modules/flavor/examples/full.py#31)(api):**
+&mdash; **def [RunSteps](/infra/bots/recipe_modules/flavor/examples/full.py#33)(api):**
 
-&mdash; **def [test\_exceptions](/infra/bots/recipe_modules/flavor/examples/full.py#16)(api):**
+&mdash; **def [test\_exceptions](/infra/bots/recipe_modules/flavor/examples/full.py#18)(api):**
 ### *recipes* / [gcloud:examples/full](/infra/bots/recipe_modules/gcloud/examples/full.py)
 
 [DEPS](/infra/bots/recipe_modules/gcloud/examples/full.py#9): [recipe\_engine/path][recipe_engine/recipe_modules/path], [recipe\_engine/platform][recipe_engine/recipe_modules/platform], [recipe\_engine/properties][recipe_engine/recipe_modules/properties], [recipe\_engine/step][recipe_engine/recipe_modules/step], [gcloud](#recipe_modules-gcloud), [run](#recipe_modules-run), [vars](#recipe_modules-vars)

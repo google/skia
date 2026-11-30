@@ -106,7 +106,23 @@ class DefaultFlavor(object):
 
   def install(self):
     """Run device-specific installation steps."""
-    pass
+    if ('Win' in self.m.vars.builder_cfg.get('os', '') and
+        self.m.vars.builder_cfg.get('cpu_or_gpu', '') == 'GPU' and
+        'Intel' in self.m.vars.builder_cfg.get('cpu_or_gpu_value', '')):
+      self._clear_intel_shader_cache()
+
+  def _clear_intel_shader_cache(self):
+    # Intel's Windows drivers accumulate an unbounded on-disk shader cache
+    # across tasks, which severely slows GPU context creation (b/581356753).
+    cache_dir = self.m.path.home_dir.joinpath(
+        'AppData', 'LocalLow', 'Intel', 'ShaderCache')
+    if self.m.path.isdir(cache_dir):
+      self.m.run(
+          self.m.file.rmtree,
+          'clear Intel shader cache',
+          source=cache_dir,
+          abort_on_failure=False,
+          fail_build_on_failure=False)
 
   def cleanup_steps(self):
     """Run any device-specific cleanup steps."""
