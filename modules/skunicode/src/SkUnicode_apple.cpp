@@ -9,6 +9,7 @@
 #include "include/core/SkString.h"
 #include "include/core/SkTypes.h"
 #include "include/private/SkAssert.h"
+#include "include/private/SkMutex.h"
 #include "include/private/SkTArray.h"
 #include "include/private/SkTemplates.h"
 #include "modules/skunicode/include/SkUnicode.h"
@@ -17,12 +18,14 @@
 #include "modules/skunicode/src/SkUnicode_hardcoded.h"
 #include "modules/skunicode/src/SkUnicode_icu_bidi.h"
 #include "src/core/SkBitmaskEnum.h"
+#include "src/core/SkNoDestructor.h"
 #include "src/core/SkUTF.h"
 #include "src/utils/mac/SkUniqueCFRef.h"
 
 #include <CoreFoundation/CoreFoundation.h>
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -72,8 +75,8 @@ SkUniqueCFRef<CFStringRef> MakeCFStringKeepingLeadingZwnbsp(std::string_view utf
 // Wrap caller-owned buffers with kCFAllocatorNull to avoid copying text when the encoding is valid
 SkUniqueCFRef<CFStringRef> MakeCFStringNoCopy(const char utf8[], int utf8Units) {
     // LIFETIME: the returned CFString borrows utf8, so callers keep the buffer alive until it is
-    // released. A leading BOM gets an owned UTF-16 copy instead, since CF UTF-8 decoding would
-    // strip that U+FEFF
+    // released (TokenizerPool::give drops its reference). A leading BOM gets an owned UTF-16 copy
+    // instead, since CF UTF-8 decoding would strip that U+FEFF
     if (std::string_view text(utf8, SkToSizeT(utf8Units)); text.starts_with(kUtf8Bom)) {
         return MakeCFStringKeepingLeadingZwnbsp(text);
     }
@@ -128,6 +131,55 @@ struct Utf16ToUtf8Mapper {
     }
 };
 
+// Idle default-locale tokenizers per unit, shared by all threads. CFStringTokenizerCreate loads
+// NaturalLanguage word taggers (up to 2/3 of a CJK getWords call); CFStringTokenizerSetString on
+// an idle tokenizer keeps them. A tokenizer is used by one thread at a time, outside the lock
+// BOUNDED: at most kCapacity idle tokenizers per unit (word, line, sentence)
+class TokenizerPool {
+public:
+    static TokenizerPool& Get() {
+        static SkNoDestructor<TokenizerPool> pool;
+        return *pool;
+    }
+
+    // Returns an idle tokenizer for unit already set to str, or nullptr when none is idle
+    SkUniqueCFRef<CFStringTokenizerRef> take(CFStringRef str, CFRange range, CFOptionFlags unit) {
+        SkUniqueCFRef<CFStringTokenizerRef> tokenizer;
+        {
+            SkAutoMutexExclusive lock(fMutex);
+            SkASSERT(unit <= kCFStringTokenizerUnitWordBoundary);
+            auto& idle = fIdle[unit];
+            if (idle.empty()) {
+                return nullptr;
+            }
+            tokenizer = std::move(idle.back());
+            idle.pop_back();
+        }
+        CFStringTokenizerSetString(tokenizer.get(), str, range);
+        return tokenizer;
+    }
+
+    void give(SkUniqueCFRef<CFStringTokenizerRef> tokenizer, CFOptionFlags unit) {
+        // The tokenizer retains its string, which may borrow the caller's text buffer
+        CFStringTokenizerSetString(tokenizer.get(), CFSTR(""), CFRangeMake(0, 0));
+        SkAutoMutexExclusive lock(fMutex);
+        SkASSERT(unit <= kCFStringTokenizerUnitWordBoundary);
+        auto& idle = fIdle[unit];
+        if (idle.size() < kCapacity) {
+            idle.push_back(std::move(tokenizer));
+        }
+    }
+
+private:
+    static constexpr int kCapacity = 2;
+    static_assert(kCFStringTokenizerUnitWordBoundary == 4);
+
+    SkMutex fMutex;
+    std::array<STArray<kCapacity, SkUniqueCFRef<CFStringTokenizerRef>>,
+               kCFStringTokenizerUnitWordBoundary + 1>
+            fIdle SK_GUARDED_BY(fMutex);
+};
+
 // Tokenize [0, len16) with CFStringTokenizer and invoke callback with each token's UTF-16 CFRange
 template <typename Callback>
 bool Tokenize(CFStringRef str,
@@ -138,11 +190,19 @@ bool Tokenize(CFStringRef str,
     if (len16 <= 0 || !str) {
         return true;
     }
+    const CFRange range = CFRangeMake(0, len16);
     SkUniqueCFRef<CFLocaleRef> cfLoc = MakeCFLocale(locale);
-    SkUniqueCFRef<CFStringTokenizerRef> tokenizer(CFStringTokenizerCreate(
-            kCFAllocatorDefault, str, CFRangeMake(0, len16), unit, cfLoc.get()));
+    // Only default-locale tokenizers are recycled: a locale is fixed at creation
+    SkUniqueCFRef<CFStringTokenizerRef> tokenizer;
+    if (!cfLoc) {
+        tokenizer = TokenizerPool::Get().take(str, range, unit);
+    }
     if (!tokenizer) {
-        return false;
+        tokenizer.reset(
+                CFStringTokenizerCreate(kCFAllocatorDefault, str, range, unit, cfLoc.get()));
+        if (!tokenizer) {
+            return false;
+        }
     }
 
     CFStringTokenizerTokenType tokenType = CFStringTokenizerAdvanceToNextToken(tokenizer.get());
@@ -152,6 +212,9 @@ bool Tokenize(CFStringRef str,
     while (tokenType != kCFStringTokenizerTokenNone && ++guard <= maxSteps) {
         callback(CFStringTokenizerGetCurrentTokenRange(tokenizer.get()));
         tokenType = CFStringTokenizerAdvanceToNextToken(tokenizer.get());
+    }
+    if (!cfLoc) {
+        TokenizerPool::Get().give(std::move(tokenizer), unit);
     }
     return true;
 }

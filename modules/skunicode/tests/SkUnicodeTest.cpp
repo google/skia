@@ -29,8 +29,12 @@
 #endif
 #if defined(SK_UNICODE_APPLE_IMPLEMENTATION)
 #include "modules/skunicode/include/SkUnicode_apple.h"
+#include "src/utils/mac/SkUniqueCFRef.h"
+
+#include <CoreFoundation/CoreFoundation.h>
 #endif
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -1127,6 +1131,127 @@ DEF_TEST(SkUnicode_Apple_LeadingZwnbspIllFormed, reporter) {
     }
 }
 
+// Compares break or word positions and reports only the first difference, as one shifted break
+// would otherwise fail every position after it
+template <typename T>
+static void check_positions(skiatest::Reporter* reporter,
+                            const std::vector<T>& actual,
+                            const std::vector<T>& expected) {
+    REPORTER_ASSERT(reporter,
+                    actual.size() == expected.size(),
+                    "got %zu positions, expected %zu",
+                    actual.size(),
+                    expected.size());
+    auto [a, e] = std::mismatch(actual.begin(), actual.end(), expected.begin(), expected.end());
+    REPORTER_ASSERT(reporter,
+                    a == actual.end() || e == expected.end(),
+                    "position %td: got %lld, expected %lld",
+                    a - actual.begin(),
+                    static_cast<long long>(*a),
+                    static_cast<long long>(*e));
+}
+
+// Token ranges of a fresh default-locale CFStringTokenizer over text, in UTF-16 units
+static std::vector<CFRange> fresh_tokens(const std::u16string& text, CFOptionFlags unit) {
+    SkUniqueCFRef<CFStringRef> str(
+            CFStringCreateWithCharacters(kCFAllocatorDefault,
+                                         reinterpret_cast<const UniChar*>(text.data()),
+                                         SkToInt(text.size())));
+    SkASSERT_RELEASE(str);
+    SkUniqueCFRef<CFStringTokenizerRef> tokenizer(CFStringTokenizerCreate(
+            kCFAllocatorDefault, str.get(), CFRangeMake(0, SkToInt(text.size())), unit, nullptr));
+    SkASSERT_RELEASE(tokenizer);
+    std::vector<CFRange> tokens;
+    while (CFStringTokenizerAdvanceToNextToken(tokenizer.get()) != kCFStringTokenizerTokenNone) {
+        tokens.push_back(CFStringTokenizerGetCurrentTokenRange(tokenizer.get()));
+    }
+    return tokens;
+}
+
+// Break iterator positions for the given token boundaries: 0, the boundaries, then the text end
+static std::vector<SkBreakIterator::Position> bracketed(const std::vector<CFIndex>& bounds,
+                                                        size_t len16) {
+    std::vector<SkBreakIterator::Position> breaks = {0};
+    for (CFIndex bound : bounds) {
+        if (bound > breaks.back()) {
+            breaks.push_back(SkToInt(bound));
+        }
+    }
+    if (SkToInt(len16) > breaks.back()) {
+        breaks.push_back(SkToInt(len16));
+    }
+    return breaks;
+}
+
+// Default-locale tokenizers are pooled per unit across calls: one that tokenized another script
+// before must give the same words, line breaks and sentences as a fresh CFStringTokenizer
+DEF_TEST(SkUnicode_Apple_PooledTokenizerMatchesFresh, reporter) {
+    auto apple = SkUnicodes::Apple::Make();
+    if (!apple) {
+        REPORTER_ASSERT(reporter, apple);
+        return;
+    }
+    const std::u16string texts[] = {
+            u"hello world, again. And more!",
+            u"\u3053\u308C\u306F\u65E5\u672C\u8A9E\u306E\u6587\u7AE0\u3067\u3059\u3002",
+            u"\u6211\u4EEC\u4ECA\u5929\u53BB\u516C\u56ED\u6563\u6B65\u3002",
+            u"\u0E2A\u0E27\u0E31\u0E2A\u0E14\u0E35\u0E04\u0E23"
+            u"\u0E31\u0E1A\u0E27\u0E31\u0E19\u0E19\u0E35\u0E49",
+            u"\u1781\u17D2\u1789\u17BB\u17C6\u179F\u17D2\u179A\u179B\u17B6\u1789\u17CB",
+    };
+    struct Expected {
+        std::vector<SkUnicode::Position> words;
+        std::vector<SkBreakIterator::Position> lines;
+        std::vector<SkBreakIterator::Position> sentences;
+    };
+    std::vector<Expected> fresh;
+    for (const std::u16string& text : texts) {
+        Expected expected;
+        std::vector<CFIndex> starts, ends;
+        for (CFRange r : fresh_tokens(text, kCFStringTokenizerUnitWordBoundary)) {
+            expected.words.push_back(SkToInt(r.location));
+        }
+        expected.words.push_back(SkToInt(text.size()));
+        for (CFRange r : fresh_tokens(text, kCFStringTokenizerUnitLineBreak)) {
+            ends.push_back(r.location + r.length);
+        }
+        expected.lines = bracketed(ends, text.size());
+        for (CFRange r : fresh_tokens(text, kCFStringTokenizerUnitSentence)) {
+            starts.push_back(r.location);
+        }
+        expected.sentences = bracketed(starts, text.size());
+        fresh.push_back(std::move(expected));
+    }
+
+    // Each call of the second text normally reuses the tokenizer the same call of the first text
+    // returned to the pool for that unit; the pool is process-wide, so parallel tests may
+    // interleave, and every path must still match a fresh tokenizer
+    const int count = SkToInt(std::size(texts));
+    for (int first = 0; first < count; ++first) {
+        for (int second = 0; second < count; ++second) {
+            for (int index : {first, second}) {
+                skiatest::ReporterContext context(
+                        reporter,
+                        SkStringPrintf("text %d (pair %d then %d)", index, first, second));
+                const std::u16string& text = texts[index];
+                const SkString utf8 = SkUnicode::convertUtf16ToUtf8(text);
+                std::vector<SkUnicode::Position> words;
+                REPORTER_ASSERT(
+                        reporter,
+                        apple->getWords(utf8.c_str(), SkToInt(utf8.size()), nullptr, &words));
+                check_positions(reporter, words, fresh[index].words);
+                check_positions(
+                        reporter,
+                        collect_break_positions(apple.get(), SkUnicode::BreakType::kLines, text),
+                        fresh[index].lines);
+                check_positions(reporter,
+                                collect_break_positions(
+                                        apple.get(), SkUnicode::BreakType::kSentences, text),
+                                fresh[index].sentences);
+            }
+        }
+    }
+}
 #endif
 
 #if defined(SK_UNICODE_APPLE_IMPLEMENTATION) && defined(SK_UNICODE_ICU_IMPLEMENTATION)
