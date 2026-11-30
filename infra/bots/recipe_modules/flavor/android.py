@@ -55,7 +55,6 @@ class AndroidFlavor(default.DefaultFlavor):
       'MotoG73',
       'P30',
       'Pixel4',
-      'Pixel4XL',
       'Pixel5',
       'TecnoSpark3Pro',
     ]

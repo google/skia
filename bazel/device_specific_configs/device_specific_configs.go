@@ -516,15 +516,6 @@ var Configs = map[string]Config{
 		CPU: "Snapdragon855",
 		GPU: "Adreno640",
 	},
-	"Pixel4XL": {
-		Name: "Pixel4XL",
-		Keys: map[string]string{
-			"arch":  "arm64",
-			"model": "Pixel4XL",
-			"os":    "Android",
-		},
-		GPU: "Adreno640",
-	},
 	"Pixel5": {
 		Name: "Pixel5",
 		Keys: map[string]string{

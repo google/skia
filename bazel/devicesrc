@@ -613,19 +613,6 @@ test:Pixel4 --test_arg=Snapdragon855
 test:Pixel4 --test_arg=--gpuName
 test:Pixel4 --test_arg=Adreno640
 
-test:Pixel4XL --strategy=TestRunner=local
-test:Pixel4XL --test_arg=--device-specific-bazel-config
-test:Pixel4XL --test_arg=Pixel4XL
-test:Pixel4XL --test_arg=--key
-test:Pixel4XL --test_arg=arch
-test:Pixel4XL --test_arg=arm64
-test:Pixel4XL --test_arg=model
-test:Pixel4XL --test_arg=Pixel4XL
-test:Pixel4XL --test_arg=os
-test:Pixel4XL --test_arg=Android
-test:Pixel4XL --test_arg=--gpuName
-test:Pixel4XL --test_arg=Adreno640
-
 test:Pixel5 --strategy=TestRunner=local
 test:Pixel5 --test_arg=--device-specific-bazel-config
 test:Pixel5 --test_arg=Pixel5

@@ -278,10 +278,6 @@ func (b *TaskBuilder) nanobenchFlags(doUpload bool) {
 		match = append(match, "~^path_text$")
 		match = append(match, "~^path_text_clipped_uncached$")
 	}
-	if b.Model("Pixel4XL") && b.ExtraConfig("Vulkan") {
-		// skbug.com/40040735?
-		match = append(match, "~^path_text_clipped_uncached$")
-	}
 
 	if b.Model("Wembley") {
 		// These tests spin forever on the Wembley.
