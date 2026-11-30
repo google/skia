@@ -21,6 +21,7 @@
 #include "src/gpu/graphite/geom/Rect.h"
 #include "src/gpu/graphite/geom/Shape.h"
 #include "src/gpu/graphite/geom/Transform.h"
+#include "src/partition_alloc/raw_ptr_exclusion.h"
 
 #include <cstdint>
 
@@ -289,8 +290,10 @@ private:
         //             This acts as a dependency barrier; clipped draws affected by this rawElement
         //             must be inserted into or after the latest layer+list across all their
         //             dependcy depth draws.
-        DrawParams* fCaptureParams;
-        Layer* fInsertion;
+        // RAW_PTR_EXCLUSION: Performance: +3.8% on desk_motionmarksuitsclip.skp on Pixel 9 with
+        // --useDrawListLayer.
+        RAW_PTR_EXCLUSION DrawParams* fCaptureParams;
+        RAW_PTR_EXCLUSION Layer*      fInsertion;
     };
 
     // Represents a saved point in the clip stack, and manages the life time of elements added to
