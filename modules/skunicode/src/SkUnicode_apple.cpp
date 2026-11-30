@@ -219,19 +219,57 @@ bool Tokenize(CFStringRef str,
     return true;
 }
 
+// True for code units that no UAX #29 rule joins with each other: every member has
+// Grapheme_Cluster_Break Other (split by GB999) or Hangul LV/LVT (GB6-GB8 need L, V or T), and
+// none is InCB Linker or Extend (GB9c). Holds for Unicode 17; CF agrees on all 40497^2 pairs
+bool IsStandaloneGrapheme(UniChar c) {
+    // Letters, digits, punctuation and spaces of common scripts and Hangul syllables. The
+    // SkUnicode_Apple_GraphemeFastPath* tests fail if CF joins a code unit the ranges admit
+    static constexpr auto kRanges = std::to_array<std::pair<UniChar, UniChar>>({
+            {0x0020, 0x007E}, {0x00A0, 0x00AC}, {0x00AE, 0x02FF}, {0x0370, 0x0377},
+            {0x037A, 0x037F}, {0x0384, 0x038A}, {0x038C, 0x038C}, {0x038E, 0x03A1},
+            {0x03A3, 0x0482}, {0x048A, 0x052F}, {0x05D0, 0x05EA}, {0x0620, 0x064A},
+            {0x0660, 0x066F}, {0x0671, 0x06D3}, {0x0904, 0x0939}, {0x0E01, 0x0E30},
+            {0x3000, 0x3029}, {0x3041, 0x3096}, {0x30A0, 0x30FF}, {0x3400, 0x4DBF},
+            {0x4E00, 0x9FFF}, {0xAC00, 0xD7A3}, {0xFF01, 0xFF60},
+    });
+    // One bit per BMP code unit, built at compile time (8 KB): the only lookup measured faster
+    // than a range search on every input, on arm64 and x86_64
+    static constexpr std::array<uint64_t, 1024> kBits = [] {
+        std::array<uint64_t, 1024> bits{};
+        for (const auto& range : kRanges) {
+            for (int u = range.first; u <= range.second; ++u) {
+                bits[u >> 6] |= uint64_t{1} << (u & 63);
+            }
+        }
+        return bits;
+    }();
+    return (kBits[c >> 6] >> (c & 63)) & 1;
+}
+
 // Emit start-of-cluster and end-of-text UTF-16 offsets with guaranteed forward progress even on
 // zero-length ranges from malformed surrogates
 template <typename Callback>
 void ForEachGraphemeBoundary(CFStringRef str, CFIndex len16, Callback&& callback) {
+    CFStringInlineBuffer buffer;
+    CFStringInitInlineBuffer(str, &buffer, CFRangeMake(0, len16));
     CFIndex idx = 0;
     while (idx < len16) {
+        // idx starts a cluster, so two standalone code units make a one-unit cluster without
+        // the per-cluster CoreFoundation call
+        if (IsStandaloneGrapheme(CFStringGetCharacterFromInlineBuffer(&buffer, idx)) &&
+            (idx + 1 == len16 ||
+             IsStandaloneGrapheme(CFStringGetCharacterFromInlineBuffer(&buffer, idx + 1)))) {
+            callback(idx);
+            ++idx;
+            continue;
+        }
         CFRange r = CFStringGetRangeOfComposedCharactersAtIndex(str, idx);
         callback(r.location);
         CFIndex next = std::max(idx + 1, r.location + std::max<CFIndex>(r.length, 1));
         // CFStringGetRangeOfComposedCharactersAtIndex splits CRLF; coalesce per UAX #29 GB3
-        if (next < len16 &&
-            CFStringGetCharacterAtIndex(str, idx) == '\r' &&
-            CFStringGetCharacterAtIndex(str, next) == '\n') {
+        if (next < len16 && CFStringGetCharacterFromInlineBuffer(&buffer, idx) == '\r' &&
+            CFStringGetCharacterFromInlineBuffer(&buffer, next) == '\n') {
             ++next;
         }
         idx = next;

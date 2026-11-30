@@ -1183,6 +1183,91 @@ static void check_positions(skiatest::Reporter* reporter,
                     static_cast<long long>(*e));
 }
 
+// Cluster starts and the end offset of a fresh CFStringGetRangeOfComposedCharactersAtIndex walk
+// over text, in UTF-16 units
+static std::vector<SkBreakIterator::Position> fresh_composed_breaks(const std::u16string& text) {
+    SkUniqueCFRef<CFStringRef> str(
+            CFStringCreateWithCharacters(kCFAllocatorDefault,
+                                         reinterpret_cast<const UniChar*>(text.data()),
+                                         SkToInt(text.size())));
+    SkASSERT_RELEASE(str);
+    std::vector<SkBreakIterator::Position> breaks;
+    for (CFIndex i = 0; i < CFStringGetLength(str.get());) {
+        breaks.push_back(SkToInt(i));
+        const CFRange r = CFStringGetRangeOfComposedCharactersAtIndex(str.get(), i);
+        i = std::max(i + 1, r.location + r.length);
+    }
+    breaks.push_back(SkToInt(text.size()));
+    return breaks;
+}
+
+// Grapheme breaks match CFStringGetRangeOfComposedCharactersAtIndex for every BMP code unit after
+// a standalone base, so no table edit can make a joiner standalone unnoticed. Hangul bases cover
+// the jamo that join only to Hangul
+DEF_TEST(SkUnicode_Apple_GraphemeFastPathMatchesComposedRanges, reporter) {
+    auto apple = SkUnicodes::Apple::Make();
+    if (!apple) {
+        REPORTER_ASSERT(reporter, apple);
+        return;
+    }
+    for (char16_t base : {u'a', u'\uAC00'}) {
+        std::u16string text;
+        for (char32_t unit = 1; unit <= 0xFFFF; ++unit) {
+            // U+F860..U+F86F are Apple transcoding hints that group the next units; per-cluster CF
+            // queries split them differently from a fresh walk, with or without the fast path
+            const bool appleHint = unit >= 0xF860 && unit <= 0xF86F;
+            if ((unit < 0xD800 || unit > 0xDFFF) && !appleHint) {
+                text += base;
+                text += static_cast<char16_t>(unit);
+            }
+        }
+        text += base;
+        skiatest::ReporterContext context(reporter, SkStringPrintf("base U+%04X", base));
+        check_positions(
+                reporter,
+                collect_break_positions(apple.get(), SkUnicode::BreakType::kGraphemes, text),
+                fresh_composed_breaks(text));
+    }
+}
+
+// Grapheme breaks match a fresh CF walk for ordered pairs of code units within one script block,
+// where an OS that joins two letters of one script (Devanagari, Thai, Arabic) has no Latin or
+// Hangul base in between. Blocks over 256 units are sampled evenly
+DEF_TEST(SkUnicode_Apple_GraphemeFastPathSameScriptPairs, reporter) {
+    auto apple = SkUnicodes::Apple::Make();
+    if (!apple) {
+        REPORTER_ASSERT(reporter, apple);
+        return;
+    }
+    // Printable Basic Latin skips CR LF, which SkUnicode coalesces and a fresh CF walk splits
+    static constexpr auto kBlocks = std::to_array<std::pair<char16_t, char16_t>>({
+            {0x0020, 0x007E}, {0x00A0, 0x024F}, {0x0250, 0x036F}, {0x0370, 0x03FF},
+            {0x0400, 0x052F}, {0x0590, 0x05FF}, {0x0600, 0x06FF}, {0x0900, 0x097F},
+            {0x0E00, 0x0E7F}, {0x1100, 0x11FF}, {0x3000, 0x30FF}, {0x3400, 0x4DBF},
+            {0x4E00, 0x9FFF}, {0xAC00, 0xD7A3}, {0xFF00, 0xFFEF},
+    });
+    for (const auto& [first, last] : kBlocks) {
+        const int step = (last - first + 256) / 256;
+        std::u16string sample;
+        for (int unit = first; unit <= last; unit += step) {
+            sample += static_cast<char16_t>(unit);
+        }
+        std::u16string text;
+        for (char16_t lead : sample) {
+            for (char16_t trail : sample) {
+                text += lead;
+                text += trail;
+            }
+        }
+        skiatest::ReporterContext context(reporter,
+                                          SkStringPrintf("block U+%04X..U+%04X", first, last));
+        check_positions(
+                reporter,
+                collect_break_positions(apple.get(), SkUnicode::BreakType::kGraphemes, text),
+                fresh_composed_breaks(text));
+    }
+}
+
 // Token ranges of a fresh default-locale CFStringTokenizer over text, in UTF-16 units
 static std::vector<CFRange> fresh_tokens(const std::u16string& text, CFOptionFlags unit) {
     SkUniqueCFRef<CFStringRef> str(
