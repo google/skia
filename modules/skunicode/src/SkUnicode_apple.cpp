@@ -10,6 +10,7 @@
 #include "include/core/SkTypes.h"
 #include "include/private/SkAssert.h"
 #include "include/private/SkTArray.h"
+#include "include/private/SkTemplates.h"
 #include "modules/skunicode/include/SkUnicode.h"
 #include "modules/skunicode/include/SkUnicode_apple.h"
 #include "modules/skunicode/src/SkBidiFactory_icu_subset.h"
@@ -24,6 +25,7 @@
 #include <algorithm>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -31,8 +33,50 @@ using namespace skia_private;
 
 namespace {
 
+void CFDefaultDeallocate(UniChar* ptr) { CFAllocatorDeallocate(kCFAllocatorDefault, ptr); }
+
+constexpr std::string_view kUtf8Bom = "\xEF\xBB\xBF";
+
+// CoreFoundation UTF-8 decoding always drops a leading EF BB BF as a byte order mark, but here
+// U+FEFF is a real ZWNBSP that owns code units. CFStringCreateWithCharactersNoCopy keeps it and
+// adopts our UTF-16 buffer directly
+SkUniqueCFRef<CFStringRef> MakeCFStringKeepingLeadingZwnbsp(std::string_view utf8) {
+    SkASSERT(utf8.starts_with(kUtf8Bom));
+    std::string_view afterBom = utf8.substr(kUtf8Bom.size());
+    // LIFETIME: this probe borrows the caller's bytes and dies before the if body. SkUTF accepts
+    // overlongs and encoded surrogates, CF does not. Let CF reject ill-formed text after the BOM,
+    // so the result does not depend on whether the text starts with U+FEFF
+    if (!SkUniqueCFRef<CFStringRef>(CFStringCreateWithBytesNoCopy(kCFAllocatorDefault,
+                                                                  (const UInt8*)afterBom.data(),
+                                                                  SkToInt(afterBom.size()),
+                                                                  kCFStringEncodingUTF8,
+                                                                  false,
+                                                                  kCFAllocatorNull))) {
+        return nullptr;
+    }
+    // UTF-8 never needs more UTF-16 code units than it has bytes
+    const int utf8Units = SkToInt(utf8.size());
+    std::unique_ptr<UniChar, SkFunctionObject<CFDefaultDeallocate>> utf16(static_cast<UniChar*>(
+            CFAllocatorAllocate(kCFAllocatorDefault, utf8Units * CFIndex{sizeof(UniChar)}, 0)));
+    SkASSERT_RELEASE(utf16);
+    // utf8 starts with valid U+FEFF and CF already validated afterBom
+    const int utf16Units = SkUTF::UTF8ToUTF16(utf16.get(), utf8Units, utf8.data(), utf8.size());
+    SkASSERT(utf16Units >= 1);
+    // kCFAllocatorDefault as contentsDeallocator hands the buffer to CF, which frees it
+    SkUniqueCFRef<CFStringRef> string(CFStringCreateWithCharactersNoCopy(
+            kCFAllocatorDefault, utf16.release(), utf16Units, kCFAllocatorDefault));
+    SkASSERT_RELEASE(string);
+    return string;
+}
+
 // Wrap caller-owned buffers with kCFAllocatorNull to avoid copying text when the encoding is valid
 SkUniqueCFRef<CFStringRef> MakeCFStringNoCopy(const char utf8[], int utf8Units) {
+    // LIFETIME: the returned CFString borrows utf8, so callers keep the buffer alive until it is
+    // released. A leading BOM gets an owned UTF-16 copy instead, since CF UTF-8 decoding would
+    // strip that U+FEFF
+    if (std::string_view text(utf8, SkToSizeT(utf8Units)); text.starts_with(kUtf8Bom)) {
+        return MakeCFStringKeepingLeadingZwnbsp(text);
+    }
     return SkUniqueCFRef<CFStringRef>(CFStringCreateWithBytesNoCopy(kCFAllocatorDefault,
                                                                     (const UInt8*)utf8,
                                                                     utf8Units,
