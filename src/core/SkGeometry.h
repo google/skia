@@ -36,8 +36,8 @@ static skvx::float2 times_2(const skvx::float2& value) {
     return value + value;
 }
 
-/** Given a quadratic equation Ax^2 + Bx + C = 0, return 0, 1, 2 roots for the
-    equation.
+/** Given a quadratic equation Ax^2 + Bx + C = 0, return 0, 1, 2 roots in (0..1)
+    for the equation, or -1 if inputs or intermediate calculations overflow.
 */
 int SkFindUnitQuadRoots(SkScalar A, SkScalar B, SkScalar C, SkScalar roots[2]);
 
@@ -97,9 +97,10 @@ inline void SkChopQuadAtMidTangent(const SkPoint src[3], SkPoint dst[5]) {
 
 /** Given the 3 coefficients for a quadratic bezier (either X or Y values), look
     for extrema, and return the number of t-values that are found that represent
-    these extrema. If the quadratic has no extrema betwee (0..1) exclusive, the
-    function returns 0.
+    these extrema. If the quadratic has no extrema between (0..1) exclusive, the
+    function returns 0. Returns -1 if intermediate calculations overflow.
     Returned count      tValues[]
+    -1                  overflowed (ignored)
     0                   ignored
     1                   0 < tValues[0] < 1
 */
@@ -201,9 +202,10 @@ inline void SkChopCubicAtMidTangent(const SkPoint src[4], SkPoint dst[7]) {
 
 /** Given the 4 coefficients for a cubic bezier (either X or Y values), look
     for extrema, and return the number of t-values that are found that represent
-    these extrema. If the cubic has no extrema betwee (0..1) exclusive, the
-    function returns 0.
+    these extrema. If the cubic has no extrema between (0..1) exclusive, the
+    function returns 0. Returns -1 if intermediate calculations overflow.
     Returned count      tValues[]
+    -1                  overflowed (ignored)
     0                   ignored
     1                   0 < tValues[0] < 1
     2                   0 < tValues[0] < tValues[1] < 1
@@ -389,8 +391,12 @@ struct SkConic {
     [[nodiscard]] int SK_SPI chopIntoQuadsPOW2(SkPoint pts[], int pow2) const;
 
     float findMidTangent() const;
-    bool findXExtrema(SkScalar* t) const;
-    bool findYExtrema(SkScalar* t) const;
+    /** Look for the X/Y extremum in (0..1) exclusive.
+     *  Returns 1 (and writes the parameter into *t) if found, 0 if monotonic,
+     *  or -1 if inputs or intermediate calculations are non-finite or overflow.
+     */
+    int findXExtrema(SkScalar* t) const;
+    int findYExtrema(SkScalar* t) const;
     bool chopAtXExtrema(SkConic dst[2]) const;
     bool chopAtYExtrema(SkConic dst[2]) const;
 

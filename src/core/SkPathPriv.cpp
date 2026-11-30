@@ -1057,8 +1057,8 @@ static int winding_mono_conic(const SkConic& conic, SkScalar x, SkScalar y, int*
     int n = SkFindUnitQuadRoots(A, 2 * B, C, roots);
     SkASSERT(n <= 1);
     SkScalar xt;
-    if (0 == n) {
-        // zero roots are returned only when y0 == y
+    if (n <= 0) {
+        // zero roots are returned only when y0 == y (or overflow)
         // Need [0] if dir == 1
         // and  [2] if dir == -1
         xt = pts[1 - dir].fX;
@@ -1135,8 +1135,8 @@ static int winding_mono_quad(SkSpan<const SkPoint> pts, SkScalar x, SkScalar y, 
                                 roots);
     SkASSERT(n <= 1);
     SkScalar xt;
-    if (0 == n) {
-        // zero roots are returned only when y0 == y
+    if (n <= 0) {
+        // zero roots are returned only when y0 == y (or overflow)
         // Need [0] if dir == 1
         // and  [2] if dir == -1
         xt = pts[1 - dir].fX;
@@ -1454,8 +1454,15 @@ SkPathConvexity SkPathPriv::TransformConvexity(const SkMatrix& matrix, SkSpan<co
 
 static int compute_quad_extremas(const SkPoint src[3], SkPoint extremas[3]) {
     std::array<SkScalar, 2> ts;
-    int n  = SkFindQuadExtrema(src[0].fX, src[1].fX, src[2].fX, ts.data());
-        n += SkFindQuadExtrema(src[0].fY, src[1].fY, src[2].fY, &ts[n]);
+    int nx = SkFindQuadExtrema(src[0].fX, src[1].fX, src[2].fX, ts.data());
+    if (nx < 0) {
+        return -1;
+    }
+    int ny = SkFindQuadExtrema(src[0].fY, src[1].fY, src[2].fY, &ts[nx]);
+    if (ny < 0) {
+        return -1;
+    }
+    int n = nx + ny;
     SkASSERT(n >= 0 && n <= 2);
     for (int i = 0; i < n; ++i) {
         extremas[i] = SkEvalQuadAt(src, ts[i]);
@@ -1467,8 +1474,15 @@ static int compute_quad_extremas(const SkPoint src[3], SkPoint extremas[3]) {
 static int compute_conic_extremas(const SkPoint src[3], SkScalar w, SkPoint extremas[3]) {
     SkConic conic(src[0], src[1], src[2], w);
     std::array<SkScalar, 2> ts;
-    int n  = conic.findXExtrema(ts.data());
-        n += conic.findYExtrema(&ts[n]);
+    int nx = conic.findXExtrema(ts.data());
+    if (nx < 0) {
+        return -1;
+    }
+    int ny = conic.findYExtrema(&ts[nx]);
+    if (ny < 0) {
+        return -1;
+    }
+    int n = nx + ny;
     SkASSERT(n >= 0 && n <= 2);
     for (int i = 0; i < n; ++i) {
         extremas[i] = conic.evalAt(ts[i]);
@@ -1479,8 +1493,15 @@ static int compute_conic_extremas(const SkPoint src[3], SkScalar w, SkPoint extr
 
 static int compute_cubic_extremas(const SkPoint src[4], SkPoint extremas[5]) {
     std::array<SkScalar, 4> ts;
-    int n  = SkFindCubicExtrema(src[0].fX, src[1].fX, src[2].fX, src[3].fX, ts.data());
-        n += SkFindCubicExtrema(src[0].fY, src[1].fY, src[2].fY, src[3].fY, &ts[n]);
+    int nx = SkFindCubicExtrema(src[0].fX, src[1].fX, src[2].fX, src[3].fX, ts.data());
+    if (nx < 0) {
+        return -1;
+    }
+    int ny = SkFindCubicExtrema(src[0].fY, src[1].fY, src[2].fY, src[3].fY, &ts[nx]);
+    if (ny < 0) {
+        return -1;
+    }
+    int n = nx + ny;
     SkASSERT(n >= 0 && n <= 4);
     for (int i = 0; i < n; ++i) {
         SkEvalCubicAt(src, ts[i], &extremas[i], nullptr, nullptr);
@@ -1526,8 +1547,15 @@ SkRect SkPathPriv::ComputeTightBounds(SkSpan<const SkPoint> points,
             case SkPathVerb::kClose:
                 break;
         }
-        for (int i = 0; i < count; ++i) {
-            SkPoint p = extremas[i];
+        SkSpan<const SkPoint> span;
+        if (count < 0 || (count > 1 && !SkPointPriv::AreFinite(extremas, count))) {
+            // Extrema root-finding or curve evaluation overflowed; fall back to the segment's
+            // control/end points.
+            span = {pts + 1, (size_t)SkPathPriv::PtsInVerb(verb)};
+        } else {
+            span = {extremas, (size_t)count};
+        }
+        for (SkPoint p : span) {
             L = std::fminf(p.fX, L);
             T = std::fminf(p.fY, T);
             R = std::fmaxf(p.fX, R);

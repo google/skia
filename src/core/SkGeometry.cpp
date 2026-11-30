@@ -52,7 +52,8 @@ int is_not_monotonic(SkScalar a, SkScalar b, SkScalar c) {
 
 ////////////////////////////////////////////////////////////////////////
 
-int valid_unit_divide(SkScalar numer, SkScalar denom, SkScalar* ratio) {
+template <typename T>
+int valid_unit_divide(T numer, T denom, SkScalar* ratio) {
     SkASSERT(ratio);
 
     if (numer < 0) {
@@ -64,12 +65,8 @@ int valid_unit_divide(SkScalar numer, SkScalar denom, SkScalar* ratio) {
         return 0;
     }
 
-    SkScalar r = numer / denom;
-    if (SkIsNaN(r)) {
-        return 0;
-    }
-    SkASSERTF(r >= 0 && r < SK_Scalar1, "numer %f, denom %f, r %f", numer, denom, r);
-    if (r == 0) { // catch underflow if numer <<<< denom
+    SkScalar r = static_cast<SkScalar>(numer / denom);
+    if (SkIsNaN(r) || r == 0 || r >= SK_Scalar1) {
         return 0;
     }
     *ratio = r;
@@ -77,7 +74,7 @@ int valid_unit_divide(SkScalar numer, SkScalar denom, SkScalar* ratio) {
 }
 
 // Just returns its argument, but makes it easy to set a break-point to know when
-// SkFindUnitQuadRoots is going to return 0 (an error).
+// SkFindUnitQuadRoots is going to return 0.
 int return_check_zero(int value) {
     if (value == 0) {
         return 0;
@@ -92,9 +89,15 @@ int return_check_zero(int value) {
     Q = -1/2 (B + sign(B) sqrt[B*B - 4*A*C])
     x1 = Q / A
     x2 = C / Q
+
+    Returns -1 if inputs or intermediate calculations overflow.
 */
 int SkFindUnitQuadRoots(SkScalar A, SkScalar B, SkScalar C, SkScalar roots[2]) {
     SkASSERT(roots);
+
+    if (!SkIsFinite(A, B, C)) {
+        return -1;
+    }
 
     if (A == 0) {
         return return_check_zero(valid_unit_divide(-C, B, roots));
@@ -102,20 +105,15 @@ int SkFindUnitQuadRoots(SkScalar A, SkScalar B, SkScalar C, SkScalar roots[2]) {
 
     SkScalar* r = roots;
 
-    // use doubles so we don't overflow temporarily trying to compute R
+    // use doubles so we don't overflow temporarily trying to compute R or Q
     double dr = (double)B * B - 4 * (double)A * C;
     if (dr < 0) {
         return return_check_zero(0);
     }
     dr = sqrt(dr);
-    SkScalar R = SkDoubleToScalar(dr);
-    if (!SkIsFinite(R)) {
-        return return_check_zero(0);
-    }
-
-    SkScalar Q = (B < 0) ? -(B-R)/2 : -(B+R)/2;
-    r += valid_unit_divide(Q, A, r);
-    r += valid_unit_divide(C, Q, r);
+    double dQ = (B < 0) ? -((double)B - dr) * 0.5 : -((double)B + dr) * 0.5;
+    r += valid_unit_divide<double>(dQ, A, r);
+    r += valid_unit_divide<double>(C, dQ, r);
     if (r - roots == 2) {
         if (roots[0] > roots[1]) {
             using std::swap;
@@ -267,7 +265,12 @@ int SkFindQuadExtrema(SkScalar a, SkScalar b, SkScalar c, SkScalar tValue[1]) {
     /*  At + B == 0
         t = -B / A
     */
-    return valid_unit_divide(a - b, a - b - b + c, tValue);
+    SkScalar numer = a - b;
+    SkScalar denom = (a - b) + (c - b);
+    if (!SkIsFinite(numer, denom)) {
+        return -1;
+    }
+    return valid_unit_divide(numer, denom, tValue);
 }
 
 static inline void flatten_double_quad_extrema(SkScalar coords[14]) {
@@ -698,8 +701,8 @@ static void flatten_double_cubic_extrema(SkScalar coords[14]) {
 */
 int SkChopCubicAtYExtrema(const SkPoint src[4], SkPoint dst[10]) {
     SkScalar    tValues[2];
-    int         roots = SkFindCubicExtrema(src[0].fY, src[1].fY, src[2].fY,
-                                           src[3].fY, tValues);
+    int         roots = std::max(0, SkFindCubicExtrema(src[0].fY, src[1].fY, src[2].fY,
+                                                       src[3].fY, tValues));
 
     SkChopCubicAt(src, dst, tValues, roots);
     if (dst && roots > 0) {
@@ -714,8 +717,8 @@ int SkChopCubicAtYExtrema(const SkPoint src[4], SkPoint dst[10]) {
 
 int SkChopCubicAtXExtrema(const SkPoint src[4], SkPoint dst[10]) {
     SkScalar    tValues[2];
-    int         roots = SkFindCubicExtrema(src[0].fX, src[1].fX, src[2].fX,
-                                           src[3].fX, tValues);
+    int         roots = std::max(0, SkFindCubicExtrema(src[0].fX, src[1].fX, src[2].fX,
+                                                       src[3].fX, tValues));
 
     SkChopCubicAt(src, dst, tValues, roots);
     if (dst && roots > 0) {
@@ -747,10 +750,10 @@ int SkFindCubicInflections(const SkPoint src[4], SkScalar tValues[2]) {
     SkScalar    Cx = src[3].fX + 3 * (src[1].fX - src[2].fX) - src[0].fX;
     SkScalar    Cy = src[3].fY + 3 * (src[1].fY - src[2].fY) - src[0].fY;
 
-    return SkFindUnitQuadRoots(Bx*Cy - By*Cx,
-                               Ax*Cy - Ay*Cx,
-                               Ax*By - Ay*Bx,
-                               tValues);
+    return std::max(0, SkFindUnitQuadRoots(Bx*Cy - By*Cx,
+                                           Ax*Cy - Ay*Cx,
+                                           Ax*By - Ay*Bx,
+                                           tValues));
 }
 
 int SkChopCubicAtInflections(const SkPoint src[4], SkPoint dst[10]) {
@@ -961,7 +964,7 @@ static SkScalar SkScalarCubeRoot(SkScalar x) {
 */
 static int solve_cubic_poly(const SkScalar coeff[4], SkScalar tValues[3]) {
     if (SkScalarNearlyZero(coeff[0])) {  // we're just a quadratic
-        return SkFindUnitQuadRoots(coeff[1], coeff[2], coeff[3], tValues);
+        return std::max(0, SkFindUnitQuadRoots(coeff[1], coeff[2], coeff[3], tValues));
     }
 
     SkScalar a, b, c, Q, R;
@@ -1260,19 +1263,22 @@ static void conic_deriv_coeff(const SkScalar src[],
     coeff[2] = wP10;
 }
 
-static bool conic_find_extrema(const SkScalar src[], SkScalar w, SkScalar* t) {
+static int conic_find_extrema(const SkScalar src[], SkScalar w, SkScalar* t) {
     SkScalar coeff[3];
     conic_deriv_coeff(src, w, coeff);
 
     SkScalar tValues[2];
     int roots = SkFindUnitQuadRoots(coeff[0], coeff[1], coeff[2], tValues);
+    if (roots < 0) {
+        return -1;
+    }
     SkASSERT(0 == roots || 1 == roots);
 
     if (1 == roots) {
         *t = tValues[0];
-        return true;
+        return 1;
     }
-    return false;
+    return 0;
 }
 
 // We only interpolate one dimension at a time (the first, at +0, +3, +6).
@@ -1643,17 +1649,17 @@ float SkConic::findMidTangent() const {
     return solve_quadratic_equation_for_midtangent(a, b, c);
 }
 
-bool SkConic::findXExtrema(SkScalar* t) const {
+int SkConic::findXExtrema(SkScalar* t) const {
     return conic_find_extrema(&fPts[0].fX, fW, t);
 }
 
-bool SkConic::findYExtrema(SkScalar* t) const {
+int SkConic::findYExtrema(SkScalar* t) const {
     return conic_find_extrema(&fPts[0].fY, fW, t);
 }
 
 bool SkConic::chopAtXExtrema(SkConic dst[2]) const {
     SkScalar t;
-    if (this->findXExtrema(&t)) {
+    if (this->findXExtrema(&t) > 0) {
         if (!this->chopAt(t, dst)) {
             // if chop can't return finite values, don't chop
             return false;
@@ -1671,7 +1677,7 @@ bool SkConic::chopAtXExtrema(SkConic dst[2]) const {
 
 bool SkConic::chopAtYExtrema(SkConic dst[2]) const {
     SkScalar t;
-    if (this->findYExtrema(&t)) {
+    if (this->findYExtrema(&t) > 0) {
         if (!this->chopAt(t, dst)) {
             // if chop can't return finite values, don't chop
             return false;
@@ -1693,12 +1699,26 @@ void SkConic::computeTightBounds(SkRect* bounds) const {
     pts[1] = fPts[2];
     size_t count = 2;
 
-    SkScalar t;
-    if (this->findXExtrema(&t)) {
-        this->evalAt(t, &pts[count++]);
+    SkScalar tx, ty;
+    int xExt = this->findXExtrema(&tx);
+    if (xExt < 0) {
+        this->computeFastBounds(bounds);
+        return;
     }
-    if (this->findYExtrema(&t)) {
-        this->evalAt(t, &pts[count++]);
+    int yExt = this->findYExtrema(&ty);
+    if (yExt < 0) {
+        this->computeFastBounds(bounds);
+        return;
+    }
+    if (xExt > 0) {
+        this->evalAt(tx, &pts[count++]);
+    }
+    if (yExt > 0) {
+        this->evalAt(ty, &pts[count++]);
+    }
+    if (!SkPointPriv::AreFinite(pts, SkToInt(count))) {
+        this->computeFastBounds(bounds);
+        return;
     }
     *bounds = SkRect::BoundsOrEmpty({pts, count});
 }

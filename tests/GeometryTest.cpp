@@ -7,6 +7,7 @@
 
 #include "include/core/SkMatrix.h"
 #include "include/core/SkPoint.h"
+#include "include/core/SkRect.h"
 #include "include/core/SkScalar.h"
 #include "include/core/SkSpan.h"
 #include "include/core/SkTypes.h"
@@ -1023,5 +1024,71 @@ DEF_TEST(ConicsWithCrazyW, reporter) {
                 REPORTER_ASSERT(reporter, is_in_convex_hull(p));
             }
         }
+    }
+}
+
+DEF_TEST(GeometryExtremaOverflow, reporter) {
+    constexpr float inf = std::numeric_limits<float>::infinity();
+    constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+
+    // SkFindUnitQuadRoots: non-finite inputs return -1; large finite intermediates stay in double.
+    {
+        SkScalar roots[2];
+        REPORTER_ASSERT(reporter, SkFindUnitQuadRoots(inf, 1, 1, roots) == -1);
+        REPORTER_ASSERT(reporter, SkFindUnitQuadRoots(1, nan, 1, roots) == -1);
+        REPORTER_ASSERT(reporter, SkFindUnitQuadRoots(1, 1, -inf, roots) == -1);
+
+        // |dQ| > FLT_MAX (roots outside (0, 1)) succeeds in double without overflowing.
+        REPORTER_ASSERT(reporter, SkFindUnitQuadRoots(-3e38f, 3e38f, 3e38f, roots) == 0);
+
+        // |dQ| > FLT_MAX with a valid root in (0, 1) succeeds via valid_unit_divide<double>.
+        int n = SkFindUnitQuadRoots(3e38f, 3.4e38f, -3e38f, roots);
+        REPORTER_ASSERT(reporter, n == 1);
+        REPORTER_ASSERT(reporter, SkScalarNearlyEqual(roots[0], 0.5827293f));
+
+        // B - R would overflow float before dividing by 2, but double computation succeeds.
+        n = SkFindUnitQuadRoots(2e38f, -2e38f, 0.25e38f, roots);
+        REPORTER_ASSERT(reporter, n == 2);
+        REPORTER_ASSERT(reporter, SkScalarNearlyEqual(roots[0], 0.1464466f));
+        REPORTER_ASSERT(reporter, SkScalarNearlyEqual(roots[1], 0.8535534f));
+    }
+
+    // SkFindQuadExtrema: non-finite inputs or overflowing intermediates return -1.
+    {
+        SkScalar t[1];
+        REPORTER_ASSERT(reporter, SkFindQuadExtrema(0, -3e38f, 2e38f, t) == -1);
+        REPORTER_ASSERT(reporter, SkFindQuadExtrema(0, nan, 1, t) == -1);
+        // (a - b) + (c - b) avoids spurious overflow in a - b - b + c.
+        REPORTER_ASSERT(reporter, SkFindQuadExtrema(1e38f, -1.5e38f, -1.5e38f, t) == 0);
+    }
+
+    // SkFindCubicExtrema and clamping callers.
+    {
+        SkScalar roots[2];
+        REPORTER_ASSERT(reporter, SkFindCubicExtrema(0, -2e38f, 2e38f, 0, roots) == -1);
+
+        const SkPoint cubic[4] = {{0, 0}, {-2e38f, -2e38f}, {2e38f, 2e38f}, {0, 0}};
+        SkPoint dst[10];
+        REPORTER_ASSERT(reporter, SkChopCubicAtXExtrema(cubic, dst) == 0);
+        REPORTER_ASSERT(reporter, SkChopCubicAtYExtrema(cubic, dst) == 0);
+        REPORTER_ASSERT(reporter, SkFindCubicInflections(cubic, roots) >= 0);
+    }
+
+    // SkConic::findX/YExtrema and SkConic::computeTightBounds overflow fallbacks.
+    {
+        SkScalar t;
+        SkRect bounds;
+
+        // Root-finding overflow from large weight.
+        SkConic rootOverflow({0, 0}, {0, -100}, {0, 0}, 2e38f);
+        REPORTER_ASSERT(reporter, rootOverflow.findYExtrema(&t) == -1);
+        rootOverflow.computeTightBounds(&bounds);
+        REPORTER_ASSERT(reporter, bounds == SkRect::MakeLTRB(0, -100, 0, 0));
+
+        // Evaluation overflow from large weight (findYExtrema succeeds, evalAt produces NaN).
+        SkConic evalOverflow({0, 0}, {0, 0.5f}, {0, 0}, 2e38f);
+        REPORTER_ASSERT(reporter, evalOverflow.findYExtrema(&t) == 1);
+        evalOverflow.computeTightBounds(&bounds);
+        REPORTER_ASSERT(reporter, bounds == SkRect::MakeLTRB(0, 0, 0, 0.5f));
     }
 }

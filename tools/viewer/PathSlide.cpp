@@ -27,6 +27,7 @@
 #include "tools/timer/TimeUtils.h"
 #include "tools/viewer/ClickHandlerSlide.h"
 
+#include <algorithm>
 #include <array>
 #include <stdlib.h>
 
@@ -521,7 +522,7 @@ static int find_max_deviation_cubic(const SkPoint src[4], SkScalar ts[2]) {
     SkVector C = (src[1] - src[0]) * 3;
     SkVector Z = src[3] - src[0];
     // now forumlate the quadratic coefficients we need to solve for t : F' x Z
-    return SkFindUnitQuadRoots(3 * A.cross(Z), 2 * B.cross(Z), C.cross(Z), ts);
+    return std::max(0, SkFindUnitQuadRoots(3 * A.cross(Z), 2 * B.cross(Z), C.cross(Z), ts));
 }
 
 class CubicCurve2Slide : public ClickHandlerSlide {

@@ -36,7 +36,7 @@ static bool chopMonoQuadAt(SkScalar c0, SkScalar c1, SkScalar c2,
 
     SkScalar roots[2];  // we only expect one, but make room for 2 for safety
     int count = SkFindUnitQuadRoots(A, B, C, roots);
-    if (count) {
+    if (count > 0) {
         *t = roots[0];
         return true;
     }

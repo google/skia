@@ -1009,7 +1009,7 @@ static int intersect_quad_ray(SkSpan<const SkPoint, 2> line,
     SkScalar C = r[0];
     A += C - 2 * B;  // A = a - 2*b + c
     B -= C;  // B = -(b - c)
-    return SkFindUnitQuadRoots(A, 2 * B, C, roots.data());
+    return std::max(0, SkFindUnitQuadRoots(A, 2 * B, C, roots.data()));
 }
 
 // Return true if the point is close to the bounds of the quad. This is used as a quick reject.

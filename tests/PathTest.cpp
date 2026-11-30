@@ -5642,6 +5642,59 @@ DEF_TEST(path_computeTightBounds, reporter) {
     }
 }
 
+DEF_TEST(path_computeTightBounds_overflow, reporter) {
+    auto check = [reporter](const SkPathBuilder& bu, const SkRect& expected) {
+        SkPath path = bu.snapshot();
+        auto pdata = SkPathData::Make(bu.points(), bu.verbs(), bu.conicWeights());
+
+        const SkRect r0 = bu.computeTightBounds().value_or(SkRect::MakeEmpty());
+        const SkRect r1 = path.computeTightBounds();
+        const SkRect r2 = pdata->computeTightBounds();
+
+        REPORTER_ASSERT(reporter, r0.isFinite());
+        REPORTER_ASSERT(reporter, r0 == expected);
+        REPORTER_ASSERT(reporter, r1 == expected);
+        REPORTER_ASSERT(reporter, r2 == expected);
+    };
+
+    // Quad: root-finding overflow (SkFindQuadExtrema returns -1).
+    {
+        SkPathBuilder bu;
+        bu.moveTo(0, 0).quadTo(0, -3e38f, 0, 2e38f);
+        check(bu, SkRect::MakeLTRB(0, -3e38f, 0, 2e38f));
+    }
+    // Quad: curve-evaluation overflow (SkEvalQuadAt produces -inf for Y in [1e38, 2e38]).
+    {
+        SkPathBuilder bu;
+        bu.moveTo(0, 1e38f).quadTo(10, 2e38f, 0, 1e38f);
+        check(bu, SkRect::MakeLTRB(0, 1e38f, 10, 2e38f));
+    }
+    // Cubic: root-finding overflow (SkFindCubicExtrema returns -1).
+    {
+        SkPathBuilder bu;
+        bu.moveTo(0, 0).cubicTo(0, -2e38f, 0, 2e38f, 0, 0);
+        check(bu, SkRect::MakeLTRB(0, -2e38f, 0, 2e38f));
+    }
+    // Cubic: curve-evaluation overflow (SkEvalCubicAt produces NaN).
+    {
+        SkPathBuilder bu;
+        bu.moveTo(0, 0).cubicTo(0, 1.5e38f, 0, 1.5e38f, 0, 0);
+        check(bu, SkRect::MakeLTRB(0, 0, 0, 1.5e38f));
+    }
+    // Conic: root-finding overflow from large weight.
+    {
+        SkPathBuilder bu;
+        bu.moveTo(0, 0).conicTo(0, -100, 0, 0, 2e38f);
+        check(bu, SkRect::MakeLTRB(0, -100, 0, 0));
+    }
+    // Conic: curve-evaluation overflow from large weight (evalAt produces NaN).
+    {
+        SkPathBuilder bu;
+        bu.moveTo(0, 0).conicTo(0, 0.5f, 0, 0, 2e38f);
+        check(bu, SkRect::MakeLTRB(0, 0, 0, 0.5f));
+    }
+}
+
 DEF_TEST(path_trivial_isrect, reporter) {
     static constexpr struct {
         std::array<SkPoint, 4> pts;
