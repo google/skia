@@ -35,6 +35,11 @@
         "BazelBuild-modules_canvaskit-ck_full_webgl2_release_debugger-linux_x64"
       ]
     },
+    "BazelBuild-paragraph_system_fonts-for_windows_x64_release-windows_x64": {
+      "tasks": [
+        "BazelBuild-paragraph_system_fonts-for_windows_x64_release-windows_x64"
+      ]
+    },
     "BazelBuild-use_ganesh_gl-for_windows_x64_release-windows_x64": {
       "tasks": [
         "BazelBuild-use_ganesh_gl-for_windows_x64_release-windows_x64"
@@ -73,6 +78,11 @@
     "BazelTest-external_client-decode_everything-default-linux_x64": {
       "tasks": [
         "BazelTest-external_client-decode_everything-default-linux_x64"
+      ]
+    },
+    "BazelTest-external_client-paragraph_system_fonts-default-linux_x64": {
+      "tasks": [
+        "BazelTest-external_client-paragraph_system_fonts-default-linux_x64"
       ]
     },
     "BazelTest-external_client-path_combiner-default-linux_x64": {
@@ -4486,6 +4496,83 @@
       "max_attempts": 1,
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
+    "BazelBuild-paragraph_system_fonts-for_windows_x64_release-windows_x64": {
+      "caches": [
+        {
+          "name": "git",
+          "path": "cache/git"
+        },
+        {
+          "name": "git_cache",
+          "path": "cache/git_cache"
+        }
+      ],
+      "casSpec": "bazel",
+      "cipd_packages": [
+        {
+          "name": "infra/3pp/tools/git/${platform}",
+          "path": "cipd_bin_packages",
+          "version": "version:3@2.56.1.chromium.11"
+        },
+        {
+          "name": "infra/tools/git/${platform}",
+          "path": "cipd_bin_packages",
+          "version": "git_revision:9320c62dfbf70f8a44ba9d9a2de58082da89a007"
+        },
+        {
+          "name": "infra/tools/luci-auth/${platform}",
+          "path": "cipd_bin_packages",
+          "version": "git_revision:edfa0ad4c04a0762610155fe39455b91af37d014"
+        },
+        {
+          "name": "infra/tools/luci/git-credential-luci/${platform}",
+          "path": "cipd_bin_packages",
+          "version": "git_revision:f0291f08d0099d644c36cdf1f4eb62ac5f8d00a0"
+        },
+        {
+          "name": "skia/bots/bazelisk_win_amd64",
+          "path": "bazelisk_win_amd64",
+          "version": "version:2"
+        }
+      ],
+      "command": [
+        "luci-auth",
+        "context",
+        "./bazel_build",
+        "--project_id=skia-swarming-bots",
+        "--task_id=<(TASK_ID)",
+        "--task_name=BazelBuild-paragraph_system_fonts-for_windows_x64_release-windows_x64",
+        "--bazel_label=//example/external_client:paragraph_system_fonts",
+        "--bazel_config=for_windows_x64_release",
+        "--bazel_cache_dir=C:\\\\Users\\\\chrome-bot\\\\bazel_cache",
+        "--workdir=./skia",
+        "--bazel_arg=--experimental_scale_timeouts=2.0"
+      ],
+      "dependencies": [
+        "Housekeeper-PerCommit-BuildTaskDrivers_windows_amd64",
+        "Housekeeper-PerCommit-IsolateWinToolchain"
+      ],
+      "dimensions": [
+        "cpu:x86-64-Haswell_GCE",
+        "gpu:none",
+        "machine_type:n1-highcpu-64",
+        "os:Windows-11-22631",
+        "pool:Skia"
+      ],
+      "environment": {
+        "USE_BAZEL_FALLBACK_VERSION": "error"
+      },
+      "env_prefixes": {
+        "PATH": [
+          "cipd_bin_packages",
+          "cipd_bin_packages/bin",
+          "bazelisk_win_amd64"
+        ]
+      },
+      "idempotent": true,
+      "max_attempts": 1,
+      "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
+    },
     "BazelBuild-use_ganesh_gl-for_windows_x64_release-windows_x64": {
       "caches": [
         {
@@ -5046,6 +5133,79 @@
         "--task_name=BazelTest-external_client-decode_everything-default-linux_x64",
         "--workdir=.",
         "--bazel_label=//:decode_everything",
+        "--path_in_skia=example/external_client",
+        "--bazel_cache_dir=/home/chrome-bot/bazel_cache"
+      ],
+      "dependencies": [
+        "Housekeeper-PerCommit-BuildTaskDrivers_linux_amd64"
+      ],
+      "dimensions": [
+        "cpu:x86-64-Haswell_GCE",
+        "gpu:none",
+        "machine_type:n1-standard-16",
+        "os:Ubuntu-24.04",
+        "pool:Skia"
+      ],
+      "environment": {
+        "USE_BAZEL_FALLBACK_VERSION": "error",
+        "VPYTHON_LOG_TRACE": "1"
+      },
+      "env_prefixes": {
+        "CLOUDSDK_PYTHON": [
+          "cipd_bin_packages/cpython3/bin/python3"
+        ],
+        "PATH": [
+          "cipd_bin_packages",
+          "cipd_bin_packages/bin",
+          "cipd_bin_packages/cpython3",
+          "cipd_bin_packages/cpython3/bin",
+          "bazelisk_linux_amd64"
+        ],
+        "VPYTHON_VIRTUALENV_ROOT": [
+          "cache/vpython3"
+        ]
+      },
+      "idempotent": true,
+      "max_attempts": 1,
+      "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
+    },
+    "BazelTest-external_client-paragraph_system_fonts-default-linux_x64": {
+      "caches": [
+        {
+          "name": "vpython3",
+          "path": "cache/vpython3"
+        }
+      ],
+      "casSpec": "bazel",
+      "cipd_packages": [
+        {
+          "name": "infra/3pp/tools/cpython3/${platform}",
+          "path": "cipd_bin_packages/cpython3",
+          "version": "version:3@3.14.11.chromium.7"
+        },
+        {
+          "name": "infra/tools/luci-auth/${platform}",
+          "path": "cipd_bin_packages",
+          "version": "git_revision:edfa0ad4c04a0762610155fe39455b91af37d014"
+        },
+        {
+          "name": "infra/tools/luci/vpython3/${platform}",
+          "path": "cipd_bin_packages",
+          "version": "git_revision:1890d9da0529b4b4872dcd1b4d28ba9bf4d6c494"
+        },
+        {
+          "name": "skia/bots/bazelisk_linux_amd64",
+          "path": "bazelisk_linux_amd64",
+          "version": "version:1"
+        }
+      ],
+      "command": [
+        "./external_client",
+        "--project_id=skia-swarming-bots",
+        "--task_id=<(TASK_ID)",
+        "--task_name=BazelTest-external_client-paragraph_system_fonts-default-linux_x64",
+        "--workdir=.",
+        "--bazel_label=//:paragraph_system_fonts",
         "--path_in_skia=example/external_client",
         "--bazel_cache_dir=/home/chrome-bot/bazel_cache"
       ],

@@ -110,6 +110,50 @@ cc_binary(
     ],
 )
 
+# Unlike shape_text, which loads one font file into an empty font manager, this
+# example uses the platform's system font manager and Unicode backend
+cc_binary(
+    name = "paragraph_system_fonts",
+    srcs = ["src/paragraph_system_fonts.cpp"],
+    linkopts = select({
+        "@platforms//os:linux": [
+            "-fuse-ld=lld",
+            "-lpthread",
+        ],
+        "//conditions:default": [],
+    }),
+    target_compatible_with = select({
+        "@platforms//os:linux": [],
+        "@platforms//os:macos": [],
+        "@platforms//os:windows": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        "@skia//:core",
+        "@skia//:png_encode_libpng",
+        "@skia//:skparagraph_harfbuzz_skunicode",
+    ] + select({
+        "@platforms//os:linux": [
+            "@skia//:fontmgr_fontconfig",
+            "@skia//:freetype_support",
+            "@skia//:skunicode_icu",
+        ],
+        "@platforms//os:macos": [
+            "@skia//:fontmgr_coretext",
+            "@skia//:skunicode_apple",
+        ],
+        # Skia's CI builds this with clang-cl and does not run it. MSVC needs
+        # /utf-8 for the non-ASCII string literal, and @icu does not embed its
+        # data on Windows: put icudtl.dat next to the executable, or
+        # SkUnicodes::ICU::Make() returns null
+        "@platforms//os:windows": [
+            "@skia//:fontmgr_win_dw",
+            "@skia//:skunicode_icu",
+        ],
+        "//conditions:default": [],
+    }),
+)
+
 cc_binary(
     name = "use_ganesh_gl",
     srcs = ["src/ganesh_gl.cpp"],

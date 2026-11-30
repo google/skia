@@ -1946,6 +1946,7 @@ var shorthandToLabel = map[string]bazelTarget{
 	"skottie_tool_gpu":           {"//modules/skottie:skottie_tool_gpu"},
 	"viewer":                     {"//tools/viewer:viewer"},
 	"decode_everything":          {"//example/external_client:decode_everything"},
+	"paragraph_system_fonts":     {"//example/external_client:paragraph_system_fonts"},
 	"path_combiner":              {"//example/external_client:path_combiner"},
 	"png_decoder":                {"//example/external_client:png_decoder"},
 	"shape_text":                 {"//example/external_client:shape_text"},
