@@ -174,7 +174,7 @@ var deps = deps_parser.DepsEntries{
 	},
 	"skia.googlesource.com/buildbot": {
 		Id:      "skia.googlesource.com/buildbot",
-		Version: "8d0aad8305d8117ce92047849243198235011118",
+		Version: "6ae2c4a0028cf3ab27e21601fc32df681fa67728",
 		Path:    "infra/skia-infra",
 	},
 	"skia.googlesource.com/external/github.com/FRIGN/libgrapheme": {
@@ -249,7 +249,7 @@ var deps = deps_parser.DepsEntries{
 	},
 	"skia/tools/sk": {
 		Id:      "skia/tools/sk",
-		Version: "git_revision:8d0aad8305d8117ce92047849243198235011118",
+		Version: "git_revision:6ae2c4a0028cf3ab27e21601fc32df681fa67728",
 		Path:    "bin",
 	},
 	"swiftshader.googlesource.com/SwiftShader": {
