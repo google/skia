@@ -1,16 +1,23 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("@rules_cc//cc:objc_library.bzl", "objc_library")
 
+# These examples are built with the host's default C++ toolchain, not Skia's hermetic
+# one, so linker flags are picked per OS (Apple clang rejects -fuse-ld=lld). Targets
+# in Skia's own workspace should leave linker flags to the hermetic toolchain
+
 # This first example only needs the core Skia functionality and the pathops
 # module. Thus, the client defines a cc_library (skia_core_and_pathops) with
 # those components and then depending on that library.
 cc_binary(
     name = "path_combiner",
     srcs = ["src/path_main.cpp"],
-    linkopts = [
-        "-fuse-ld=lld",
-        "-lpthread",
-    ],
+    linkopts = select({
+        "@platforms//os:linux": [
+            "-fuse-ld=lld",
+            "-lpthread",
+        ],
+        "//conditions:default": [],
+    }),
     deps = [":skia_core_and_pathops"],
 )
 
@@ -25,10 +32,13 @@ cc_library(
 cc_binary(
     name = "png_decoder",
     srcs = ["src/decode_png_main.cpp"],
-    linkopts = [
-        "-fuse-ld=lld",
-        "-lpthread",
-    ],
+    linkopts = select({
+        "@platforms//os:linux": [
+            "-fuse-ld=lld",
+            "-lpthread",
+        ],
+        "//conditions:default": [],
+    }),
     deps = [
         "@skia//:core",
         "@skia//:png_decode_codec",
@@ -61,10 +71,13 @@ cc_binary(
 cc_binary(
     name = "write_text_to_png",
     srcs = ["src/write_text_to_png.cpp"],
-    linkopts = [
-        "-fuse-ld=lld",
-        "-lpthread",
-    ],
+    linkopts = select({
+        "@platforms//os:linux": [
+            "-fuse-ld=lld",
+            "-lpthread",
+        ],
+        "//conditions:default": [],
+    }),
     deps = [
         "@skia//:core",
         "@skia//:png_encode_codec",
@@ -81,10 +94,13 @@ cc_binary(
 cc_binary(
     name = "shape_text",
     srcs = ["src/shape_text.cpp"],
-    linkopts = [
-        "-fuse-ld=lld",
-        "-lpthread",
-    ],
+    linkopts = select({
+        "@platforms//os:linux": [
+            "-fuse-ld=lld",
+            "-lpthread",
+        ],
+        "//conditions:default": [],
+    }),
     deps = [
         "@skia//:core",
         "@skia//:fontmgr_empty_freetype",
