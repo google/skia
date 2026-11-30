@@ -62,11 +62,11 @@
 #if defined(_MSC_VER)
     #define SKVX_ALWAYS_INLINE __forceinline
 #else
-    #define SKVX_ALWAYS_INLINE __attribute__((always_inline))
+    #define SKVX_ALWAYS_INLINE __attribute__((always_inline)) inline
 #endif
 
-// ... and all standalone functions must be static.  Please use these helpers:
-#define SI    static inline
+// ... and all standalone functions must be static and force-inlined.  Please use these helpers:
+#define SI    static SKVX_ALWAYS_INLINE
 #define SIT   template <       typename T> SI
 #define SIN   template <int N            > SI
 #define SINT  template <int N, typename T> SI
