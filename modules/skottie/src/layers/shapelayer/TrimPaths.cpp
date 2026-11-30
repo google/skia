@@ -19,6 +19,7 @@
 #include "modules/sksg/include/SkSGMerge.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <utility>
 #include <vector>
@@ -86,7 +87,8 @@ std::vector<sk_sp<sksg::GeometryNode>> ShapeBuilder::AttachTrimGeometryEffect(
     enum class Mode {
         kParallel, // "m": 1 (Trim Multiple Shapes: Simultaneously)
         kSerial,   // "m": 2 (Trim Multiple Shapes: Individually)
-    } gModes[] = { Mode::kParallel, Mode::kSerial};
+    };
+    static constexpr auto gModes = std::to_array<Mode>({Mode::kParallel, Mode::kSerial});
 
     const auto mode = gModes[std::min<size_t>(ParseDefault<size_t>(jtrim["m"], 1) - 1,
                                             std::size(gModes) - 1)];

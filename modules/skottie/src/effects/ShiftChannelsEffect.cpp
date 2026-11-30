@@ -7,6 +7,7 @@
 
 #include "include/core/SkColorFilter.h"
 #include "include/core/SkRefCnt.h"
+#include "include/effects/SkColorMatrix.h"
 #include "include/private/SkTPin.h"
 #include "modules/skottie/src/SkottiePriv.h"
 #include "modules/skottie/src/SkottieValue.h"
@@ -87,7 +88,7 @@ private:
     void onSync() override {
         // TODO: support for HSL sources will require a custom color filter.
 
-        static constexpr float gSourceCoeffs[][5] = {
+        static constexpr auto gSourceCoeffs = std::to_array<std::array<float, 5>>({
             {             0,              0,              0, 1, 0}, // kAlpha
             {             1,              0,              0, 0, 0}, // kRed
             {             0,              1,              0, 0, 0}, // kGreen
@@ -98,27 +99,25 @@ private:
             {             0,              0,              0, 0, 0}, // TODO: kSaturation
             {             0,              0,              0, 0, 1}, // kFullOn
             {             0,              0,              0, 0, 0}, // kFullOff
-        };
+        });
         static_assert(std::size(gSourceCoeffs) == static_cast<size_t>(Source::kMax), "");
 
-        auto coeffs = [](float src) {
+        auto coeffs = [](float src) -> const std::array<float, 5>& {
             // Channel sources are encoded as Source enum values.
             // We map these onto our coeffs table.
             src = SkTPin(src, 1.0f, static_cast<float>(Source::kMax));
             return gSourceCoeffs[static_cast<size_t>(src) - 1];
         };
 
-        const float* rc = coeffs(fR);
-        const float* gc = coeffs(fG);
-        const float* bc = coeffs(fB);
-        const float* ac = coeffs(fA);
+        const auto& rc = coeffs(fR);
+        const auto& gc = coeffs(fG);
+        const auto& bc = coeffs(fB);
+        const auto& ac = coeffs(fA);
 
-        const float cm[] = {
-            rc[0], rc[1], rc[2], rc[3], rc[4],
-            gc[0], gc[1], gc[2], gc[3], gc[4],
-            bc[0], bc[1], bc[2], bc[3], bc[4],
-            ac[0], ac[1], ac[2], ac[3], ac[4],
-        };
+        const SkColorMatrix cm(rc[0], rc[1], rc[2], rc[3], rc[4],
+                               gc[0], gc[1], gc[2], gc[3], gc[4],
+                               bc[0], bc[1], bc[2], bc[3], bc[4],
+                               ac[0], ac[1], ac[2], ac[3], ac[4]);
 
         fColorFilter->setColorFilter(SkColorFilters::Matrix(cm));
 

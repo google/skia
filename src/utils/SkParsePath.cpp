@@ -5,18 +5,22 @@
  * found in the LICENSE file.
  */
 
+#include "include/utils/SkParsePath.h"
+
 #include "include/core/SkPath.h"
 #include "include/core/SkPathBuilder.h"
 #include "include/core/SkPathTypes.h"
 #include "include/core/SkPoint.h"
 #include "include/core/SkScalar.h"
+#include "include/core/SkSpan.h"
 #include "include/core/SkStream.h"
 #include "include/core/SkString.h"
 #include "include/core/SkTypes.h"
+#include "include/private/SkTo.h"
 #include "include/utils/SkParse.h"
-#include "include/utils/SkParsePath.h"
 #include "src/core/SkGeometry.h"
 
+#include <array>
 #include <cstdio>
 
 static inline bool is_between(int c, int min, int max) {
@@ -59,15 +63,20 @@ static const char* skip_sep(const char str[]) {
     return str;
 }
 
-// If unable to read count points from str into value, this will return nullptr
+// If unable to read value.size() points from str into value, this will return nullptr
 // to signal the failure. Otherwise, it will return the next offset to read from.
-static const char* find_points(const char str[], SkPoint value[], int count,
+static const char* find_points(const char str[], SkSpan<SkPoint> value,
                                bool isRelative, SkPoint* relative) {
-    str = SkParse::FindScalars(str, &value[0].fX, count * 2);
+    SkASSERT(!value.empty());
+    // TODO(crbug.com/582862856): SkParse::FindScalars only takes a raw pointer; SkPoint is two
+    // contiguous SkScalars, so value holds exactly 2 * value.size() scalars.
+    static_assert(sizeof(SkPoint) == 2 * sizeof(SkScalar));
+    str = SkParse::FindScalars(str, reinterpret_cast<SkScalar*>(value.data()),
+                               SkToInt(value.size() * 2));
     if (isRelative) {
-        for (int index = 0; index < count; index++) {
-            value[index].fX += relative->fX;
-            value[index].fY += relative->fY;
+        for (SkPoint& point : value) {
+            point.fX += relative->fX;
+            point.fY += relative->fY;
         }
     }
     return str;
@@ -115,7 +124,7 @@ std::optional<SkPath> SkParsePath::FromSVGString(const char data[]) {
     // There might not be enough data to fill them, so to avoid
     // MSAN warnings about using uninitialized bytes, we initialize
     // them there.
-    SkPoint points[3] = {};
+    std::array<SkPoint, 3> points = {};
     SkScalar scratch = 0;
     char op = '\0';
     char previousOp = '\0';
@@ -148,7 +157,7 @@ std::optional<SkPath> SkParsePath::FromSVGString(const char data[]) {
         }
         switch (op) {
             case 'M':  // Move
-                data = find_points(data, points, 1, relative, &c);
+                data = find_points(data, SkSpan(points).first<1>(), relative, &c);
                 // find_points might have failed, so this might be the
                 // previous point. However, data will be set to nullptr
                 // if it failed, so we will check this at the top of the loop.
@@ -158,7 +167,7 @@ std::optional<SkPath> SkParsePath::FromSVGString(const char data[]) {
                 c = points[0];
                 break;
             case 'L':  // Line
-                data = find_points(data, points, 1, relative, &c);
+                data = find_points(data, SkSpan(points).first<1>(), relative, &c);
                 builder.lineTo(points[0]);
                 c = points[0];
                 break;
@@ -177,10 +186,10 @@ std::optional<SkPath> SkParsePath::FromSVGString(const char data[]) {
                 c.fY = scratch;
                 break;
             case 'C':  // Cubic Bezier Curve
-                data = find_points(data, points, 3, relative, &c);
+                data = find_points(data, points, relative, &c);
                 goto cubicCommon;
             case 'S':  // Continued "Smooth" Cubic Bezier Curve
-                data = find_points(data, &points[1], 2, relative, &c);
+                data = find_points(data, SkSpan(points).subspan<1, 2>(), relative, &c);
                 points[0] = c;
                 if (previousOp == 'C' || previousOp == 'S') {
                     points[0].fX -= lastc.fX - c.fX;
@@ -192,10 +201,10 @@ std::optional<SkPath> SkParsePath::FromSVGString(const char data[]) {
                 c = points[2];
                 break;
             case 'Q':  // Quadratic Bezier Curve
-                data = find_points(data, points, 2, relative, &c);
+                data = find_points(data, SkSpan(points).first<2>(), relative, &c);
                 goto quadraticCommon;
             case 'T':  // Continued Quadratic Bezier Curve
-                data = find_points(data, &points[1], 1, relative, &c);
+                data = find_points(data, SkSpan(points).subspan<1, 1>(), relative, &c);
                 points[0] = c;
                 if (previousOp == 'Q' || previousOp == 'T') {
                     points[0].fX -= lastc.fX - c.fX;
@@ -208,9 +217,9 @@ std::optional<SkPath> SkParsePath::FromSVGString(const char data[]) {
                 break;
             case 'A': {  // Arc (Elliptical)
                 SkPoint radii;
-                SkScalar angle;
-                bool largeArc, sweep;
-                if ((data = find_points(data, &radii, 1, false, nullptr))
+                SkScalar angle = 0;
+                bool largeArc = false, sweep = false;
+                if ((data = find_points(data, SkSpanFromRef(radii), false, nullptr))
                         && (data = skip_sep(data))
                         && (data = find_scalar(data, &angle, false, 0))
                         && (data = skip_sep(data))
@@ -218,7 +227,7 @@ std::optional<SkPath> SkParsePath::FromSVGString(const char data[]) {
                         && (data = skip_sep(data))
                         && (data = find_flag(data, &sweep))
                         && (data = skip_sep(data))
-                        && (data = find_points(data, &points[0], 1, relative, &c))) {
+                        && (data = find_points(data, SkSpan(points).first<1>(), relative, &c))) {
                     builder.arcTo(radii, angle, (SkPathBuilder::ArcSize) largeArc,
                             (SkPathDirection) !sweep, points[0]);
                     c = builder.points().back();

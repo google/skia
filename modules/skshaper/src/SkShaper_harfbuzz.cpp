@@ -1525,8 +1525,18 @@ ShapedRun ShaperHarfBuzz::shape(char const * const utf8,
         // Note that the advances remain ltr.
         hb_buffer_reverse(buffer);
     }
-    hb_glyph_info_t* info = hb_buffer_get_glyph_infos(buffer, nullptr);
-    hb_glyph_position_t* pos = hb_buffer_get_glyph_positions(buffer, nullptr);
+    unsigned infoLen = 0, posLen = 0;
+    hb_glyph_info_t* rawInfo = hb_buffer_get_glyph_infos(buffer, &infoLen);
+    hb_glyph_position_t* rawPos = hb_buffer_get_glyph_positions(buffer, &posLen);
+    SkASSERT(rawInfo && rawPos && infoLen == len && posLen == len);
+    // SAFETY: HarfBuzz documents both getters as returning an array of exactly `*length`
+    // elements ("(array length=length)"), valid until `buffer` is modified; `buffer` is not
+    // modified while these spans are alive. `rawPos` is non-null since we are not inside a
+    // buffer message callback.
+    // https://harfbuzz.github.io/harfbuzz-hb-buffer.html#hb-buffer-get-glyph-infos
+    // https://harfbuzz.github.io/harfbuzz-hb-buffer.html#hb-buffer-get-glyph-positions
+    SkSpan<const hb_glyph_info_t> info = SK_UNSAFE_BUFFERS(SkSpan(rawInfo, infoLen));
+    SkSpan<const hb_glyph_position_t> pos = SK_UNSAFE_BUFFERS(SkSpan(rawPos, posLen));
 
     run = ShapedRun(RunHandler::Range(utf8Start - utf8, utf8runLength),
                     font.currentFont(), bidi.currentLevel(),

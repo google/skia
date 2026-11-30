@@ -12,6 +12,7 @@
 #include "include/core/SkRegion.h"
 #include "include/core/SkTypeface.h"
 #include "include/private/SkAssert.h"
+#include "include/private/SkTemplates.h"
 #include "include/private/SkTo.h"
 #include "src/core/SkPicturePriv.h"
 #include "src/core/SkReadBuffer.h"
@@ -19,7 +20,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 
 enum class SkClipOp;
 
@@ -191,25 +191,24 @@ static inline bool ClipParams_unpackDoAA(uint32_t packed) {
 
 class SkTypefacePlayback {
 public:
-    SkTypefacePlayback() : fCount(0), fArray(nullptr) {}
+    SkTypefacePlayback() = default;
     ~SkTypefacePlayback() = default;
 
     void setCount(size_t count);
 
-    size_t count() const { return fCount; }
+    size_t count() const { return fArray.size(); }
 
     sk_sp<SkTypeface>& operator[](size_t index) {
-        SkASSERT(index < fCount);
+        SkASSERT(index < fArray.size());
         return fArray[index];
     }
 
     void setupBuffer(SkReadBuffer& buffer) const {
-        buffer.setTypefaceArray(fArray.get(), fCount);
+        buffer.setTypefaceArray(fArray.get(), SkToInt(fArray.size()));
     }
 
 protected:
-    size_t fCount;
-    std::unique_ptr<sk_sp<SkTypeface>[]> fArray;
+    skia_private::AutoTArray<sk_sp<SkTypeface>> fArray;
 };
 
 class SkFactoryPlayback {

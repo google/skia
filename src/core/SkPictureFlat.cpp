@@ -9,11 +9,6 @@
 
 #include "include/core/SkTypeface.h"
 
-#include <memory>
-
 ///////////////////////////////////////////////////////////////////////////////
 
-void SkTypefacePlayback::setCount(size_t count) {
-    fCount = count;
-    fArray = std::make_unique<sk_sp<SkTypeface>[]>(count);
-}
+void SkTypefacePlayback::setCount(size_t count) { fArray.reset(count); }
