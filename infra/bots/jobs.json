@@ -680,6 +680,9 @@
     "name": "Build-Win-Clang-x86_64-Debug-Graphite_Native_Vulkan"
   },
   {
+    "name": "Build-Win-Clang-x86_64-Debug-RuntimeICU"
+  },
+  {
     "name": "Build-Win-Clang-x86_64-Debug-Vulkan"
   },
   {
@@ -2143,6 +2146,9 @@
   },
   {
     "name": "Test-Win11-Clang-GCE-CPU-AVX2-x86_64-Debug-All-NativeFonts_DWriteCore"
+  },
+  {
+    "name": "Test-Win11-Clang-GCE-CPU-AVX2-x86_64-Debug-All-NativeFonts_RuntimeICU"
   },
   {
     "name": "Test-Win11-Clang-GCE-CPU-AVX2-x86_64-Release-All",

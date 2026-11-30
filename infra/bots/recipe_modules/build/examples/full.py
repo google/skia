@@ -95,6 +95,7 @@ TEST_BUILDERS = [
   'Build-Win-Clang-arm64-Release-Android',
   'Build-Win-Clang-x86-Debug-Exceptions',
   'Build-Win-Clang-x86_64-Debug-ANGLE',
+  'Build-Win-Clang-x86_64-Debug-RuntimeICU',
   'Build-Win-Clang-x86_64-Release-Direct3D',
   'Build-Win-Clang-x86_64-Release-Graphite_Native_Vulkan',
   'Build-Win-Clang-x86_64-Release-Shared',

@@ -236,6 +236,9 @@ def get_compile_flags(api, checkout_root, out_dir, workdir):
   if 'AppleUnicode' in extra_tokens:
     # No other job builds SkUnicode_apple or its tests
     args['skia_use_apple_unicode'] = 'true'
+  if 'RuntimeICU' in extra_tokens:
+    # Dedicated runtime-ICU job so other jobs keep testing bundled third_party/icu
+    args['skia_use_runtime_icu'] = 'true'
   if 'RustPNG' in extra_tokens or 'RustPNGAndroid' in extra_tokens:
     args['skia_use_rust_png_decode'] = 'true'
     args['skia_use_rust_png_encode'] = 'true'

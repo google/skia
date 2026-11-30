@@ -1816,6 +1816,16 @@ func (b *TaskBuilder) dmFlags(internalHardwareLabel string) {
 		}
 	}
 
+	if b.ExtraConfig("RuntimeICU") {
+		// Only text tests exercise runtime ICU; the rest of dm already runs on the
+		// other Win11 jobs. Assign, not append: any ~ entry makes dm run unmatched
+		// names too
+		match = []string{
+			"SkParagraph",
+			"SkUnicode",
+		}
+	}
+
 	if len(skipped) > 0 {
 		args = append(args, "--skip")
 		args = append(args, skipped...)
