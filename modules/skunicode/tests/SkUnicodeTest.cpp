@@ -14,6 +14,7 @@
 #include "tests/Test.h"
 
 #include "modules/skunicode/include/SkUnicode.h"
+#include "modules/skunicode/src/SkUnicode_hardcoded.h"
 
 #if defined(SK_UNICODE_ICU_IMPLEMENTATION)
 #include "modules/skunicode/include/SkUnicode_icu.h"
@@ -35,6 +36,7 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <string>
 #include <vector>
 
@@ -698,6 +700,36 @@ DEF_TEST(SkUnicode_Apple_CharProperties, reporter) {
     REPORTER_ASSERT(reporter, !apple->isIdeographic(0x30000));
 }
 #endif
+
+// IsSpace and IsWhitespace hold for exactly these code points in U+0000..U+10FFFF; NEL, NBSP,
+// figure space and narrow NBSP are spaces but not whitespace
+DEF_TEST(SkUnicode_HardCoded_SpaceAndWhitespaceSets, reporter) {
+    static constexpr std::array<SkUnichar, 29> kSpaces = {
+            0x0009, 0x000A, 0x000B, 0x000C, 0x000D, 0x001C, 0x001D, 0x001E, 0x001F, 0x0020,
+            0x0085, 0x00A0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006,
+            0x2007, 0x2008, 0x2009, 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000};
+    static constexpr std::array<SkUnichar, 25> kWhitespaces = {
+            0x0009, 0x000A, 0x000B, 0x000C, 0x000D, 0x001C, 0x001D, 0x001E, 0x001F,
+            0x0020, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006,
+            0x2008, 0x2009, 0x200A, 0x2028, 0x2029, 0x205F, 0x3000};
+    for (SkUnichar c = 0; c <= 0x10FFFF; ++c) {
+        const bool space = std::find(kSpaces.begin(), kSpaces.end(), c) != kSpaces.end();
+        const bool whitespace =
+                std::find(kWhitespaces.begin(), kWhitespaces.end(), c) != kWhitespaces.end();
+        const bool isSpace = SkUnicodeHardCodedCharProperties::IsSpace(c);
+        const bool isWhitespace = SkUnicodeHardCodedCharProperties::IsWhitespace(c);
+        if (isSpace != space || isWhitespace != whitespace) {
+            ERRORF(reporter,
+                   "U+%04X: IsSpace %d (expected %d), IsWhitespace %d (expected %d)",
+                   (unsigned)c,
+                   isSpace,
+                   space,
+                   isWhitespace,
+                   whitespace);
+            return;
+        }
+    }
+}
 
 bool hasWordFlag(SkUnicode::CodeUnitFlags flags) {
     return (flags & SkUnicode::kWordBreak) == SkUnicode::kWordBreak;

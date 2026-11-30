@@ -59,74 +59,80 @@ bool SkUnicodeHardCodedCharProperties::isWhitespace(SkUnichar unichar) {
 
 bool SkUnicodeHardCodedCharProperties::IsWhitespace(SkUnichar unichar) {
     // Include ASCII information separators U+001C..U+001F (FS..US) to match u_isWhitespace
-    static constexpr std::array<SkUnichar, 25> whitespaces {
-            0x0009, // character tabulation
-            0x000A, // line feed
-            0x000B, // line tabulation
-            0x000C, // form feed
-            0x000D, // carriage return
-            0x001C, // file separator
-            0x001D, // group separator
-            0x001E, // record separator
-            0x001F, // unit separator
-            0x0020, // space
-          //0x0085, // next line
-          //0x00A0, // no-break space
-            0x1680, // ogham space mark
-            0x2000, // en quad
-            0x2001, // em quad
-            0x2002, // en space
-            0x2003, // em space
-            0x2004, // three-per-em space
-            0x2005, // four-per-em space
-            0x2006, // six-per-em space
-          //0x2007, // figure space
-            0x2008, // punctuation space
-            0x2009, // thin space
-            0x200A, // hair space
-            0x2028, // line separator
-            0x2029, // paragraph separator
-          //0x202F, // narrow no-break space
-            0x205F, // medium mathematical space
-            0x3000};// ideographic space
-    return std::find(whitespaces.begin(), whitespaces.end(), unichar) != whitespaces.end();
+    // Unlike IsSpace, excludes NEL and the no-break spaces U+00A0, U+2007, U+202F, as
+    // u_isWhitespace does
+    // A switch is faster than a linear or binary search of the set on arm64 and x86_64
+    switch (unichar) {
+        case 0x0009:  // character tabulation
+        case 0x000A:  // line feed
+        case 0x000B:  // line tabulation
+        case 0x000C:  // form feed
+        case 0x000D:  // carriage return
+        case 0x001C:  // file separator
+        case 0x001D:  // group separator
+        case 0x001E:  // record separator
+        case 0x001F:  // unit separator
+        case 0x0020:  // space
+        case 0x1680:  // ogham space mark
+        case 0x2000:  // en quad
+        case 0x2001:  // em quad
+        case 0x2002:  // en space
+        case 0x2003:  // em space
+        case 0x2004:  // three-per-em space
+        case 0x2005:  // four-per-em space
+        case 0x2006:  // six-per-em space
+        case 0x2008:  // punctuation space
+        case 0x2009:  // thin space
+        case 0x200A:  // hair space
+        case 0x2028:  // line separator
+        case 0x2029:  // paragraph separator
+        case 0x205F:  // medium mathematical space
+        case 0x3000:  // ideographic space
+            return true;
+        default:
+            return false;
+    }
 }
 
 bool SkUnicodeHardCodedCharProperties::isSpace(SkUnichar unichar) { return IsSpace(unichar); }
 
 bool SkUnicodeHardCodedCharProperties::IsSpace(SkUnichar unichar) {
     // Include ASCII information separators U+001C..U+001F (FS..US) to match u_isspace
-    static constexpr std::array<SkUnichar, 29> spaces {
-            0x0009, // character tabulation
-            0x000A, // line feed
-            0x000B, // line tabulation
-            0x000C, // form feed
-            0x000D, // carriage return
-            0x001C, // file separator
-            0x001D, // group separator
-            0x001E, // record separator
-            0x001F, // unit separator
-            0x0020, // space
-            0x0085, // next line
-            0x00A0, // no-break space
-            0x1680, // ogham space mark
-            0x2000, // en quad
-            0x2001, // em quad
-            0x2002, // en space
-            0x2003, // em space
-            0x2004, // three-per-em space
-            0x2005, // four-per-em space
-            0x2006, // six-per-em space
-            0x2007, // figure space
-            0x2008, // punctuation space
-            0x2009, // thin space
-            0x200A, // hair space
-            0x2028, // line separator
-            0x2029, // paragraph separator
-            0x202F, // narrow no-break space
-            0x205F, // medium mathematical space
-            0x3000}; // ideographic space
-    return std::find(spaces.begin(), spaces.end(), unichar) != spaces.end();
+    // A switch is faster than a linear or binary search of the set on arm64 and x86_64
+    switch (unichar) {
+        case 0x0009:  // character tabulation
+        case 0x000A:  // line feed
+        case 0x000B:  // line tabulation
+        case 0x000C:  // form feed
+        case 0x000D:  // carriage return
+        case 0x001C:  // file separator
+        case 0x001D:  // group separator
+        case 0x001E:  // record separator
+        case 0x001F:  // unit separator
+        case 0x0020:  // space
+        case 0x0085:  // next line
+        case 0x00A0:  // no-break space
+        case 0x1680:  // ogham space mark
+        case 0x2000:  // en quad
+        case 0x2001:  // em quad
+        case 0x2002:  // en space
+        case 0x2003:  // em space
+        case 0x2004:  // three-per-em space
+        case 0x2005:  // four-per-em space
+        case 0x2006:  // six-per-em space
+        case 0x2007:  // figure space
+        case 0x2008:  // punctuation space
+        case 0x2009:  // thin space
+        case 0x200A:  // hair space
+        case 0x2028:  // line separator
+        case 0x2029:  // paragraph separator
+        case 0x202F:  // narrow no-break space
+        case 0x205F:  // medium mathematical space
+        case 0x3000:  // ideographic space
+            return true;
+        default:
+            return false;
+    }
 }
 
 bool SkUnicodeHardCodedCharProperties::isTabulation(SkUnichar utf8) {
