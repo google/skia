@@ -11,6 +11,7 @@
 #include "src/core/SkStringView.h"
 #include "src/sksl/SkSLCompiler.h"
 #include "src/sksl/SkSLContext.h"
+#include "src/sksl/SkSLDefines.h"
 #include "src/sksl/SkSLErrorReporter.h"
 #include "src/sksl/SkSLIntrinsicList.h"
 #include "src/sksl/SkSLMangler.h"
@@ -98,6 +99,9 @@ std::unique_ptr<Variable> Variable::Convert(const Context& context,
                                             Position namePos,
                                             std::string_view name,
                                             Storage storage) {
+    if (name.size() > kVariableNameLengthLimit) {
+        context.fErrors->error(namePos, "variable name is too long");
+    }
     if (layout.fLocation == 0 &&
         layout.fIndex == 0 &&
         (flags & ModifierFlag::kOut) &&

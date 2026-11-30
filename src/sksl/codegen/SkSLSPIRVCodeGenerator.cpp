@@ -541,7 +541,7 @@ private:
 
     void writeInstructions(const Program& program, SPIRVBlob& out);
 
-    void writeOpCode(SpvOp_ opCode, int length, SPIRVBlob& out);
+    void writeOpCode(SpvOp_ opCode, size_t length, SPIRVBlob& out);
 
     void writeWord(int32_t word, SPIRVBlob& out);
 
@@ -1137,9 +1137,15 @@ static bool is_globally_reachable_op(SpvOp_ op) {
     }
 }
 
-void SPIRVCodeGenerator::writeOpCode(SpvOp_ opCode, int length, SPIRVBlob& out) {
+static constexpr size_t kMaxSPIRVInstructionWordCount = 0xFFFF;
+
+void SPIRVCodeGenerator::writeOpCode(SpvOp_ opCode, size_t length, SPIRVBlob& out) {
     SkASSERT(opCode != SpvOpLoad || &out != &fConstantBuffer);
     SkASSERT(opCode != SpvOpUndef);
+    if (length == 0 || length > kMaxSPIRVInstructionWordCount) {
+        fContext.fErrors->error(Position(), "SPIR-V instruction exceeds maximum word count");
+        return;
+    }
     bool foundDeadCode = false;
     if (is_control_flow_op(opCode)) {
         // This instruction causes us to leave the current block.
@@ -1155,7 +1161,7 @@ void SPIRVCodeGenerator::writeOpCode(SpvOp_ opCode, int length, SPIRVBlob& out) 
         this->writeLabel(this->nextId(nullptr), kBranchlessBlock, out);
     }
 
-    this->writeWord((length << 16) | opCode, out);
+    this->writeWord((static_cast<uint32_t>(length) << 16) | opCode, out);
 }
 
 void SPIRVCodeGenerator::writeLabel(SpvId label, StraightLineLabelType, SPIRVBlob& out) {
@@ -5431,7 +5437,7 @@ void SPIRVCodeGenerator::writeSwitchStatement(const SwitchStatement& s, SPIRVBlo
     SpvId end = this->nextId(nullptr);
     SpvId defaultLabel = end;
     fBreakTarget.push_back(end);
-    int size = 3;
+    size_t size = 3;
     const StatementArray& cases = s.cases();
     for (const std::unique_ptr<Statement>& stmt : cases) {
         const SwitchCase& c = stmt->as<SwitchCase>();
@@ -5442,6 +5448,12 @@ void SPIRVCodeGenerator::writeSwitchStatement(const SwitchStatement& s, SPIRVBlo
         } else {
             defaultLabel = label;
         }
+    }
+
+    if (size > kMaxSPIRVInstructionWordCount) {
+        fContext.fErrors->error(s.fPosition, "switch statement has too many cases");
+        fBreakTarget.pop_back();
+        return;
     }
 
     // We should have exactly one label for each case.
@@ -6013,6 +6025,10 @@ bool ToSPIRV(Program& program,
         if (result && program.fConfig->fSettings.fValidateSPIRV) {
             result = validateSPIRV(*program.fContext->fErrors, *out);
         }
+    }
+
+    if (!result) {
+        out->clear();
     }
 
     program.fContext->fErrors->setSource(std::string_view());

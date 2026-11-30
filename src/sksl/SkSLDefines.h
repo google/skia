@@ -8,6 +8,7 @@
 #ifndef SKSL_DEFINES
 #define SKSL_DEFINES
 
+#include <cstddef>
 #include <cstdint>
 
 #include "include/core/SkTypes.h"
@@ -41,6 +42,15 @@ static constexpr int kDefaultInlineThreshold = 50;
 // This is an arbitrary limit, but is needed to prevent code generation from taking unbounded
 // amounts of time or space.
 static constexpr int kVariableSlotLimit = 100000;
+
+// A hard upper limit on the number of cases in a single switch statement. This keeps switches well
+// below backend limits (such as SPIR-V's 16-bit OpSwitch instruction word-count limit).
+static constexpr int kSwitchCaseLimit = 10000;
+
+// A hard upper limit on the length of a variable name in characters. This prevents oversized
+// identifiers from overflowing backend instruction or name-table limits while leaving ample room
+// for generated and mangled names.
+static constexpr size_t kVariableNameLengthLimit = 4096;
 
 }  // namespace SkSL
 

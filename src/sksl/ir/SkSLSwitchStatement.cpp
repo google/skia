@@ -15,6 +15,7 @@
 #include "src/sksl/SkSLBuiltinTypes.h"
 #include "src/sksl/SkSLConstantFolder.h"
 #include "src/sksl/SkSLContext.h"
+#include "src/sksl/SkSLDefines.h"
 #include "src/sksl/SkSLErrorReporter.h"
 #include "src/sksl/SkSLProgramSettings.h"
 #include "src/sksl/ir/SkSLBlock.h"
@@ -150,6 +151,11 @@ std::unique_ptr<Statement> SwitchStatement::Convert(const Context& context,
                                                     StatementArray caseStatements,
                                                     std::unique_ptr<SymbolTable> symbolTable) {
     SkASSERT(caseValues.size() == caseStatements.size());
+
+    if (caseValues.size() > kSwitchCaseLimit) {
+        context.fErrors->error(pos, "switch statement has too many cases");
+        return nullptr;
+    }
 
     value = context.fTypes.fInt->coerceExpression(std::move(value), context);
     if (!value) {

@@ -12,6 +12,7 @@
 #include "src/core/SkOSFile.h"
 #include "src/core/SkTHash.h"
 #include "src/sksl/SkSLCompiler.h"
+#include "src/sksl/SkSLDefines.h"
 #include "src/sksl/SkSLProgramKind.h"
 #include "src/sksl/SkSLProgramSettings.h"
 #include "src/sksl/SkSLUtil.h"
@@ -226,4 +227,58 @@ DEF_TEST(SkSLRuntimeBlenderErrorTest, r) {
     iterate_dir("sksl/runtime_errors/", ".rtb", [&](const char* path) {
         test_expect_fail(r, path, SkSL::ProgramKind::kRuntimeBlender);
     });
+}
+
+DEF_TEST(SkSLSwitchCaseAndVariableNameLimits, r) {
+    auto expectError = [r](std::string src, const char* expectedError) {
+        SkSL::Compiler compiler;
+        SkSL::ProgramSettings settings;
+        std::unique_ptr<SkSL::Program> program =
+                compiler.convertProgram(SkSL::ProgramKind::kFragment, std::move(src), settings);
+        REPORTER_ASSERT(r, !program, "Expected compilation failure: %s", expectedError);
+        REPORTER_ASSERT(r,
+                        compiler.errorText().find(expectedError) != std::string::npos,
+                        "Expected error '%s', got: %s",
+                        expectedError,
+                        compiler.errorText().c_str());
+    };
+
+    // Switch statements exceeding kSwitchCaseLimit are rejected in front-end IR construction.
+    {
+        std::string src =
+                "uniform int u;\nvoid main() {\n    half4 c = half4(0);\n"
+                "    switch (u) {\n";
+        src.reserve(16 * (SkSL::kSwitchCaseLimit + 1));
+        for (int i = 0; i <= SkSL::kSwitchCaseLimit; ++i) {
+            src += "case ";
+            src += std::to_string(i);
+            src += ": ";
+        }
+        src += "c = half4(1); break;\n    }\n    sk_FragColor = c;\n}\n";
+        expectError(std::move(src), "switch statement has too many cases");
+    }
+
+    // Variable names exceeding kVariableNameLengthLimit are rejected for globals, locals, and
+    // parameters.
+    const std::string tooLong(SkSL::kVariableNameLengthLimit + 1, 'a');
+    expectError("uniform half4 " + tooLong + ";\nvoid main() { sk_FragColor = " + tooLong + "; }\n",
+                "variable name is too long");
+    expectError(
+            "void main() { half4 " + tooLong + " = half4(0); sk_FragColor = " + tooLong + "; }\n",
+            "variable name is too long");
+    expectError("half4 f(half4 " + tooLong + ") { return " + tooLong +
+                        "; }\nvoid main() { sk_FragColor = f(half4(0)); }\n",
+                "variable name is too long");
+
+    // A variable name right at kVariableNameLengthLimit still compiles cleanly.
+    {
+        const std::string maxName(SkSL::kVariableNameLengthLimit, 'a');
+        std::string src =
+                "uniform half4 " + maxName + ";\nvoid main() { sk_FragColor = " + maxName + "; }\n";
+        SkSL::Compiler compiler;
+        SkSL::ProgramSettings settings;
+        std::unique_ptr<SkSL::Program> program =
+                compiler.convertProgram(SkSL::ProgramKind::kFragment, std::move(src), settings);
+        REPORTER_ASSERT(r, program, "%s", compiler.errorText().c_str());
+    }
 }
