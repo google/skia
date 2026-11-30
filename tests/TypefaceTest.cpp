@@ -941,3 +941,57 @@ DEF_TEST(CustomTypeface_invalid_glyphid, reporter) {
     REPORTER_ASSERT(reporter, bounds[0] == SkRect::MakeLTRB(10, 20, 30, 40));
     REPORTER_ASSERT(reporter, bounds[1] == SkRect::MakeLTRB(0, 0, 0, 0));
 }
+
+namespace {
+
+// A typeface that says its tables are `size` bytes long, but only ever writes `written` of them.
+class PartialTableTypeface : public TestEmptyTypeface {
+public:
+    PartialTableTypeface(size_t size, size_t written) : fSize(size), fWritten(written) {}
+
+protected:
+    size_t onGetTableData(SkFontTableTag, size_t offset, size_t length, void* data) const override {
+        if (offset > fSize) {
+            return 0;
+        }
+        length = std::min(length, fSize - offset);
+        if (!data) {
+            return length;
+        }
+        length = std::min(length, fWritten);
+        memset(data, 0x5A, length);
+        return length;
+    }
+
+private:
+    const size_t fSize;
+    const size_t fWritten;
+};
+
+}  // namespace
+
+// The default SkTypeface::onCopyTableData() must not return a table it could not read in full:
+// the rest of the SkData would be uninitialized memory.
+DEF_TEST(TypefaceCopyTableDataPartialRead, reporter) {
+    static constexpr SkFontTableTag kTag = SkSetFourByteTag('t', 'e', 's', 't');
+    static constexpr size_t kSize = 16;
+
+    sk_sp<SkTypeface> complete(new PartialTableTypeface(kSize, kSize));
+    sk_sp<SkData> data = complete->copyTableData(kTag);
+    REPORTER_ASSERT(reporter, data);
+    if (data) {
+        REPORTER_ASSERT(reporter, data->size() == kSize);
+        for (uint8_t byte : data->byteSpan()) {
+            REPORTER_ASSERT(reporter, byte == 0x5A);
+        }
+    }
+
+    sk_sp<SkTypeface> partial(new PartialTableTypeface(kSize, kSize / 2));
+    REPORTER_ASSERT(reporter, !partial->copyTableData(kTag));
+
+    sk_sp<SkTypeface> unreadable(new PartialTableTypeface(kSize, 0));
+    REPORTER_ASSERT(reporter, !unreadable->copyTableData(kTag));
+
+    sk_sp<SkTypeface> missing(new PartialTableTypeface(0, 0));
+    REPORTER_ASSERT(reporter, !missing->copyTableData(kTag));
+}

@@ -324,7 +324,11 @@ sk_sp<SkData> SkTypeface::onCopyTableData(SkFontTableTag tag) const {
     size_t size = this->getTableSize(tag);
     if (size) {
         sk_sp<SkData> data = SkData::MakeUninitialized(size);
-        (void)this->getTableData(tag, 0, size, data->writable_data());
+        if (this->getTableData(tag, 0, size, data->writable_data()) != size) {
+            // The table could not be read in full. Returning `data` would hand out bytes that
+            // were never written.
+            return nullptr;
+        }
         return data;
     }
     return nullptr;

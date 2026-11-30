@@ -5,6 +5,7 @@
  * found in the LICENSE file.
  */
 
+#include "include/core/SkData.h"
 #include "src/core/SkAdvancedTypefaceMetrics.h"
 #include "src/ports/SkTypeface_proxy.h"
 
@@ -65,6 +66,10 @@ int SkTypeface_proxy::onGetTableTags(SkSpan<SkFontTableTag> tags) const {
 
 size_t SkTypeface_proxy::onGetTableData(SkFontTableTag tag, size_t offset, size_t length, void* data) const {
     return fRealTypeface->getTableData(tag, offset, length, data);
+}
+
+sk_sp<SkData> SkTypeface_proxy::onCopyTableData(SkFontTableTag tag) const {
+    return fRealTypeface->copyTableData(tag);
 }
 
 std::unique_ptr<SkScalerContext> SkTypeface_proxy::onCreateScalerContext(

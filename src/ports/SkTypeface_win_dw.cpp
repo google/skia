@@ -579,13 +579,14 @@ size_t DWriteFontTypeface::onGetTableData(SkFontTableTag tag, size_t offset,
 }
 
 sk_sp<SkData> DWriteFontTypeface::onCopyTableData(SkFontTableTag tag) const {
-    const uint8_t* data;
-    UINT32 size;
-    void* lock;
-    BOOL exists;
-    fDWriteFontFace->TryGetFontTable(SkEndianSwap32(tag),
-                                     reinterpret_cast<const void**>(&data), &size, &lock, &exists);
-    if (!exists) {
+    // TryGetFontTable is not documented to write its out parameters when it fails.
+    const uint8_t* data = nullptr;
+    UINT32 size = 0;
+    void* lock = nullptr;
+    BOOL exists = FALSE;
+    HRESULT hr = fDWriteFontFace->TryGetFontTable(
+            SkEndianSwap32(tag), reinterpret_cast<const void**>(&data), &size, &lock, &exists);
+    if (FAILED(hr) || !exists) {
         return nullptr;
     }
     struct Context {
