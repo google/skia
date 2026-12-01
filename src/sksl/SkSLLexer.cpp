@@ -9,18 +9,20 @@
  *****************************************************************************************/
 #include "src/sksl/SkSLLexer.h"
 
+#include <array>
+
 namespace SkSL {
 
 using State = uint16_t;
 static constexpr uint8_t kInvalidChar = 18;
-static constexpr uint8_t kMappings[118] = {
+static constexpr auto kMappings = std::to_array<uint8_t>({
         1,  2,  3,  3,  1,  3,  3,  3,  3,  3,  3,  3,  3,  3,  3,  3,  3,  3,  3,  3,
         3,  3,  3,  1,  4,  3,  5,  6,  7,  8,  3,  9,  10, 11, 12, 13, 14, 15, 16, 17,
         18, 19, 20, 21, 22, 22, 22, 23, 23, 24, 25, 26, 27, 28, 29, 3,  30, 31, 32, 33,
         34, 35, 36, 36, 37, 36, 36, 36, 38, 36, 36, 36, 36, 39, 40, 36, 41, 36, 36, 42,
         36, 36, 43, 3,  44, 45, 46, 3,  47, 48, 49, 50, 51, 52, 53, 54, 55, 36, 56, 57,
         58, 59, 60, 61, 36, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74,
-};
+});
 using IndexEntry = int16_t;
 struct FullEntry {
     State data[75];
@@ -29,7 +31,7 @@ struct CompactEntry {
     uint32_t values;
     uint8_t data[19];
 };
-static constexpr FullEntry kFull[] = {
+static constexpr auto kFull = std::to_array<FullEntry>({
         {
                 0,   2,   3,   4,   5,   7,   9,   23,  25,  28,  29,  30,  32,  35,  36,
                 39,  44,  50,  69,  69,  69,  69,  69,  69,  71,  72,  73,  77,  79,  83,
@@ -163,8 +165,8 @@ static constexpr FullEntry kFull[] = {
                 85, 85, 85, 85,  85, 0,   0,  0,  85, 85, 85, 85, 85, 85, 85, 85, 571, 85, 85,
                 85, 85, 85, 575, 85, 583, 85, 85, 85, 85, 85, 85, 85, 85, 0,  0,  0,   0,
         },
-};
-static constexpr CompactEntry kCompact[] = {
+});
+static constexpr auto kCompact = std::to_array<CompactEntry>({
         {0,
          {255,
           255,
@@ -1988,8 +1990,8 @@ static constexpr CompactEntry kCompact[] = {
           255,
           255,
           60}},
-};
-static constexpr IndexEntry kIndices[] = {
+});
+static constexpr auto kIndices = std::to_array<IndexEntry>({
         0,   -1,  1,   1,   0,   2,   0,   3,   4,   5,   6,   7,   8,   6,   9,   10,  11,  12,
         6,   13,  14,  15,  6,   16,  0,   17,  0,   0,   0,   0,   18,  0,   19,  0,   0,   0,
         20,  0,   0,   21,  22,  23,  24,  24,  25,  26,  27,  0,   28,  0,   -2,  29,  30,  31,
@@ -2024,7 +2026,7 @@ static constexpr IndexEntry kIndices[] = {
         428, 429, 430, 431, 432, 211, 433, 434, 435, 436, 437, 57,  -22, 438, 439, 440, 44,  441,
         442, 443, 444, 445, 446, 447, 44,  448, 449, 450, 451, 452, 453, 454, 44,  0,   455, 0,
         0,   0,   0,
-};
+});
 static State get_transition(uint8_t transition, State state) {
     IndexEntry index = kIndices[state];
     if (index < 0) {
@@ -2037,7 +2039,7 @@ static State get_transition(uint8_t transition, State state) {
     v *= 10;
     return (entry.values >> v) & 1023;
 }
-static const uint8_t kAccepts[597] = {
+static constexpr auto kAccepts = std::to_array<uint8_t>({
         255, 255, 89,  89, 92, 68,  73,  92,  43, 41, 41, 41, 41, 36,  41,  41, 41,  41,  37, 41,
         41,  41,  27,  58, 82, 63,  67,  87,  44, 45, 56, 80, 54, 52,  78,  51, 55,  53,  79, 50,
         1,   255, 255, 1,  57, 255, 255, 91,  90, 81, 2,  1,  1,  255, 255, 1,  255, 255, 1,  2,
@@ -2068,7 +2070,7 @@ static const uint8_t kAccepts[597] = {
         42,  42,  42,  42, 42, 42,  42,  42,  42, 42, 42, 42, 42, 42,  42,  42, 42,  42,  42, 42,
         42,  42,  42,  42, 42, 42,  42,  42,  42, 42, 42, 42, 42, 42,  9,   42, 42,  42,  42, 42,
         42,  42,  38,  42, 42, 42,  42,  42,  42, 42, 29, 46, 61, 85,  65,  47, 64,
-};
+});
 
 Token Lexer::next() {
     // Note that we cheat here: normally a lexer needs to worry about the case

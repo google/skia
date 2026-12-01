@@ -108,6 +108,8 @@ static void writeCPP(const DFA& dfa, const char* lexer, const char* token, const
     out << HEADER;
     out << "#include \"" << include << "\"\n";
     out << "\n";
+    out << "#include <array>\n";
+    out << "\n";
     out << "namespace SkSL {\n";
     out << "\n";
 
@@ -129,15 +131,15 @@ static void writeCPP(const DFA& dfa, const char* lexer, const char* token, const
     // input.
     SkASSERT(startChar < 18);
     out << "static constexpr uint8_t kInvalidChar = 18;";
-    out << "static constexpr uint8_t kMappings[" << dfa.fCharMappings.size() - startChar << "] = {";
+    out << "static constexpr auto kMappings = std::to_array<uint8_t>({";
     for (size_t index = startChar; index < dfa.fCharMappings.size(); ++index) {
         out << std::to_string(dfa.fCharMappings[index]) << ", ";
     }
-    out << "};\n";
+    out << "});\n";
 
     WriteTransitionTable(out, dfa, states);
 
-    out << "static const uint8_t kAccepts[" << states << "] = {";
+    out << "static constexpr auto kAccepts = std::to_array<uint8_t>({";
     for (size_t i = 0; i < states; ++i) {
         if (i < dfa.fAccepts.size() && dfa.fAccepts[i] != INVALID) {
             out << " " << dfa.fAccepts[i] << ",";
@@ -145,7 +147,7 @@ static void writeCPP(const DFA& dfa, const char* lexer, const char* token, const
             out << " 255,";
         }
     }
-    out << "};\n";
+    out << "});\n";
     out << "\n";
 
     out << token << " " << lexer << "::next() {";

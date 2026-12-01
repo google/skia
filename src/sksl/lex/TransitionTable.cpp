@@ -172,7 +172,7 @@ void WriteTransitionTable(std::ofstream& out, const DFA& dfa, size_t states) {
         << "};\n";
 
     // Emit the full-table data.
-    out << "static constexpr FullEntry kFull[] = {\n";
+    out << "static constexpr auto kFull = std::to_array<FullEntry>({\n";
     for (const FullEntry& entry : fullEntries) {
         out << "    {";
         for (int value : entry.data) {
@@ -180,10 +180,10 @@ void WriteTransitionTable(std::ofstream& out, const DFA& dfa, size_t states) {
         }
         out << "},\n";
     }
-    out << "};\n";
+    out << "});\n";
 
     // Emit the compact-table data.
-    out << "static constexpr CompactEntry kCompact[] = {\n";
+    out << "static constexpr auto kCompact = std::to_array<CompactEntry>({\n";
     for (const CompactEntry& entry : compactEntries) {
         out << "    {";
 
@@ -216,8 +216,8 @@ void WriteTransitionTable(std::ofstream& out, const DFA& dfa, size_t states) {
         }
         out << "}},\n";
     }
-    out << "};\n"
-        << "static constexpr IndexEntry kIndices[] = {\n";
+    out << "});\n"
+        << "static constexpr auto kIndices = std::to_array<IndexEntry>({\n";
     for (const IndexEntry& entry : indices) {
         if (entry.type == kFullEntry) {
             // Bit-not is used so that full entries start at -1 and go down from there.
@@ -227,7 +227,7 @@ void WriteTransitionTable(std::ofstream& out, const DFA& dfa, size_t states) {
             out << entry.pos << ", ";
         }
     }
-    out << "};\n"
+    out << "});\n"
         << "static State get_transition(uint8_t transition, State state) {\n"
         << "    IndexEntry index = kIndices[state];\n"
         << "    if (index < 0) { return kFull[~index].data[transition]; }\n"
