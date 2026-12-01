@@ -13,7 +13,6 @@
 #include "include/private/SkAssert.h"
 #include "include/private/SkFloatingPoint.h"
 
-#include <optional>
 #include <utility>
 
 namespace skgpu::graphite {
@@ -91,7 +90,6 @@ public:
 
     const SkM44& matrix() const { return fM; }
     const SkM44& inverse() const { return fInvM; }
-    std::optional<SkMatrix> inverseM33() const;
 
     Type type() const { return fType; }
     bool valid() const { return fType != Type::kInvalid; }

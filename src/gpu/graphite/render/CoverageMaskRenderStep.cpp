@@ -33,7 +33,6 @@
 #include "src/gpu/graphite/render/CommonDepthStencilSettings.h"
 
 #include <cstdint>
-#include <optional>
 
 namespace skgpu::graphite {
 
@@ -85,7 +84,7 @@ CoverageMaskRenderStep::CoverageMaskRenderStep(Layout layout)
                       {"deviceOrigin", VertexAttribType::kFloat2, SkSLType::kFloat2},
                       {"depth"     , VertexAttribType::kFloat, SkSLType::kFloat},
                       {"ssboIndex", VertexAttribType::kUInt, SkSLType::kUInt},
-                      // deviceToLocal matrix for producing local coords for shader evaluation
+                      // localToDevice matrix for producing local coords for shader evaluation
                       {"mat0", VertexAttribType::kFloat3, SkSLType::kFloat3},
                       {"mat1", VertexAttribType::kFloat3, SkSLType::kFloat3},
                       {"mat2", VertexAttribType::kFloat3, SkSLType::kFloat3}}},
@@ -208,12 +207,12 @@ void CoverageMaskRenderStep::writeVertices(DrawWriter* dw,
     SkASSERT(all((maskBounds >= 0.f) & (maskBounds <= 1.f)));
     maskBounds = 65535.f * maskBounds + 0.5f;
 
-    SkMatrix invM = params.transform().inverseM33().value_or(SkMatrix::I()); // device-to-local
+    const SkM44& m = params.transform().matrix(); // local-to-device
     instances.append(1) << drawBounds << skvx::cast<uint16_t>(maskBounds) << deviceOrigin
                         << params.order().depthAsFloat() << ssboIndex
-                        << invM.rc(0,0) << invM.rc(1,0) << invM.rc(2,0)   // mat0
-                        << invM.rc(0,1) << invM.rc(1,1) << invM.rc(2,1)   // mat1
-                        << invM.rc(0,2) << invM.rc(1,2) << invM.rc(2,2);  // mat2
+                        << m.rc(0,0) << m.rc(1,0) << m.rc(3,0)   // mat0
+                        << m.rc(0,1) << m.rc(1,1) << m.rc(3,1)   // mat1
+                        << m.rc(0,3) << m.rc(1,3) << m.rc(3,3);  // mat2
 }
 
 void CoverageMaskRenderStep::writeUniformsAndTextures(const DrawParams& params,

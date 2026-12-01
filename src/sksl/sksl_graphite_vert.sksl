@@ -1093,7 +1093,7 @@ float4 circular_arc_vertex_fn(float3 position,
 float4 text_vertex_fn(float2 baseCoords,
                       // Uniforms
                       float4x4 maskToDevice,
-                      float3x3 deviceToLocal,
+                      float3x3 localToDevice,
                       float2 atlasSizeInv,
                       // Instance Attributes
                       float2 size,
@@ -1117,8 +1117,8 @@ float4 text_vertex_fn(float2 baseCoords,
     // Calculate the local coords used for shading.
     // Since glyphs are always rendered into a purely 2D atlas, `maskToDevice` is the only source
     // of perspective distortion. Thus `position.w` already provides the perspective interpolation
-    // needed for `deviceToLocal`, and dividing in the vertex shader is sufficient.
-    float3 localCoords = deviceToLocal * position.xyw;
+    // needed for `localToDevice`, and dividing in the vertex shader is sufficient.
+    float3 localCoords = inverse(localToDevice) * position.xyw;
     stepLocalCoords = localCoords.xy / localCoords.z;
 
     unormTexCoords = baseCoords + uvPos;
@@ -1135,7 +1135,7 @@ float4 coverage_mask_vertex_fn(float2 quadCoords,
                                float4 maskBoundsIn,
                                float2 deviceOrigin,
                                float depth,
-                               float3x3 deviceToLocal,
+                               float3x3 localToDevice,
                                // Varyings
                                out float4 maskBounds,
                                out float2 textureCoords,
@@ -1152,7 +1152,7 @@ float4 coverage_mask_vertex_fn(float2 quadCoords,
 
     // Local coordinates used for shading are derived from the final device coords and the inverse
     // of the original local-to-device matrix.
-    stepLocalCoords = deviceToLocal * drawCoords;
+    stepLocalCoords = inverse(localToDevice) * drawCoords;
 
     // For an inverse fill, `textureCoords` will get clamped to `maskBounds` and the edge pixels
     // will always land on a 0-coverage border pixel assuming the atlas was prepared with 1px
@@ -1178,25 +1178,27 @@ float4 cover_bounds_vertex_fn(float2 corner,
                               float3x3 matrix,
                               out float2 stepLocalCoords) {
     if (all(lessThanEqual(bounds.LT, bounds.RB))) {
-        // A regular fill (`matrix` is local-to-device)
+        // A regular fill
         corner = mix(bounds.LT, bounds.RB, corner);
         float3 devCorner = matrix * corner.xy1;
         stepLocalCoords = corner;
         return float4(devCorner.xy, depth*devCorner.z, devCorner.z);
     } else {
-        // An inverse fill (`matrix` is device-to-local)
+        // An inverse fill
         corner = mix(bounds.RB, bounds.LT, corner);
-        float3 localCoords = matrix * corner.xy1;
+        // TODO(b/351923375): Get the 3x3 inverse  of the local-to-device transform from the CPU
+        // if it can be computed fast enough on the CPU from the cached 4x4 inverse.
+        float3 localCoords = inverse(matrix) * corner.xy1;
         // Dividing the inverse mapped local coords by its homogenous coordinate reconstructs the
         // original local coords.
         float invW = 1.0 / localCoords.z;
         stepLocalCoords = localCoords.xy * invW;
 
-        // 1/W also happens to be equal to (localToDevice * stepLocalCoords.xy1).z, which is the
-        // device-space homogenous coordinate we want perspective interpolation to respect. We
-        // multiply the output position by 1/W and set the output position's homogenous coord to
-        // that same 1/W which ensures the projected vertices are still the device-space corners,
-        // but stepLocalCoords will be correctly perspective interpolated by HW.
+        // 1/W also happens to be equal to (matrix*stepLocalCoords.xy1).z, which is the device-space
+        // homogenous coordinate we want perspective interpolation to respect. We multiply the
+        // output position by 1/W and set the output position's homogenous coord to that same 1/W
+        // which ensures the projected vertices are still the device-space corners, but
+        // stepLocalCoords will be correctly perspective interpolated by HW.
         return float4(corner*invW, depth*invW, invW);
     }
 }
