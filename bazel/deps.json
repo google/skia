@@ -179,7 +179,7 @@
       "remote": "https://skia.googlesource.com/external/github.com/KhronosGroup/SPIRV-Headers.git"
     },
     {
-      "commit": "b1d2dc272aee6e6c9454d202fe88cbcbbeaab72c",
+      "commit": "ce1291d6b94ff29a7421c8bb9a67c3c2bc224f79",
       "name": "spirv_tools",
       "remote": "https://skia.googlesource.com/external/github.com/KhronosGroup/SPIRV-Tools.git"
     },
