@@ -11,7 +11,6 @@
 #include "include/gpu/graphite/GraphiteTypes.h"
 #include "src/gpu/graphite/Resource.h"
 #include "src/gpu/graphite/ResourceTypes.h"
-#include "src/partition_alloc/raw_ptr.h"
 
 #include <cstddef>
 
@@ -60,7 +59,7 @@ protected:
             , fSize(size)
             , fIsProtected(isProtected) {}
 
-    raw_ptr<void> fMapPtr;
+    void* fMapPtr = nullptr;
 
 private:
     virtual void onMap() = 0;

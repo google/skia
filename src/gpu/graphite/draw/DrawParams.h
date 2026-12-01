@@ -19,7 +19,6 @@
 #include "src/gpu/graphite/geom/NonMSAAClip.h"
 #include "src/gpu/graphite/geom/Rect.h"
 #include "src/gpu/graphite/geom/Transform.h"
-#include "src/partition_alloc/raw_ptr_exclusion.h"
 
 #if defined(SK_ENABLE_SPARSE_STRIPS)
 #include "src/gpu/graphite/sparse_strips/SparseStripsConfig.h"
@@ -219,9 +218,7 @@ public:
 private:
     friend class ClipStack; // For updating clip and order components on depth only draws
 
-    // Lifetime of the transform must be held longer than the geometry
-    // RAW_PTR_EXCLUSION: Performance: -0.71% on MotionMark.
-    RAW_PTR_EXCLUSION const Transform& fTransform;
+    const Transform& fTransform; // Lifetime of the transform must be held longer than the geometry
     Geometry         fGeometry;
     Rect             fDrawBounds;
     Rect             fTransformedShapeBounds;

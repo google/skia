@@ -13,7 +13,6 @@
 #include "include/core/SkSpan.h"
 #include "include/gpu/vk/VulkanTypes.h"
 #include "src/gpu/graphite/DescriptorData.h"
-#include "src/partition_alloc/raw_ptr.h"
 
 namespace skgpu::graphite {
 
@@ -51,11 +50,11 @@ private:
                          VkDescriptorSetLayout);
     ~VulkanDescriptorPool() override;
 
-    raw_ptr<const VulkanSharedContext> fSharedContext;
-    VkDescriptorPool                   fDescPool;
+    const VulkanSharedContext*       fSharedContext;
+    VkDescriptorPool                 fDescPool;
     // The VulkanDescriptorPool has ownership of the VkDescSetLayout used to allocate sets from this
     // pool.
-    VkDescriptorSetLayout              fDescSetLayout;
+    VkDescriptorSetLayout            fDescSetLayout;
 };
 } // namespace skgpu::graphite
 

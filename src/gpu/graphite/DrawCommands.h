@@ -14,7 +14,6 @@
 #include "src/core/SkTBlockList.h"
 #include "src/gpu/graphite/CommandTypes.h"
 #include "src/gpu/graphite/ResourceTypes.h"
-#include "src/partition_alloc/raw_ptr_exclusion.h"
 
 #include <array>
 #include <cstdint>
@@ -94,8 +93,7 @@ public:
 
     ACT_AS_PTR(fPtr)
 private:
-    // RAW_PTR_EXCLUSION: DrawPassCommands requires trivially copyable/destructible fields.
-    RAW_PTR_EXCLUSION T* fPtr;
+    T* fPtr;
 };
 
 #undef ACT_AS_PTR

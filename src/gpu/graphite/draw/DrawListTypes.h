@@ -20,7 +20,6 @@
 #include "src/gpu/graphite/geom/Rect.h"
 #include "src/gpu/graphite/geom/Transform.h"
 #include "src/gpu/graphite/layout/PipelineData.h"
-#include "src/partition_alloc/raw_ptr_exclusion.h"
 
 #include <cstdint>
 #include <functional>
@@ -150,11 +149,10 @@ struct Draw {
 
     Draw() = default; // Let it be uninitialized
 
-    // RAW_PTR_EXCLUSION: static_assert(std::is_trivially_destructible<Draw>) for DrawListLayer.
-    RAW_PTR_EXCLUSION const DrawParams* fDrawParams;
+    const DrawParams* fDrawParams;
     UniformDataCache::Index fUniformIndex;
 
-    RAW_PTR_EXCLUSION Draw* fNext;
+    Draw* fNext;
 };
 static_assert(std::is_trivially_destructible<Draw>::value);
 
@@ -174,14 +172,13 @@ struct BindingList {
 
     Rect fBounds = Rect::InfiniteInverted();
 
-    // RAW_PTR_EXCLUSION: Arena-allocated in DrawListLayer without destructors.
-    RAW_PTR_EXCLUSION const RenderStep* fStep;
+    const RenderStep* fStep;
     LayerKey fKey;
 
     // Maintain a singly-linked list of draws, either prepending to head for front-to-back
     // rendering or appending to tail for back-to-front rendering.
-    RAW_PTR_EXCLUSION Draw* fHead = nullptr;
-    RAW_PTR_EXCLUSION Draw* fTail = nullptr;
+    Draw* fHead = nullptr;
+    Draw* fTail = nullptr;
 
     // Every BindingList always has at least one draw in it, and many might only have the one so
     // store it inline for better memory access.

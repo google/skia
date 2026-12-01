@@ -12,7 +12,6 @@
 #include "include/core/SkRect.h"
 #include "include/core/SkRefCnt.h"
 #include "src/gpu/graphite/task/Task.h"
-#include "src/partition_alloc/raw_ptr.h"
 
 #include <cstddef>
 #include <functional>
@@ -49,11 +48,10 @@ public:
 #if defined(SK_DUMP_TASKS)
     void dump(int index, const char* prefix) const override {
         if (index >= 0) {
-            SkDebugf("%s%d: Copy BtoB Task: Src=%p Dst=%p\n", prefix, index, fSrcBuffer.get(),
+            SkDebugf("%s%d: Copy BtoB Task: Src=%p Dst=%p\n", prefix, index, fSrcBuffer,
                 fDstBuffer.get());
         } else {
-            SkDebugf("%sCopy BtoB Task: Src=%p Dst=%p\n",
-                     prefix, fSrcBuffer.get(), fDstBuffer.get());
+            SkDebugf("%sCopy BtoB Task: Src=%p Dst=%p\n", prefix, fSrcBuffer, fDstBuffer.get());
         }
     }
 #endif
@@ -65,11 +63,11 @@ private:
                            size_t dstOffset,
                            size_t size);
 
-    raw_ptr<const Buffer> fSrcBuffer;
-    size_t                fSrcOffset;
-    sk_sp<Buffer>         fDstBuffer;
-    size_t                fDstOffset;
-    size_t                fSize;
+    const Buffer* fSrcBuffer;
+    size_t        fSrcOffset;
+    sk_sp<Buffer> fDstBuffer;
+    size_t        fDstOffset;
+    size_t        fSize;
 };
 
 class CopyTextureToBufferTask final : public Task {

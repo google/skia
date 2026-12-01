@@ -12,7 +12,6 @@
 #include "src/core/SkGlyph.h"
 #include "src/gpu/graphite/DrawAtlas.h"
 #include "src/gpu/graphite/text/TextStrike.h"
-#include "src/partition_alloc/raw_ptr_exclusion.h"
 #include "src/text/gpu/GlyphVector.h"
 #include "src/text/gpu/PackedGPUGlyphID.h"
 
@@ -46,8 +45,7 @@ struct GlyphEntry {
 
 /** Adapts GlyphEntry* to conform to GlyphVector's GlyphType requirements. */
 class Glyph final {
-    // RAW_PTR_EXCLUSION: GlyphVector requires std::is_trivially_destructible_v<Glyph>.
-    RAW_PTR_EXCLUSION GlyphEntry* fEntry;
+    GlyphEntry* fEntry;
 
     Glyph() = delete;
     Glyph(const Glyph&) = delete;

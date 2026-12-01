@@ -22,8 +22,6 @@
 #include "src/gpu/graphite/geom/Rect.h"
 #include "src/gpu/graphite/geom/Transform.h"
 #include "src/gpu/graphite/layout/PipelineData.h"
-#include "src/partition_alloc/raw_ptr.h"
-#include "src/partition_alloc/raw_ptr_exclusion.h"
 
 #include <cstdint>
 #include <limits>
@@ -119,7 +117,7 @@ private:
         const DrawParams& drawParams()          const { return fDrawParams; }
 
     private:
-        raw_ptr<const Renderer> fRenderer;
+        const Renderer* fRenderer;
         DrawParams fDrawParams;
     };
 
@@ -215,8 +213,7 @@ private:
         uint64_t fUniformKey;
 
         // Backpointer to the draw that produced the sort key
-        // RAW_PTR_EXCLUSION: SortKeys must be trivially destructible; only in a stack-local vector.
-        RAW_PTR_EXCLUSION const Draw* fDraw;
+        const Draw* fDraw;
 
 // https://issues.skia.org/issues/485303056
 #if defined(__clang__)

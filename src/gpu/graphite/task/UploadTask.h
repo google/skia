@@ -9,7 +9,6 @@
 #define skgpu_graphite_task_UploadTask_DEFINED
 
 #include "src/gpu/graphite/task/Task.h"
-#include "src/partition_alloc/raw_ptr.h"
 
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkSpan.h"
@@ -40,7 +39,7 @@ class ScratchResourceManager;
 class TextureProxy;
 
 struct MipLevel {
-    raw_ptr<const void> fPixels;
+    const void* fPixels = nullptr;
     size_t fRowBytes = 0;
 };
 
@@ -169,7 +168,7 @@ private:
                    sk_sp<TextureProxy>,
                    std::unique_ptr<ConditionalUploadContext> = nullptr);
 
-    raw_ptr<const Buffer> fBuffer;
+    const Buffer* fBuffer;
     sk_sp<TextureProxy> fTextureProxy;
     skia_private::STArray<1, BufferTextureCopyData> fCopyData;
     std::unique_ptr<ConditionalUploadContext> fConditionalContext;

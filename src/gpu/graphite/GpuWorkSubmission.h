@@ -11,7 +11,6 @@
 #include "include/core/SkRefCnt.h"
 #include "include/gpu/GpuTypes.h"
 #include "include/private/SkTArray.h"
-#include "src/partition_alloc/raw_ptr.h"
 
 #include <memory>
 #include <optional>
@@ -55,7 +54,7 @@ private:
     std::unique_ptr<CommandBuffer> fProtectedCommandBuffer;
     skia_private::TArray<sk_sp<RefCntedCallback>> fFinishedProcs;
     sk_sp<SkRefCnt> fOutstandingAsyncMapCounter;
-    raw_ptr<QueueManager> fQueueManager;
+    QueueManager* fQueueManager;
 };
 
 } // namespace skgpu::graphite
