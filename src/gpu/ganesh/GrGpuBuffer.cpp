@@ -26,7 +26,7 @@ GrGpuBuffer::GrGpuBuffer(GrGpu* gpu, size_t sizeInBytes, GrGpuBufferType type,
         , fIntendedType(type) {}
 
 void* GrGpuBuffer::map() {
-    if (this->wasDestroyed()) {
+    if (this->wasDestroyed() || this->getGpu()->isDeviceLost()) {
         return nullptr;
     }
     if (!fMapPtr) {
