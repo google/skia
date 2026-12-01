@@ -170,7 +170,7 @@ func (b *jobBuilder) genTasksForJob() {
 			b.canary("skia-autoroll", "Canary-Chromium-CL", "https://chromium-review.googlesource.com/c/")
 			return
 		} else if b.Project("Flutter") {
-			b.canary("skia-flutter-autoroll", "Canary-Flutter-PR", "https://github.com/flutter/engine/pull/")
+			b.canary("skia-flutter-autoroll", "Canary-Flutter-PR", "https://github.com/flutter/flutter/pull/")
 			return
 		}
 	}

@@ -25689,7 +25689,7 @@
         "--cq_keyword",
         "Canary-Flutter-PR",
         "--target_project_base_url",
-        "https://github.com/flutter/engine/pull/",
+        "https://github.com/flutter/flutter/pull/",
         "--repo",
         "<(REPO)",
         "--revision",
