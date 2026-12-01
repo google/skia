@@ -134,9 +134,13 @@ void* sk_fmmap(FILE* f, size_t* length) {
 }
 
 size_t sk_qread(FILE* file, void* buffer, size_t count, size_t offset) {
+    SkASSERT(file);
     int fileno = sk_fileno(file);
+    if (fileno < 0) {
+        return SIZE_MAX;
+    }
     HANDLE fileHandle = (HANDLE)_get_osfhandle(fileno);
-    if (INVALID_HANDLE_VALUE == file) {
+    if (INVALID_HANDLE_VALUE == fileHandle) {
         return SIZE_MAX;
     }
 
