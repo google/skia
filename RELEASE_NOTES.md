@@ -2,6 +2,51 @@ Skia Graphics Release Notes
 
 This file includes a list of high level updates for each milestone release.
 
+Milestone 160
+-------------
+  * `kBGR_888x_SkColorType` has been added. It has the same memory layout as `kBGRA_8888_SkColorType`, but the 4th byte is ignored and alpha is always treated as opaque (just as `kRGB_888x_SkColorType` relates to `kRGBA_8888_SkColorType`). It is supported by the CPU backend, encoders, Ganesh (GL, Vulkan, Metal, Direct3D, and Mock), and Graphite.
+  * In Ganesh, an error during a flush (e.g., a failed resource allocation, or a failed render task or submit) is now fatal: rendering stops at the first failure and the `GrDirectContext` is abandoned. The flush still reports failure (`fSuccess == false`, `GrSemaphoresSubmitted::kNo`) and the `GrFlushInfo` submitted/finished procs are still called, but any requested semaphores and surface state changes are not applied. Clients should check `GrDirectContext::abandoned()` after a failed flush and recreate the context. Flushes that fail only because semaphores were requested on a backend without semaphore support still return false without abandoning the context. Likewise, flushes that fail only because a promise image's fulfill proc did not provide a usable texture are not fatal: the flush's rendering work is dropped and the flush reports failure, but the context is not abandoned and the `GrFlushInfo`'s requests (e.g., semaphores) are still honored.
+  * Added `oomed()` to `skgpu::graphite::Context`, which returns true if the underlying backend device reports an out-of-memory error. Subsequent calls will return false until another OOM error occurs. This matches the same behavior as `GrDirectContext::oomed()`.
+  * Removed the unused `disable_dual_source_blending_support` (`DISABLE_DUAL_SOURCE_BLENDING_SUPPORT`),
+    `emulate_abs_int_function` (`EMULATE_ABS_INT_FUNCTION`),
+    `remove_pow_with_constant_exponent` (`REMOVE_POW_WITH_CONSTANT_EXPONENT`),
+    `rewrite_do_while_loops` (`REWRITE_DO_WHILE_LOOPS`), and
+    `unfold_short_circuit_as_ternary_operation` (`UNFOLD_SHORT_CIRCUIT_AS_TERNARY_OPERATION`)
+    driver bug workarounds from `GrDriverBugWorkarounds` and `GrDriverBugWorkaroundType`, along with
+    their corresponding SkSL GLSL code generation paths.
+  * `SkTextBlob::getIntercepts()`, `SkOverdrawColorFilter::MakeWithSkColors()`,
+    `SkStrikeRef::getWidthsStrided()`, and `SkRuntimeEffect::makeColorFilter()` (children + count
+    form) now have overloads that take `SkSpan` instead of raw pointers (for `getIntercepts()`, the
+    `bounds` argument), so buffer sizes are checked. The existing pointer-based overloads are
+    deprecated; they remain available and forward to the new `SkSpan` overloads, but clients should
+    migrate to the `SkSpan` versions. Note that C-style array arguments still select the
+    pointer-based overloads.
+  * `SkImages::PromiseTextureFromYUVA()` (Ganesh) now has an overload that takes its
+    `textureContexts` as an `SkSpan`; the span must contain at least one context per plane, and this
+    is now enforced at runtime. The existing pointer-based overload is deprecated; it remains
+    available and forwards to the new `SkSpan` overload, but clients should migrate to the `SkSpan`
+    version. Note that C-style array arguments still select the pointer-based overload.
+  * `SkMatrix::getMinMaxScales()` and the multi-child `SkImageFilters::RuntimeShader()` factories now
+    have overloads that take `SkSpan` instead of raw pointers (`RuntimeShader()` takes
+    `SkSpan<const std::string_view>` child shader names and `SkSpan<const sk_sp<SkImageFilter>>`
+    inputs instead of two arrays plus a count), so buffer sizes are checked. The
+    `SkRuntimeEffect::makeShader()` overload that takes an `sk_sp<SkShader>` array plus a count is
+    deprecated in favor of the existing `SkSpan<const SkRuntimeEffect::ChildPtr>` overload. The
+    pointer-based overloads remain available and forward to the `SkSpan` overloads, but clients
+    should migrate to the `SkSpan` versions. Note that C-style array arguments still select the
+    pointer-based overloads. The `SkSpan` `RuntimeShader()` factories return nullptr if
+    `childShaderNames` and `inputs` have different sizes; passing a trailing count to them is a
+    compile error.
+  * `GrYUVABackendTextures` now has a constructor that takes its plane textures as an `SkSpan`, and
+    `SkJpegGainmapEncoder::MakeMPF()` now has an overload that takes its images as an `SkSpan`
+    (without a separate count), so buffer sizes are checked. The existing pointer-based overloads are
+    deprecated; they remain available and forward to the new `SkSpan` overloads, but clients should
+    migrate to the `SkSpan` versions. Note that a C-style array of `GrBackendTexture` still selects
+    the pointer-based `GrYUVABackendTextures` constructor.
+  * Added 8, 10, 12, and 16-bit variants across Full and Limited ranges for all SkYUVColorSpace formats (Rec601, Rec709, BT2020, FCC, SMPTE240, YDZDX, GBR, and YCgCo). Non-bit-depth enum names are preserved as aliases to their 8-bit counterparts.
+
+* * *
+
 Milestone 159
 -------------
   * SkYUVAInfo::PlaneConfig::kYUYV, a packed 4:2:2 single-plane YUV config, now holds one 4-channel texel per 2x1 block of pixels (previously one 2-channel texel per pixel): channels 0..3 hold (Y0, U, Y1, V) for each pixel pair, at half the image's horizontal texel dimensions. This matches the documented DXGI view alias for packed 10-bit 4:2:2 textures (e.g. DXGI_FORMAT_Y210 viewed as R16G16B16A16_UNORM, or the GL_RGBA16_EXT image ANGLE exposes for such client buffers), so such textures can be wrapped in SkImages via the existing YUVA machinery. The config is guarded by SK_ENABLE_YUVA_PACKED_422, which is off by default; embedders opt in via SkUserConfig.h.
