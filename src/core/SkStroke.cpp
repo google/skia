@@ -1219,9 +1219,10 @@ bool SkPathStroker::cubicStroke(const SkPoint cubic[4], SkQuadConstruct* quadPts
 #endif
     if (++fRecursionDepth > kRecursiveLimits[fFoundTangents]) {
         DEBUG_CUBIC_RECURSION_TRACK_DEPTH(fRecursionDepth);
-        // If we stop making progress, just emit a line and move on
+        // If we stop making progress, just emit a line and move on.
+        // Intentionally do not decrement fRecursionDepth so sibling branches also bail out
+        // in O(depth) instead of traversing O(2^24) nodes. fRecursionDepth is reset in init().
         addDegenerateLine(quadPts);
-        --fRecursionDepth;
         return true;
     }
     SkQuadConstruct half;
@@ -1267,9 +1268,10 @@ bool SkPathStroker::conicStroke(const SkConic& conic, SkQuadConstruct* quadPts) 
             fRecursionDepth + 1));
 #endif
     if (++fRecursionDepth > kRecursiveLimits[kConic_RecursiveLimit]) {
-        // If we stop making progress, just emit a line and move on
+        // If we stop making progress, just emit a line and move on.
+        // Intentionally do not decrement fRecursionDepth so sibling branches also bail out
+        // in O(depth) instead of traversing O(2^16) nodes. fRecursionDepth is reset in init().
         addDegenerateLine(quadPts);
-        --fRecursionDepth;
         return true;
     }
     SkQuadConstruct half;
@@ -1313,9 +1315,10 @@ bool SkPathStroker::quadStroke(const SkPoint quad[3], SkQuadConstruct* quadPts) 
             fRecursionDepth + 1));
 #endif
     if (++fRecursionDepth > kRecursiveLimits[kQuad_RecursiveLimit]) {
-        // If we stop making progress, just emit a line and move on
+        // If we stop making progress, just emit a line and move on.
+        // Intentionally do not decrement fRecursionDepth so sibling branches also bail out
+        // in O(depth) instead of traversing O(2^16) nodes. fRecursionDepth is reset in init().
         addDegenerateLine(quadPts);
-        --fRecursionDepth;
         return true;
     }
     SkQuadConstruct half;

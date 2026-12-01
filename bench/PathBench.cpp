@@ -957,6 +957,8 @@ protected:
 public:
     ConicBench_TinyError() : fName("conic-tinyerror") {}
 
+    bool isSuitableFor(Backend backend) override { return backend == Backend::kNonRendering; }
+
 protected:
     const char* onGetName() override { return fName.c_str(); }
 
