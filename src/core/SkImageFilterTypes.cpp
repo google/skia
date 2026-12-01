@@ -54,6 +54,26 @@ namespace {
 // input image when using a strict roundOut.
 static constexpr float kRoundEpsilon = 1e-3f;
 
+// Returns true if all edges of 'r' are within the range where float-based sampling analysis (and
+// the GPU's float evaluation of the sample coordinates it models) can be trusted,
+// i.e. (-2^22, 2^22). Non-finite values are reported as not within range. The bound reflects two
+// requirements:
+//
+//  - The CPU analysis in analyzeBounds() needs integer dst edges to convert to float exactly, so
+//    that QuadContainsRectMask()'s recentering on the dst's center is also exact. That holds up to
+//    2^24. The 1/2px sample inset and kRoundEpsilon are applied (via 'tol') after recentering, to
+//    small values, so they don't require a tighter bound.
+//  - The GPU computes sample coordinates in float as well, and depending on the backend, may
+//    evaluate them at layer-space magnitudes (e.g. local coords derived from the inverse of an
+//    AutoSurface's origin translation before the image's translation is removed). In
+//    [2^23, 2^24) the float step size is 1, which can erase the 1/2px pixel center offset and
+//    select a texel outside the subset. Below 2^22 the step size is at most 1/4, keeping the
+//    error within 1/8px, which nearest-neighbor sampling tolerates.
+bool is_within_safe_float_range(const SkRect& r) {
+    static constexpr float kMaxSafeCoord = 4194304.f; // 2^22
+    return all(abs(skvx::float4::Load(&r.fLeft)) < kMaxSafeCoord);
+}
+
 std::pair<bool, bool> are_axes_nearly_integer_aligned(const LayerSpace<SkMatrix>& m,
                                                       LayerSpace<SkIPoint>* out=nullptr) {
     float invW  = sk_ieee_float_divide(1.f, m.rc(2,2));
@@ -828,15 +848,41 @@ SkEnumBitMask<FilterResult::BoundsAnalysis> FilterResult::analyzeBounds(
     if (hasPixelPadding) {
         safeImageBounds.outset(kLayerPadding, kLayerPadding);
     }
-    // Inset the dst by 1/2 px to represent where shader sampling is evaluated at.
-    pixelCenterBounds.inset(kHalfPixel, kHalfPixel);
 
-    // True if all corners of 'pixelCenterBounds' are on the inside of each edge of
+    // The containment test below, and the GPU's evaluation of the sample coordinates it models, are
+    // performed in float, which is only trustworthy when the coordinates are well within float's
+    // exactly representable range (see is_within_safe_float_range()). Pathological layer-space
+    // coordinates (e.g. near INT32_MAX, where integer outsets of the sample bounds may also have
+    // saturated) can make the dst bounds appear to be contained by the image when they are not
+    // (b/580868051). In that case, conservatively require shader-based tiling. The strict subset
+    // clamping is applied relative to the image so it remains precise and prevents sampling texels
+    // outside the subset.
+    //
+    // NOTE: This check is intentionally placed here rather than at the start of the function:
+    //  - It uses 'pixelCenterBounds' after it's been restricted to the layer bounds (step 1), so
+    //    huge dst bounds that are clipped to an in-range layer are still analyzed normally.
+    //  - Steps 1 and 2 must still run since callers rely on their flags (e.g. kRequiresLayerCrop
+    //    for kDeferred analysis). Out of range, those flags only affect visual results, not
+    //    whether texels outside the subset are sampled.
+    //  - The kCanDrawDirectly early-outs above are geometry-limited and safe at any magnitude, and
+    //    draw() asserts kRequiresShaderTiling is not set when using the transparent padding.
+    if (!is_within_safe_float_range(pixelCenterBounds) ||
+        !is_within_safe_float_range(SkMatrix(netTransform).mapRect(safeImageBounds))) {
+        analysis |= BoundsAnalysis::kRequiresShaderTiling;
+        return analysis;
+    }
+
+    // QuadContainsRectMask() evaluates the test relative to an integer origin near the dst, which
+    // keeps it precise at large (but exactly representable) coordinates. The 1/2px inset that
+    // represents where shader sampling is evaluated is passed as part of 'tol' so that it is also
+    // applied after that recentering.
+    //
+    // True if all pixel centers of 'pixelCenterBounds' are on the inside of each edge of
     // 'safeImageBounds', ordered T,R,B,L.
     skvx::int4 edgeMask = SkRectPriv::QuadContainsRectMask(netM44,
                                                            safeImageBounds,
                                                            pixelCenterBounds,
-                                                           kRoundEpsilon);
+                                                           kHalfPixel + kRoundEpsilon);
     if (!all(edgeMask)) {
         // Sampling outside the image subset occurs, but if the edges that are exceeded are HW
         // edges, then we can avoid using shader-based tiling.
