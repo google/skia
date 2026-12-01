@@ -19,6 +19,7 @@
 #include "include/core/SkScalar.h"
 #include "include/core/SkSurface.h"
 #include "include/core/SkTypes.h"
+#include "include/private/SkFloatingPoint.h"
 #include "src/core/SkRectPriv.h"
 #include "tests/Test.h"
 
@@ -325,13 +326,13 @@ DEF_TEST(Rect_QuadContainsRect, reporter) {
         { "Unsorted rect is contained", /*expect=*/true,
           /*m=*/SkMatrix::I(), /*a=*/{0,0,10,10}, /*b=*/{8,8,2,2}},
 
-        // NOTE: preTranslate(65.f, 0.f) gives enough of a different matrix that the contains()
-        // passes even without the epsilon allowance.
+        // b's top-left corner lies ~0.0005px outside the transformed top edge of 'a', so it fails
+        // without tolerance and passes with tol=0.001f.
         { "Epsilon not contained", /*expect=*/true,
           /*m=*/SkMatrix::MakeAll( 0.984808f, 0.173648f, -98.4808f,
                                   -0.173648f, 0.984808f,  17.3648f,
                                    0.000000f, 0.000000f,   1.0000f)
-                         .preTranslate(65.f, 0.f),
+                         .preTranslate(65.f, 0.0005f),
           /*a=*/{0, 0, 134, 215}, /*b=*/{0, 0, 100, 200}, /*tol=*/0.001f},
     };
 
@@ -392,6 +393,150 @@ DEF_TEST(Rect_QuadContainsRect, reporter) {
         REPORTER_ASSERT(reporter, !SkRectPriv::QuadContainsRect(p, na, {10.f,50.f,20.f,60.f}));
         REPORTER_ASSERT(reporter, !SkRectPriv::QuadContainsRect(p, na, {-1.1f,-1.8f,-1.f,-1.79f}));
         REPORTER_ASSERT(reporter, !SkRectPriv::QuadContainsRect(p, na, {-1.9f,-2.3f,-0.4f,-1.6f}));
+    }
+}
+
+// The edge equations in QuadContainsRectMask() are formed from products of mapped coordinates. When
+// both x and y are large (but still exactly representable) this used to lose enough precision to
+// report sub-pixel or even whole-pixel overreach as contained (see b/580868051). This mirrors how
+// FilterResult::analyzeBounds() uses it: 'a' is the image inset by 1/2px, 'b' is the integer dst
+// bounds, and the 1/2px pixel-center inset is passed as part of 'tol'.
+DEF_TEST(Rect_QuadContainsRect_LargeCoords, reporter) {
+    static constexpr float kTol = 0.5f + 1e-3f;
+    static constexpr int kBases[] = {1 << 14, 1 << 18, 1 << 22, (1 << 24) - 1024};
+    // NOTE: Heights are at least 2 so that 'a' is not empty after the 1/2px inset.
+    static constexpr int kHeights[] = {2, 7};
+    static constexpr int kWidth = 256;
+
+    int numWrong = 0;
+    for (int base : kBases) {
+        for (int dy = 0; dy < 16; ++dy) {
+            for (int dx = 0; dx < 16; ++dx) {
+                for (int h : kHeights) {
+                    const int tx = base + 3 * dx;
+                    const int ty = base + 5 * dy;
+                    const SkM44 m = SkM44::Translate(tx, ty);
+                    const SkRect a = SkRect::MakeWH(kWidth, h).makeInset(0.5f, 0.5f);
+
+                    // The dst exactly matching the image is contained on all edges.
+                    const SkRect exact = SkRect::Make(SkIRect::MakeXYWH(tx, ty, kWidth, h));
+                    skvx::int4 mask = SkRectPriv::QuadContainsRectMask(m, a, exact, kTol);
+                    if (!all(mask == skvx::int4{~0, ~0, ~0, ~0})) {
+                        ++numWrong;
+                    }
+
+                    // A dst extending 1px past the image's right edge would sample outside it.
+                    const SkRect over = SkRect::Make(SkIRect::MakeXYWH(tx, ty, kWidth + 1, h));
+                    mask = SkRectPriv::QuadContainsRectMask(m, a, over, kTol);
+                    if (!all(mask == skvx::int4{~0, 0, ~0, ~0})) {
+                        ++numWrong;
+                    }
+                }
+            }
+        }
+    }
+    REPORTER_ASSERT(reporter, numWrong == 0, "%d incorrect containment results", numWrong);
+
+    // Huge origin-centered 'b' (such as MakeILarge() or a saturated crop) with a small 'a' near
+    // the origin must not collapse 'a' to a degenerate quad and falsely report containment.
+    {
+        const SkM44 id;
+        const SkRect hugeRects[] = {
+            SkRectPriv::MakeLargeS32(),
+            SkRect::MakeLTRB(-SK_MaxS32FitsInFloat, -SK_MaxS32FitsInFloat,
+                              SK_MaxS32FitsInFloat,  SK_MaxS32FitsInFloat),
+            SkRectPriv::MakeLargest(),
+        };
+        const SkRect smallRects[] = {
+            SkRect::MakeXYWH(0.f, 0.f, 1.f, 1.f),
+            SkRect::MakeXYWH(94.f, 1.f, 1.f, 1.f),
+            SkRect::MakeXYWH(0.f, 0.f, 30.f, 30.f),
+            SkRect::MakeXYWH(128.f, 128.f, 128.f, 128.f),
+        };
+        for (const SkRect& huge : hugeRects) {
+            for (const SkRect& small : smallRects) {
+                REPORTER_ASSERT(reporter, !SkRectPriv::QuadContainsRect(id, small, huge, 1e-3f));
+            }
+        }
+    }
+
+    // Large origin-straddling 'b' within (-2^22, 2^22) keeps its recentered coordinates within
+    // (-2^22, 2^22) rather than doubling them toward 2^23, preserving sub-pixel overreach tests.
+    {
+        const SkM44 id;
+        const SkRect b = SkRect::MakeLTRB(-4187197.f, -4136872.f, 4182304.f, 4154604.f);
+        const SkRect aTightRight = SkRect::MakeLTRB(b.fLeft  + 0.5f, b.fTop    + 0.5f,
+                                                    b.fRight - 1.0f, b.fBottom - 0.5f);
+        const skvx::int4 mask = SkRectPriv::QuadContainsRectMask(id, aTightRight, b, kTol);
+        REPORTER_ASSERT(reporter, all(mask == skvx::int4{~0, 0, ~0, ~0}));
+    }
+
+    // Large odd-width integer 'b' straddling 0 must still recenter exactly (an unrounded center
+    // of 0.5 would round both shifted edges inward by 0.5px in [2^23, 2^24)).
+    {
+        const SkM44 id;
+        const SkRect a = SkRect::MakeLTRB(-10000000.f, 0.f, 10000000.f, 10.f);
+        const SkRect bOver = SkRect::MakeLTRB(-10000000.f, 0.f, 10000001.f, 10.f);
+        const skvx::int4 mask = SkRectPriv::QuadContainsRectMask(id, a, bOver, 0.f);
+        REPORTER_ASSERT(reporter, all(mask == skvx::int4{~0, 0, ~0, ~0}));
+    }
+
+    // Tiny sub-pixel 'b' with a slightly negative center must recenter to 0 rather than -1
+    // (which std::floor would produce, collapsing a tiny 'a' near 0).
+    {
+        const SkM44 id;
+        const SkRect a = SkRect::MakeLTRB(-1e-8f, -1e-8f, 1e-8f, 1e-8f);
+        const SkRect b = SkRect::MakeLTRB(-2e-7f, -2e-7f, 1e-7f, 1e-7f);
+        REPORTER_ASSERT(reporter, !SkRectPriv::QuadContainsRect(id, a, b));
+    }
+
+    // Distant or huge one-sided 'b' (and far-translated 'a' vs. MakeLargeS32()) must not pull the
+    // recentering origin far from mapped 'a' and collapse its corners to a degenerate quad.
+    {
+        const SkM44 id;
+        const float kLarge = static_cast<float>(1 << 29);
+
+        // Huge one-sided 'b' in both positive and negative quadrants vs. small 'a'.
+        const SkRect smallA = SkRect::MakeXYWH(0.f, 0.f, 8.f, 8.f);
+        REPORTER_ASSERT(reporter,
+                        all(SkRectPriv::QuadContainsRectMask(id, smallA,
+                                                             SkRect::MakeLTRB(0.f, 0.f,
+                                                                              kLarge, kLarge)) ==
+                            skvx::int4{~0, 0, 0, ~0}));
+        REPORTER_ASSERT(reporter,
+                        all(SkRectPriv::QuadContainsRectMask(id, smallA,
+                                                             SkRect::MakeLTRB(-kLarge, -kLarge,
+                                                                              0.f, 0.f)) ==
+                            skvx::int4{0, ~0, ~0, 0}));
+
+        // Small disjoint 'a' and 'b' far apart (both identity and reflected 'm').
+        const SkRect farB = SkRect::MakeXYWH(1e9f, 1e9f, 10.f, 10.f);
+        REPORTER_ASSERT(reporter,
+                        all(SkRectPriv::QuadContainsRectMask(id, smallA, farB) ==
+                            skvx::int4{~0, 0, 0, ~0}));
+        const SkM44 flipX = SkM44::Scale(-1.f, 1.f);
+        // After flipping X, 'a' spans [-8, 0]x[0, 8] with left/right edges swapped (L at 0, R at -8),
+        // so farB at x=1e9 is outside the mapped L edge (lane 3) and mapped B edge (lane 2).
+        REPORTER_ASSERT(reporter,
+                        all(SkRectPriv::QuadContainsRectMask(flipX, smallA, farB) ==
+                            skvx::int4{~0, ~0, 0, 0}));
+
+        // Small 'a' translated far away via 'm' vs. huge origin-centered 'b'.
+        const SkM44 farTranslate = SkM44::Translate(kLarge, kLarge);
+        REPORTER_ASSERT(reporter,
+                        !SkRectPriv::QuadContainsRect(farTranslate, smallA,
+                                                       SkRectPriv::MakeLargeS32()));
+
+        // Disjoint in X by 1e9, aligned in Y: Y edges must keep full precision.
+        const SkRect aAlignedY = SkRect::MakeXYWH(0.f, 1e6f, 10.f, 100.f);
+        const SkRect bExactY = SkRect::MakeXYWH(1e9f, 1e6f, 10.f, 100.f);
+        const SkRect bOverY = SkRect::MakeXYWH(1e9f, 1e6f, 10.f, 101.f);
+        REPORTER_ASSERT(reporter,
+                        all(SkRectPriv::QuadContainsRectMask(id, aAlignedY, bExactY) ==
+                            skvx::int4{~0, 0, ~0, ~0}));
+        REPORTER_ASSERT(reporter,
+                        all(SkRectPriv::QuadContainsRectMask(id, aAlignedY, bOverY) ==
+                            skvx::int4{~0, 0, 0, ~0}));
     }
 }
 
