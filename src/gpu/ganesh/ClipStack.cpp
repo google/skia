@@ -1291,7 +1291,17 @@ GrClip::PreClipResult ClipStack::preApply(const SkRect& bounds, GrAA aa) const {
             const RawElement& back = fElements.back();
             if (cs.state() == ClipState::kDeviceRect) {
                 SkASSERT(back.clipType() == ClipState::kDeviceRect);
+#if defined(SK_GANESH_LEGACY_FRACTIONAL_NONAA_CLIP_RECT)
                 return {back.shape().rect(), back.aa()};
+#else
+                // Non-AA axis-aligned rects whose inner and outer bounds match are applied as an
+                // integer scissor in apply(); report the same rounded bounds here so callers such
+                // as SurfaceDrawContext::attemptQuadOptimization() match apply().
+                SkRect rect = back.aa() == GrAA::kNo && back.innerBounds() == back.outerBounds()
+                                      ? SkRect::Make(back.outerBounds())
+                                      : back.shape().rect();
+                return {rect, back.aa()};
+#endif
             } else if (cs.state() == ClipState::kDeviceRRect) {
                 SkASSERT(back.clipType() == ClipState::kDeviceRRect);
                 return {back.shape().rrect(), back.aa()};
