@@ -77,6 +77,10 @@ void* SkICUDynamicLib::resolve(const char name[]) {
 
 #else
 
+// ICU major version range for both the libicuuc.so.<ver> SONAME and the <symbol>_<ver> suffix
+constexpr int kMinVer = 44;
+constexpr int kMaxVer = 100;
+
 SkICUDynamicLib::~SkICUDynamicLib() {
     if (fHandle) {
         dlclose(fHandle);
@@ -84,16 +88,18 @@ SkICUDynamicLib::~SkICUDynamicLib() {
 }
 
 bool SkICUDynamicLib::open() {
+    // The unversioned name exists on Android and on Linux only with the ICU dev package
     fHandle = dlopen("libicuuc.so", RTLD_LAZY);
+    // Linux runtime packages ship only libicuuc.so.<ver>; newest first when several coexist
+    for (int ver = kMaxVer; !fHandle && ver >= kMinVer; --ver) {
+        fHandle = dlopen(SkStringPrintf("libicuuc.so.%d", ver).c_str(), RTLD_LAZY);
+    }
     return fHandle != nullptr;
 }
 
 // Upstream ICU appends its major version to every C symbol (unicode/urename.h), and the OS
 // version is unknown at build time, so probe name_44 .. name_100
 void* SkICUDynamicLib::resolve(const char name[]) {
-    static constexpr int kMinVer =  44,
-                         kMaxVer = 100;
-
     // First call performs a search to determine the actual lib version
     // Subsequent calls are pinned to the version found
     const auto search_to = fVersion > 0 ? fVersion : kMaxVer;
