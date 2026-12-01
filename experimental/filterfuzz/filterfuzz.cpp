@@ -4,6 +4,7 @@
 
 #include "include/core/SkGraphics.h"
 #include "tools/flags/CommandLineFlags.h"
+#include <cstdlib>
 
 static DEFINE_int_2(option, o, 0, "An option");
 

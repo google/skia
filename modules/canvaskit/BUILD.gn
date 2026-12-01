@@ -339,7 +339,6 @@ skia_wasm_lib("canvaskit") {
     rebase_path("postamble.js"),
     "-sALLOW_MEMORY_GROWTH",
     "-sDISABLE_EXCEPTION_CATCHING",
-    "-sNODEJS_CATCH_EXIT=0",
     "-sDYNAMIC_EXECUTION=0",
     "-sEXPORT_NAME=CanvasKitInit",
     "-sEXPORTED_FUNCTIONS=[_malloc,_free]",
@@ -351,6 +350,7 @@ skia_wasm_lib("canvaskit") {
     "-sWASM",
     "-sSTRICT=1",
     "-sEXPORTED_RUNTIME_METHODS=HEAP32,HEAPU8,HEAPU16,HEAPU32,HEAPF32",
+    "-sMIN_CHROME_VERSION=87",
 
     # INCOMING_MODULE_JS_API is set to empty by default.
     # https://github.com/emscripten-core/emscripten/blob/8dc91db45bf96c174531006839472a3924d105aa/src/settings.js#L1204
@@ -459,7 +459,6 @@ if (skia_use_bidi) {
       rebase_path("skbidi_bidi.js"),
       "-sALLOW_MEMORY_GROWTH",
       "-sDISABLE_EXCEPTION_CATCHING=1",
-      "-sNODEJS_CATCH_EXIT=0",
       "-sDYNAMIC_EXECUTION=0",
       "-sEXPORT_NAME=SkBidiInit",
       "-sFORCE_FILESYSTEM=0",
@@ -471,6 +470,7 @@ if (skia_use_bidi) {
       "-sEXPORTED_RUNTIME_METHODS=HEAP32,HEAPU8,HEAPU16,HEAPU32,HEAPF32",
       "-sENVIRONMENT=web,worker,node",
       "-sINCOMING_MODULE_JS_API=onRuntimeInitialized,locateFile",
+      "-sMIN_CHROME_VERSION=87",
     ]
 
     defines = [

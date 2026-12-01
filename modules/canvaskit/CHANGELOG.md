@@ -14,6 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
  - `ParagraphStyle.softHyphenString` sets the string drawn at those line breaks.
    Defaults to "-". An empty string draws nothing.
 
+### Changed
+ - We now build and ship with Emscripten 7.0.0 (was 4.0.7). See Emscripten's ChangeLog.md for
+   details.
+
+### Breaking
+ - The minimum supported browser versions are now Firefox 92, Safari 15.4 (inherited from new
+   Emscripten minimums), and Chrome 87 (which we now pin expliclty, lower than the new emscripten
+   default of Chrome 93).
+
 ## [0.42.0] - 2026-08-18
 
 ### Fixed

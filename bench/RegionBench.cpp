@@ -8,6 +8,7 @@
 #include "include/core/SkRegion.h"
 #include "include/core/SkString.h"
 #include "src/core/SkRandom.h"
+#include <vector>
 
 static bool union_proc(SkRegion& a, SkRegion& b) {
     SkRegion result;

@@ -9,7 +9,6 @@ BASE_LINKOPTS = [
     "-s MODULARIZE=1",
     "-s EXPORT_NAME=WebGPUKitInit",
     "-s DISABLE_EXCEPTION_CATCHING=1",  # Disable all exception catching
-    "-s NODEJS_CATCH_EXIT=0",  # We don't have a 'main' so disable exit() catching
     "-s WASM=1",
     "-s USE_WEBGPU=1",
     "-s ASYNCIFY",

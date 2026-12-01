@@ -14,6 +14,7 @@
 #include "include/effects/SkGradient.h"
 #include "src/core/SkRandom.h"
 #include "tools/flags/CommandLineFlags.h"
+#include <vector>
 
 static DEFINE_double(strokeWidth, -1.0, "If set, use this stroke width in RectBench.");
 

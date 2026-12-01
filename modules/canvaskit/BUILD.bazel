@@ -24,7 +24,6 @@ BASE_LINKOPTS = [
     "-sALLOW_MEMORY_GROWTH",
     "-sMODULARIZE",
     "-sDISABLE_EXCEPTION_CATCHING",  # Disable all exception catching
-    "-sNODEJS_CATCH_EXIT=0",  # We don't have a 'main' so disable exit() catching
     "-sWASM",
     "-sMAX_WEBGL_VERSION=2",
     "-sUSE_WEBGL2=1",
@@ -35,6 +34,7 @@ BASE_LINKOPTS = [
     # https://github.com/emscripten-core/emscripten/pull/24079
     "-sEXPORTED_RUNTIME_METHODS=HEAP32,HEAPU8,HEAPU16,HEAPU32,HEAPF32",
     "-sINCOMING_MODULE_JS_API=onRuntimeInitialized,locateFile",
+    "-sMIN_CHROME_VERSION=87",
 ]
 
 RELEASE_OPTS = [

@@ -4475,7 +4475,7 @@ bool GrGLGpu::testSync(GrGLsync sync) {
         case GrGLCaps::FenceType::kSyncObject: {
             constexpr GrGLbitfield kFlags = 0;
             GrGLenum result;
-#if defined(__EMSCRIPTEN__) && __EMSCRIPTEN_major__ < 5
+#if defined(__EMSCRIPTEN__) && __EMSCRIPTEN_MAJOR__ < 5
             GL_CALL_RET(result, ClientWaitSync(sync, kFlags, 0, 0));
 #else
             GL_CALL_RET(result, ClientWaitSync(sync, kFlags, 0));
@@ -4527,7 +4527,7 @@ void GrGLGpu::waitSemaphore(GrSemaphore* semaphore) {
     SkASSERT(semaphore);
     GrGLSemaphore* glSem = static_cast<GrGLSemaphore*>(semaphore);
 
-#if defined(__EMSCRIPTEN__) && __EMSCRIPTEN_major__ < 5
+#if defined(__EMSCRIPTEN__) && __EMSCRIPTEN_MAJOR__ < 5
     constexpr auto kLo = SkTo<GrGLuint>(GR_GL_TIMEOUT_IGNORED & 0xFFFFFFFFull);
     constexpr auto kHi = SkTo<GrGLuint>(GR_GL_TIMEOUT_IGNORED >> 32);
     GL_CALL(WaitSync(glSem->sync(), 0, kLo, kHi));
@@ -4544,7 +4544,7 @@ void GrGLGpu::forcefullyFlushQueries() {
         GrGLsync sync;
         GL_CALL_RET(sync, FenceSync(GR_GL_SYNC_GPU_COMMANDS_COMPLETE, 0));
         if (sync) {
-#if defined(__EMSCRIPTEN__) && __EMSCRIPTEN_major__ < 5
+#if defined(__EMSCRIPTEN__) && __EMSCRIPTEN_MAJOR__ < 5
             GL_CALL(ClientWaitSync(sync, GR_GL_SYNC_FLUSH_COMMANDS_BIT, 0, 0));
 #else
             GL_CALL(ClientWaitSync(sync, GR_GL_SYNC_FLUSH_COMMANDS_BIT, 0));

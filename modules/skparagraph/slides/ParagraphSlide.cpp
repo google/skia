@@ -28,6 +28,7 @@
 #include "tools/flags/CommandLineFlags.h"
 #include "tools/fonts/FontToolUtils.h"
 #include "tools/viewer/ClickHandlerSlide.h"
+#include <cstdlib>
 
 static DEFINE_bool(verboseParagraph, false, "paragraph samples very verbose.");
 
