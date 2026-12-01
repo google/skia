@@ -159,3 +159,38 @@ DEF_TEST(SkJpegXmp_readExtendedXmp, r) {
     REPORTER_ASSERT(r, info.fGainmapRatioMax.fR == 8.f);
     REPORTER_ASSERT(r, info.fDisplayRatioHdr == 16.f);
 }
+
+DEF_TEST(SkJpegXmp_invalidExtendedXmpSize, r) {
+    const std::string standardXmpData = R"(
+            <x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="XMP Core 6.0.0">
+               <rdf:RDF xmlns:xmpNote="http://ns.adobe.com/xmp/note/">
+                  <rdf:Description rdf:about="">
+                     <xmpNote:HasExtendedXMP>$GUID</xmpNote:HasExtendedXMP>
+                  </rdf:Description>
+               </rdf:RDF>
+            </x:xmpmeta>)";
+
+    const std::string extendedXmpData = "<x:xmpmeta/>";
+    SkMD5 md5;
+    md5.write(extendedXmpData.data(), extendedXmpData.length());
+    const SkMD5::Digest digest = md5.finish();
+
+    const std::string standardXmpDataWithHeader = standard_xmp_with_header(digest, standardXmpData);
+    const std::string extendedXmpDataWithHeader =
+            extended_xmp_with_header(digest, 0xffffffff, 0, extendedXmpData);
+
+    std::vector<sk_sp<const SkData>> app1Params;
+    app1Params.push_back(SkData::MakeWithoutCopy(standardXmpDataWithHeader.data(),
+                                                 standardXmpDataWithHeader.length()));
+    app1Params.push_back(SkData::MakeWithoutCopy(extendedXmpDataWithHeader.data(),
+                                                 extendedXmpDataWithHeader.length()));
+
+    // Extended XMP claims 4 GiB but provides only a few bytes. On 64-bit systems
+    // without a memory limit, malloc may succeed lazily before the old length
+    // check, so this catches the OOM regression under constrained memory limits
+    // (e.g. fuzzers or ulimit -v).
+    auto xmp = SkJpegMakeXmp(app1Params);
+    REPORTER_ASSERT(r, xmp);
+    SkGainmapInfo info;
+    REPORTER_ASSERT(r, !xmp->getGainmapInfoHDRGM(&info));
+}

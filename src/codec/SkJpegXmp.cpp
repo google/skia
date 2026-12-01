@@ -141,31 +141,31 @@ static sk_sp<SkData> read_xmp_extended(const std::vector<sk_sp<const SkData>>& d
         return std::get<0>(a) < std::get<0>(b);
     });
 
-    // Stitch the parts together. Fail if we find that they are not contiguous.
-    auto xmpExtendedData = SkData::MakeUninitialized(fullLength);
-    uint8_t* xmpExtendedBase = reinterpret_cast<uint8_t*>(xmpExtendedData->writable_data());
-    uint8_t* xmpExtendedCurrent = xmpExtendedBase;
-    SkMD5 md5;
-    for (const auto& part : parts) {
-        uint32_t currentOffset = static_cast<uint32_t>(xmpExtendedCurrent - xmpExtendedBase);
-        uint32_t partOffset = std::get<0>(part);
-        const sk_sp<const SkData>& partData = std::get<1>(part);
-        // Make sure the data is contiguous and doesn't overflow the buffer.
-        if (partOffset != currentOffset) {
+    // Check that the sorted parts tile [0, fullLength) exactly before allocating,
+    // so a forged fullLength cannot trigger an allocation larger than the input.
+    size_t expectedOffset = 0;
+    for (const auto& [partOffset, partData] : parts) {
+        if (partOffset != expectedOffset) {
             SkCodecPrintf("XMP extension parts not contiguous\n");
             return nullptr;
         }
-        if (partData->size() > fullLength - currentOffset) {
+        if (partData->size() > fullLength - expectedOffset) {
             SkCodecPrintf("XMP extension parts overflow\n");
             return nullptr;
         }
-        memcpy(xmpExtendedCurrent, partData->data(), partData->size());
-        xmpExtendedCurrent += partData->size();
+        expectedOffset += partData->size();
     }
-    // Make sure we wrote the full buffer.
-    if (static_cast<uint32_t>(xmpExtendedCurrent - xmpExtendedBase) != fullLength) {
+    if (expectedOffset != fullLength) {
         SkCodecPrintf("XMP extension did not match full length.\n");
         return nullptr;
+    }
+
+    // Stitch the validated contiguous parts together.
+    auto xmpExtendedData = SkData::MakeUninitialized(fullLength);
+    auto* xmpExtendedBase = static_cast<uint8_t*>(xmpExtendedData->writable_data());
+    SkMD5 md5;
+    for (const auto& [partOffset, partData] : parts) {
+        memcpy(xmpExtendedBase + partOffset, partData->data(), partData->size());
     }
 
     // Make sure the MD5 hash of the extended data matched the GUID.
