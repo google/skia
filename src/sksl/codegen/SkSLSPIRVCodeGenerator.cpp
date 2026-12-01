@@ -506,6 +506,8 @@ private:
 
     SpvId writeTernaryExpression(const TernaryExpression& t, SPIRVBlob& out);
 
+    SpvId writeIndexValue(const Expression& base, const Expression& index, SPIRVBlob& out);
+
     SpvId writeIndexExpression(const IndexExpression& expr, SPIRVBlob& out);
 
     SpvId writeLogicalAnd(const Expression& left, const Expression& right, SPIRVBlob& out);
@@ -3505,7 +3507,7 @@ TArray<SpvId> SPIRVCodeGenerator::getAccessChain(const Expression& expr, SPIRVBl
             }
             // All other index-expressions can be represented as typical access chains.
             TArray<SpvId> chain = this->getAccessChain(*indexExpr.base(), out);
-            chain.push_back(this->writeExpression(*indexExpr.index(), out));
+            chain.push_back(this->writeIndexValue(*indexExpr.base(), *indexExpr.index(), out));
             return chain;
         }
         case Expression::Kind::kFieldAccess: {
@@ -3981,10 +3983,43 @@ SpvId SPIRVCodeGenerator::writeVariableReference(const VariableReference& ref, S
     }
 }
 
+SpvId SPIRVCodeGenerator::writeIndexValue(const Expression& base,
+                                          const Expression& index,
+                                          SPIRVBlob& out) {
+    SpvId indexId = this->writeExpression(index, out);
+    int count = base.type().columns();
+    if (!fProgram->fConfig->fSettings.fClampDynamicIndices || count == Type::kUnsizedArray) {
+        return indexId;
+    }
+    SkASSERT(count > 0);
+    SKSL_INT val;
+    if (ConstantFolder::GetConstantInt(index, &val)) {
+        if (val < 0 || val >= count) {
+            fContext.fErrors->error(index.fPosition,
+                                    "index " + std::to_string(val) + " out of range for '" +
+                                            base.type().displayName() + "'");
+        }
+        return indexId;
+    }
+    const Type& indexType = index.type();
+    SkASSERT(indexType.isInteger());
+    SpvId clampedId = this->nextId(&indexType);
+    this->writeGLSLExtendedInstruction(indexType,
+                                       clampedId,
+                                       /*floatInst=*/NA,
+                                       GLSLstd450SClamp,
+                                       GLSLstd450UClamp,
+                                       TArray<SpvId>{indexId,
+                                                     this->writeLiteral(0, indexType),
+                                                     this->writeLiteral(count - 1, indexType)},
+                                       out);
+    return clampedId;
+}
+
 SpvId SPIRVCodeGenerator::writeIndexExpression(const IndexExpression& expr, SPIRVBlob& out) {
     if (expr.base()->type().isVector()) {
         SpvId base = this->writeExpression(*expr.base(), out);
-        SpvId index = this->writeExpression(*expr.index(), out);
+        SpvId index = this->writeIndexValue(*expr.base(), *expr.index(), out);
         SpvId result = this->nextId(nullptr);
         this->writeInstruction(SpvOpVectorExtractDynamic, this->getType(expr.type()), result, base,
                                index, out);

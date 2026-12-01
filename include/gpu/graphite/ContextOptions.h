@@ -246,6 +246,12 @@ struct SK_API ContextOptions {
      bool fAvoidDepthMode = false;
 
     /**
+     * If true, dynamic indices into fixed-size arrays, matrices, and vectors are clamped to
+     * [0, count - 1] during SPIR-V code generation.
+     */
+    bool fClampDynamicIndices = false;
+
+    /**
      * Private options that are only meant for testing within Skia's tools.
      */
     ContextOptionsPriv* fOptionsPriv = nullptr;

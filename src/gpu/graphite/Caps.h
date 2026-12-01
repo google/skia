@@ -472,6 +472,8 @@ public:
 
     bool setBackendLabels() const { return fSetBackendLabels; }
 
+    bool clampDynamicIndices() const { return fClampDynamicIndices; }
+
     GpuStatsFlags supportedGpuStats() const { return fSupportedGpuStats; }
 
 protected:
@@ -587,6 +589,8 @@ protected:
     bool fRequireOrderedRecordings = false;
 
     bool fSetBackendLabels = false;
+
+    bool fClampDynamicIndices = false;
 
 private:
     // Validates format support and calls onGetDefaultTextureInfo if it would be valid, returning

@@ -48,6 +48,7 @@
 #include "tools/GpuToolUtils.h"
 
 #if defined(SK_GANESH)
+#include "include/gpu/ganesh/GrContextOptions.h"
 #include "include/gpu/ganesh/GrDirectContext.h"
 #include "include/gpu/ganesh/SkSurfaceGanesh.h"
 #include "src/gpu/ganesh/GrCaps.h"
@@ -77,9 +78,12 @@ struct SkIPoint;
 
 #if defined(SK_GRAPHITE)
 #include "include/gpu/graphite/Context.h"
+#include "include/gpu/graphite/ContextOptions.h"
 #include "include/gpu/graphite/Recorder.h"
 #include "include/gpu/graphite/Recording.h"
 #include "include/gpu/graphite/Surface.h"
+#include "src/gpu/graphite/Caps.h"
+#include "src/gpu/graphite/ContextPriv.h"
 #include "src/gpu/graphite/Surface_Graphite.h"
 
 struct GraphiteInfo {
@@ -2209,3 +2213,90 @@ DEF_TEST(SkRuntimeShader_InlinerSymbolTableLifetime, r) {
             "}",
             SkRuntimeEffectPriv::ES3Options());
 }
+
+#if defined(SK_GANESH) || defined(SK_GRAPHITE)
+static void test_clamp_dynamic_index(skiatest::Reporter* r,
+                                     SkSurface* surface,
+                                     const std::function<void()>& submit = nullptr) {
+    REPORTER_ASSERT(r, surface);
+    if (!surface) {
+        return;
+    }
+    auto [effect, err] = SkRuntimeEffect::MakeForShader(SkString(R"(
+        #version 300
+        uniform float4 u_arr[2];
+        uniform int u_idx;
+        half4 main(float2 p) { return half4(u_arr[u_idx]); }
+    )"));
+    REPORTER_ASSERT(r, effect, "%s", err.c_str());
+    if (!effect) {
+        return;
+    }
+    const SkV4 colors[2] = {{1, 0, 0, 1}, {0, 1, 0, 1}};
+    for (auto [idx, expected] :
+         {std::pair{-10, SK_ColorRED}, {0, SK_ColorRED}, {1, SK_ColorGREEN}, {10, SK_ColorGREEN}}) {
+        SkRuntimeEffectBuilder builder(effect);
+        builder.uniform("u_arr").set(colors, 2);
+        builder.uniform("u_idx") = idx;
+        SkPaint paint;
+        paint.setShader(builder.makeShader());
+        surface->getCanvas()->clear(SK_ColorBLACK);
+        surface->getCanvas()->drawPaint(paint);
+        if (submit) {
+            submit();
+        }
+        SkBitmap bm;
+        bm.allocN32Pixels(4, 4);
+        REPORTER_ASSERT(r, surface->readPixels(bm, 0, 0));
+        REPORTER_ASSERT(r, bm.getColor(0, 0) == expected);
+    }
+}
+#endif
+
+#if defined(SK_GANESH)
+static void enable_clamp_dynamic_indices_ganesh(GrContextOptions* options) {
+    options->fClampDynamicIndices = true;
+}
+
+DEF_GANESH_TEST_FOR_CONTEXTS(SkRuntimeEffectClampDynamicIndex_GaneshVulkan,
+                             &skiatest::IsVulkanContextType,
+                             r,
+                             ctxInfo,
+                             enable_clamp_dynamic_indices_ganesh,
+                             CtsEnforcement::kNextRelease) {
+    GrDirectContext* dContext = ctxInfo.directContext();
+    REPORTER_ASSERT(r, dContext->priv().options().fClampDynamicIndices);
+    SkImageInfo info = SkImageInfo::Make(4, 4, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
+    sk_sp<SkSurface> surface = SkSurfaces::RenderTarget(dContext, skgpu::Budgeted::kNo, info);
+    test_clamp_dynamic_index(r, surface.get());
+}
+#endif
+
+#if defined(SK_GRAPHITE)
+static void enable_clamp_dynamic_indices_graphite(skgpu::graphite::ContextOptions* options) {
+    options->fClampDynamicIndices = true;
+}
+
+DEF_CONDITIONAL_GRAPHITE_TEST_FOR_CONTEXTS(SkRuntimeEffectClampDynamicIndex_GraphiteVulkan,
+                                           skiatest::IsVulkanContextType,
+                                           r,
+                                           context,
+                                           /*testContext*/,
+                                           /*options*/,
+                                           enable_clamp_dynamic_indices_graphite,
+                                           /*condition=*/true,
+                                           CtsEnforcement::kNextRelease) {
+    REPORTER_ASSERT(r, context->priv().caps()->clampDynamicIndices());
+    auto recorder = context->makeRecorder();
+    SkImageInfo info = SkImageInfo::Make(4, 4, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
+    sk_sp<SkSurface> surface = SkSurfaces::RenderTarget(recorder.get(), info);
+    test_clamp_dynamic_index(r, surface.get(), [&]() {
+        if (auto recording = recorder->snap()) {
+            skgpu::graphite::InsertRecordingInfo insertInfo;
+            insertInfo.fRecording = recording.get();
+            context->insertRecording(insertInfo);
+            context->submit(skgpu::graphite::SyncToCpu::kYes);
+        }
+    });
+}
+#endif

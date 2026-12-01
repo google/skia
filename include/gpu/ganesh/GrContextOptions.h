@@ -247,6 +247,12 @@ struct SK_API GrContextOptions {
     bool fSharpenMipmappedTextures = true;
 
     /**
+     * If true, dynamic indices into fixed-size arrays, matrices, and vectors are clamped to
+     * [0, count - 1] during SPIR-V code generation.
+     */
+    bool fClampDynamicIndices = false;
+
+    /**
      * Some ES3 contexts report the ES2 external image extension, but not the ES3 version.
      * If support for external images is critical, enabling this option will cause Ganesh to limit
      * shaders to the ES2 shading language in that situation.
