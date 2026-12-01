@@ -9,7 +9,15 @@ import("icu.gni")
 
 if (skia_use_system_icu) {
   system("icu") {
-    libs = [ "icuuc" ]
+    if (is_android) {
+      # The NDK exposes ICU4C only as libicu.so from API 31 (NDK headers reject
+      # older ndk_api at compile time); libicuuc.so is private to the platform.
+      # No ndk_api assert: gn_to_bp.py and official builds evaluate this file
+      # with the default ndk_api
+      libs = [ "icu" ]
+    } else {
+      libs = [ "icuuc" ]
+    }
     defines = [ "U_USING_ICU_NAMESPACE=0" ]
   }
 } else {

@@ -7,7 +7,10 @@
 
 #include "include/core/SkString.h"
 #include "include/core/SkTypes.h"
+#include "include/private/SkTo.h"
 #include "modules/skunicode/src/SkUnicode_icupriv.h"
+
+#include <array>
 
 #if defined(SK_BUILD_FOR_WIN)
 #include "src/core/SkLeanWindows.h"
@@ -31,38 +34,44 @@ public:
     SkICUDynamicLib() = default;
     SkICUDynamicLib(const SkICUDynamicLib&) = delete;
     SkICUDynamicLib& operator=(const SkICUDynamicLib&) = delete;
-    ~SkICUDynamicLib();
+    ~SkICUDynamicLib() { this->close(); }
 
-    bool open();
+    // Closes the current library and opens the next platform candidate; false when none is left
+    bool openNext();
     void* resolve(const char name[]);
+    std::unique_ptr<SkICULib> makeLib();
 
     // Resolved function pointers live for the whole process, so the library must stay loaded
     void keepLoaded() { fHandle = nullptr; }
 
 private:
+#if !defined(SK_BUILD_FOR_WIN)
+    bool open(const char name[], bool versionedSymbols);
+#endif
+    void close();
+
+    size_t fNext = 0;
 #if defined(SK_BUILD_FOR_WIN)
     HMODULE fHandle = nullptr;
 #else
     void* fHandle = nullptr;
+    bool fVersionedSymbols = false;
     int fVersion = -1;
 #endif
 };
 
 #if defined(SK_BUILD_FOR_WIN)
 
-SkICUDynamicLib::~SkICUDynamicLib() {
-    if (fHandle) {
-        FreeLibrary(fHandle);
-    }
-}
-
 // Windows 10 1703 added ICU as icuuc.dll (common) + icuin.dll (i18n); 1903 merged both into
 // icu.dll. We need only common, so icuuc.dll covers pre-1903 systems. Source:
 // https://learn.microsoft.com/windows/win32/intl/international-components-for-unicode--icu-
+constexpr std::array kLibNames = {L"icu.dll", L"icuuc.dll"};
+
 // LOAD_LIBRARY_SEARCH_SYSTEM32 skips the app dir and PATH, so a same-named DLL cannot replace it
-bool SkICUDynamicLib::open() {
-    for (const wchar_t* name : {L"icu.dll", L"icuuc.dll"}) {
-        fHandle = LoadLibraryExW(name, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+bool SkICUDynamicLib::openNext() {
+    this->close();
+    while (fNext < kLibNames.size()) {
+        fHandle = LoadLibraryExW(kLibNames[fNext++], nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (fHandle) {
             return true;
         }
@@ -70,7 +79,15 @@ bool SkICUDynamicLib::open() {
     return false;
 }
 
-// Windows ICU exports plain names (u_isspace), unlike upstream builds on POSIX (u_isspace_74)
+void SkICUDynamicLib::close() {
+    if (fHandle) {
+        FreeLibrary(fHandle);
+        fHandle = nullptr;
+    }
+}
+
+// Windows ICU, like the NDK libicu.so, exports plain names (u_isspace), unlike upstream builds
+// (u_isspace_74)
 void* SkICUDynamicLib::resolve(const char name[]) {
     return reinterpret_cast<void*>(GetProcAddress(fHandle, name));
 }
@@ -81,25 +98,63 @@ void* SkICUDynamicLib::resolve(const char name[]) {
 constexpr int kMinVer = 44;
 constexpr int kMaxVer = 100;
 
-SkICUDynamicLib::~SkICUDynamicLib() {
-    if (fHandle) {
-        dlclose(fHandle);
+struct SkICULibName {
+    const char* name;
+    bool versionedSymbols;  // exports carry the ICU major version suffix, e.g. ubrk_open_74
+};
+
+#if defined(SK_BUILD_FOR_ANDROID)
+// libicu.so is the public NDK ICU (API 31+) with unsuffixed exports. libicuuc.so is private to
+// the platform: linker namespaces hide it from apps, but platform builds can still load it
+constexpr std::array kLibNames = {SkICULibName{"libicu.so", false},
+                                  SkICULibName{"libicuuc.so", true}};
+#else
+// On Linux the unversioned name exists only with the ICU dev package
+constexpr std::array kLibNames = {SkICULibName{"libicuuc.so", true}};
+#endif
+
+bool SkICUDynamicLib::openNext() {
+    this->close();
+    while (fNext < kLibNames.size()) {
+        const SkICULibName& lib = kLibNames[fNext++];
+        if (this->open(lib.name, lib.versionedSymbols)) {
+            return true;
+        }
     }
+#if !defined(SK_BUILD_FOR_ANDROID)
+    // Without the ICU dev package Linux ships only libicuuc.so.<ver>; newest first when several
+    // coexist. Android has no versioned ICU SONAMEs, so probing them there only wastes dlopen calls
+    while (fNext < kLibNames.size() + (kMaxVer - kMinVer + 1)) {
+        const int ver = kMaxVer - SkToInt(fNext++ - kLibNames.size());
+        if (this->open(SkStringPrintf("libicuuc.so.%d", ver).c_str(), true)) {
+            return true;
+        }
+    }
+#endif
+    return false;
 }
 
-bool SkICUDynamicLib::open() {
-    // The unversioned name exists on Android and on Linux only with the ICU dev package
-    fHandle = dlopen("libicuuc.so", RTLD_LAZY);
-    // Linux runtime packages ship only libicuuc.so.<ver>; newest first when several coexist
-    for (int ver = kMaxVer; !fHandle && ver >= kMinVer; --ver) {
-        fHandle = dlopen(SkStringPrintf("libicuuc.so.%d", ver).c_str(), RTLD_LAZY);
-    }
+bool SkICUDynamicLib::open(const char name[], bool versionedSymbols) {
+    fHandle = dlopen(name, RTLD_LAZY);
+    fVersionedSymbols = versionedSymbols;
+    fVersion = -1;
     return fHandle != nullptr;
 }
 
-// Upstream ICU appends its major version to every C symbol (unicode/urename.h), and the OS
-// version is unknown at build time, so probe name_44 .. name_100
+void SkICUDynamicLib::close() {
+    if (fHandle) {
+        dlclose(fHandle);
+        fHandle = nullptr;
+    }
+}
+
 void* SkICUDynamicLib::resolve(const char name[]) {
+    if (!fVersionedSymbols) {
+        return dlsym(fHandle, name);
+    }
+
+    // Upstream ICU appends its major version to every C symbol (unicode/urename.h), and the OS
+    // version is unknown at build time, so probe name_44 .. name_100
     // First call performs a search to determine the actual lib version
     // Subsequent calls are pinned to the version found
     const auto search_to = fVersion > 0 ? fVersion : kMaxVer;
@@ -123,19 +178,11 @@ void* SkICUDynamicLib::resolve(const char name[]) {
 
 #endif
 
-}  // namespace
-
-std::unique_ptr<SkICULib> SkLoadICULib() {
-    SkICUDynamicLib icu;
-    if (!icu.open()) {
-        SkDEBUGF("ICU loader: failed to open the system ICU library.\n");
-        return nullptr;
-    }
-
+std::unique_ptr<SkICULib> SkICUDynamicLib::makeLib() {
     bool resolved_required_syms = true;
 
     auto resolve_sym = [&](const char name[], bool required = false) -> void* {
-        void* addr = icu.resolve(name);
+        void* addr = this->resolve(name);
         if (!addr && required) {
             resolved_required_syms = false;
         }
@@ -159,10 +206,23 @@ std::unique_ptr<SkICULib> SkLoadICULib() {
     *(void**)(&lib.f_ubrk_getLocaleByType) = resolve_sym("ubrk_getLocaleByType");
 
     if (!resolved_required_syms || (!lib.f_ubrk_clone_ && !lib.f_ubrk_safeClone_)) {
-        SkDEBUGF("ICU loader: failed to resolve required symbols.");
+        SkDEBUGF("ICU loader: failed to resolve required symbols.\n");
         return nullptr;
     }
-
-    icu.keepLoaded();
     return std::make_unique<SkICULib>(lib);
+}
+
+}  // namespace
+
+// A library missing required symbols does not end the search: the next candidate may be complete
+std::unique_ptr<SkICULib> SkLoadICULib() {
+    SkICUDynamicLib icu;
+    while (icu.openNext()) {
+        if (auto lib = icu.makeLib()) {
+            icu.keepLoaded();
+            return lib;
+        }
+    }
+    SkDEBUGF("ICU loader: failed to load the system ICU library.\n");
+    return nullptr;
 }
