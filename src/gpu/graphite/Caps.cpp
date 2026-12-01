@@ -43,6 +43,17 @@ void Caps::setDefaultShaderCaps() {
 }
 
 void Caps::finishInitialization(const ContextOptions& options) {
+    // Graphite's compute work assumes the minimum limits, so compute is only enabled when the
+    // device meets them. Subgroup support is optional and tracked separately.
+    fComputeSupport = fComputeSupport &&
+                      fMaxComputeInvocationsPerWorkgroup >= kMinComputeInvocationsPerWorkgroup &&
+                      fMaxComputeWorkgroupSize.fWidth >= kMinComputeWorkgroupSizeX &&
+                      fMaxComputeWorkgroupStorageSize >= kMinComputeWorkgroupStorageSize;
+    // Subgroups are only exposed in compute shaders.
+    fShaderCaps->fSubgroupSupport = fShaderCaps->fSubgroupSupport && fComputeSupport;
+    fShaderCaps->fSubgroupMaximalReconvergence =
+            fShaderCaps->fSubgroupMaximalReconvergence && fShaderCaps->fSubgroupSupport;
+
     fCapabilities->initSkCaps(fShaderCaps.get());
 
     fMaxInternalSampleCount = options.fInternalMultisampleCount;
@@ -85,6 +96,8 @@ void Caps::finishInitialization(const ContextOptions& options) {
             fResourceBindingReqs.fMaxFallbackTextureSize *
             kBytesPerTexel;
 }
+
+bool Caps::subgroupSupport() const { return fShaderCaps->fSubgroupSupport; }
 
 sk_sp<SkCapabilities> Caps::capabilities() const { return fCapabilities; }
 

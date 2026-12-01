@@ -40,7 +40,7 @@ using namespace skgpu::graphite;
 using namespace skiatest::graphite;
 
 // These tests run the SkSL subgroup builtins and intrinsics on the GPU. They're skipped when the
-// context doesn't report SkSL::ShaderCaps::fSubgroupSupport.
+// context doesn't report Caps::subgroupSupport().
 //
 // Subgroup size and layout are implementation-defined. The size can change between dispatches,
 // invocations aren't guaranteed to be assigned to subgroups contiguously by
@@ -367,7 +367,7 @@ void run_subgroup_test(skiatest::Reporter* reporter,
                        const std::vector<uint32_t>& input,
                        const std::string& body,
                        const ExpectedFn& expected) {
-    if (!context->priv().caps()->shaderCaps()->fSubgroupSupport) {
+    if (!context->priv().caps()->subgroupSupport()) {
         return;
     }
     SubgroupTestStep step(type, input, body);
@@ -609,5 +609,29 @@ DEF_SUBGROUP_TEST(SubgroupShuffleTest, reporter, context, testContext) {
                                   return input[source->second];
                               });
         }
+    }
+}
+
+// Graphite only enables compute when the device meets Caps' minimum compute limits. Subgroup
+// support is optional on top of compute, and is never exposed when compute is disabled.
+DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(ComputeSupportRequirementsTest,
+                                   reporter,
+                                   context,
+                                   CtsEnforcement::kNever) {
+    const Caps* caps = context->priv().caps();
+    const bool subgroupSupport = caps->subgroupSupport();
+    REPORTER_ASSERT(reporter, subgroupSupport == caps->shaderCaps()->fSubgroupSupport);
+    REPORTER_ASSERT(reporter, !subgroupSupport || caps->computeSupport());
+    REPORTER_ASSERT(reporter,
+                    !caps->shaderCaps()->fSubgroupMaximalReconvergence || subgroupSupport);
+    if (caps->computeSupport()) {
+        REPORTER_ASSERT(reporter,
+                        caps->maxComputeInvocationsPerWorkgroup() >=
+                                Caps::kMinComputeInvocationsPerWorkgroup);
+        REPORTER_ASSERT(reporter,
+                        caps->maxComputeWorkgroupSize().fWidth >= Caps::kMinComputeWorkgroupSizeX);
+        REPORTER_ASSERT(
+                reporter,
+                caps->maxComputeWorkgroupStorageSize() >= Caps::kMinComputeWorkgroupStorageSize);
     }
 }
