@@ -7,15 +7,24 @@
 
 #include "tests/Test.h"
 
+#include "include/gpu/graphite/BackendTexture.h"
 #include "include/gpu/graphite/Context.h"
 #include "include/gpu/graphite/Recorder.h"
 #include "include/gpu/graphite/Recording.h"
 #include "src/gpu/graphite/Caps.h"
+#include "src/gpu/graphite/ComputePipeline.h"
 #include "src/gpu/graphite/ContextPriv.h"
 #include "src/gpu/graphite/RecorderPriv.h"
 #include "src/gpu/graphite/RecordingPriv.h"
+#include "src/gpu/graphite/ResourceProvider.h"
+#include "src/gpu/graphite/Sampler.h"
+#include "src/gpu/graphite/Texture.h"
 #include "src/gpu/graphite/buffer/Buffer.h"
 #include "src/gpu/graphite/buffer/BufferManager.h"
+#include "src/gpu/graphite/buffer/UploadBufferManager.h"
+
+#include <cstddef>
+#include <memory>
 
 namespace skgpu::graphite {
 namespace {
@@ -23,6 +32,69 @@ namespace {
 static bool is_offset_aligned(size_t offset, size_t alignment) {
     return 0 == (offset & (alignment - 1));
 }
+
+// A Buffer whose mapped storage is allocated from the C++ heap (PartitionAlloc when enabled),
+// matching software backends like SwiftShader so DanglingPointerDetector can catch stale
+// mapped pointers after unmap/destruction.
+class HeapBackedBuffer final : public Buffer {
+public:
+    HeapBackedBuffer(const SharedContext* sharedContext,
+                     size_t size,
+                     AccessPattern accessPattern,
+                     std::string_view label)
+            : Buffer(sharedContext, size, Protected::kNo, label) {
+        if (accessPattern == AccessPattern::kHostVisible) {
+            // Pre-map host-visible buffers at creation, matching async-map backends like Dawn
+            // where Buffer::map() asserts the buffer is already mapped.
+            this->onMap();
+        }
+    }
+
+private:
+    void onMap() override {
+        fStorage = std::make_unique<std::byte[]>(this->size());
+        fMapPtr = fStorage.get();
+    }
+    void onUnmap() override {
+        fMapPtr = nullptr;
+        fStorage.reset();
+    }
+    void freeGpuData() override {
+        fMapPtr = nullptr;
+        fStorage.reset();
+    }
+
+    std::unique_ptr<std::byte[]> fStorage;
+};
+
+class HeapBufferResourceProvider final : public ResourceProvider {
+public:
+    HeapBufferResourceProvider(SharedContext* sharedContext, SingleOwner* singleOwner)
+            : ResourceProvider(sharedContext,
+                               singleOwner,
+                               /*recorderID=*/1,
+                               /*resourceBudget=*/1 << 20) {}
+
+private:
+    sk_sp<Buffer> createBuffer(size_t size,
+                               BufferType,
+                               AccessPattern accessPattern,
+                               std::string_view label) override {
+        return sk_sp<Buffer>(new HeapBackedBuffer(fSharedContext, size, accessPattern, label));
+    }
+    sk_sp<ComputePipeline> createComputePipeline(const ComputePipelineDesc&) override {
+        return nullptr;
+    }
+    sk_sp<Texture> createTexture(SkISize, const TextureInfo&, std::string_view) override {
+        return nullptr;
+    }
+    sk_sp<Sampler> createSampler(const SamplerDesc&) override { return nullptr; }
+    sk_sp<Texture> onCreateWrappedTexture(const BackendTexture&, std::string_view) override {
+        return nullptr;
+    }
+    BackendTexture onCreateBackendTexture(SkISize, const TextureInfo&) override { return {}; }
+    void onDeleteBackendTexture(const BackendTexture&) override {}
+};
 
 }  // namespace
 
@@ -109,6 +181,66 @@ DEF_GRAPHITE_TEST_FOR_RENDERING_CONTEXTS(BufferManagerStaleAllocatorTest, report
 
     auto successRecording = recorder->snap();
     REPORTER_ASSERT(reporter, successRecording);
+}
+
+DEF_GRAPHITE_TEST_FOR_RENDERING_CONTEXTS(BufferManagerTransferClearsMappedPtrTest, reporter,
+                                         context, CtsEnforcement::kNever) {
+    SingleOwner singleOwner;
+    HeapBufferResourceProvider provider(context->priv().sharedContext(), &singleOwner);
+    const Caps* caps = context->priv().caps();
+    UploadBufferManager uploadManager(&provider, caps);
+    DrawBufferManager dbm(&provider, caps, &uploadManager, DrawBufferManager::Options{});
+
+    {
+        auto [writer, binding, allocator] = dbm.getMappedIndexBuffer(/*count=*/16);
+        REPORTER_ASSERT(reporter, allocator.isValid());
+    }
+
+    auto recording = context->makeRecorder()->snap();
+    REPORTER_ASSERT(reporter, recording && dbm.transferToRecording(recording.get()));
+    uploadManager.transferToRecording(recording.get());
+    recording.reset();
+    provider.freeGpuResources();
+}
+
+DEF_GRAPHITE_TEST_FOR_RENDERING_CONTEXTS(BufferManagerFailedBufferClearsMappedPtrTest, reporter,
+                                         context, CtsEnforcement::kNever) {
+    SingleOwner singleOwner;
+    HeapBufferResourceProvider provider(context->priv().sharedContext(), &singleOwner);
+    const Caps* caps = context->priv().caps();
+    UploadBufferManager uploadManager(&provider, caps);
+    DrawBufferManager dbm(&provider, caps, &uploadManager, DrawBufferManager::Options{});
+
+    {
+        auto [writer, binding, allocator] = dbm.getMappedIndexBuffer(/*count=*/16);
+        REPORTER_ASSERT(reporter, allocator.isValid());
+    }
+
+    dbm.testingOnly_onFailedBuffer();
+    provider.freeGpuResources();
+}
+
+DEF_GRAPHITE_TEST_FOR_RENDERING_CONTEXTS(BufferManagerMoveClearsMappedPtrTest, reporter, context,
+                                         CtsEnforcement::kNever) {
+    SingleOwner singleOwner;
+    HeapBufferResourceProvider provider(context->priv().sharedContext(), &singleOwner);
+    const Caps* caps = context->priv().caps();
+    UploadBufferManager uploadManager(&provider, caps);
+    DrawBufferManager dbm(&provider, caps, &uploadManager, DrawBufferManager::Options{});
+
+    BufferSubAllocator movedFrom;
+    {
+        auto [writer, binding, allocator] = dbm.getMappedIndexBuffer(/*count=*/16);
+        movedFrom = std::move(allocator);
+        BufferSubAllocator destination = std::move(movedFrom);
+        REPORTER_ASSERT(reporter, destination.isValid());
+    }
+
+    auto recording = context->makeRecorder()->snap();
+    REPORTER_ASSERT(reporter, recording && dbm.transferToRecording(recording.get()));
+    uploadManager.transferToRecording(recording.get());
+    recording.reset();
+    provider.freeGpuResources();
 }
 
 }  // namespace skgpu::graphite

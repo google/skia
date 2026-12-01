@@ -164,13 +164,13 @@ BufferSubAllocator& BufferSubAllocator::operator=(BufferSubAllocator&& other) {
     fOwner = other.fOwner;
     fStateIndex = other.fStateIndex;
     fTransferBuffer = other.fTransferBuffer;
-    fMappedPtr = other.fMappedPtr;
     fOffset = other.fOffset;
     fStride = other.fStride;
     fRemaining = other.fRemaining;
 
-    // Move buffer (leaving other in an invalid state)
+    // Move buffer and mapped pointer (leaving other in an invalid state)
     fBuffer = std::move(other.fBuffer);
+    fMappedPtr = std::move(other.fMappedPtr);
     SkASSERT(!other);
     return *this;
 }
@@ -225,6 +225,7 @@ void BufferSubAllocator::reset() {
         SkASSERT(fOwner);
 
         if (fOwner->fMappingFailed) {
+            fMappedPtr = nullptr;
             fBuffer = nullptr;
             fRemaining = 0;
             fTransferBuffer = {};
@@ -260,6 +261,7 @@ void BufferSubAllocator::reset() {
             state.fAvailableBuffer = std::move(*this);
         }
 
+        fMappedPtr = nullptr;
         fRemaining = 0;
         SkASSERT(!fBuffer);
     } // else nothing to reset
