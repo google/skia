@@ -197,7 +197,7 @@
     },
     {
       "build_file": "//bazel/external/vulkan_tools:BUILD.bazel",
-      "commit": "01d98ef3721bf2a3bf5a1b09ba24b43eb2232fa8",
+      "commit": "0b0cd1e63a30f340ca79b9df422025876a7b247f",
       "name": "vulkan_tools",
       "remote": "https://chromium.googlesource.com/external/github.com/KhronosGroup/Vulkan-Tools"
     },
