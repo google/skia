@@ -2257,7 +2257,8 @@ DEF_TEST(RustJpegCodec_ScanlineWorkflows, r) {
     }
 }
 
-#if defined(SK_CPU_X86) && (SK_PMCOLOR_BYTE_ORDER(B, G, R, A) || SK_PMCOLOR_BYTE_ORDER(R, G, B, A))
+#if (defined(SK_CPU_X86) || defined(SK_CPU_ARM64)) && \
+        (SK_PMCOLOR_BYTE_ORDER(B, G, R, A) || SK_PMCOLOR_BYTE_ORDER(R, G, B, A))
 
 DEF_TEST(RustJpegCodec_DirectNativeN32, r) {
     const char* paths[] = {

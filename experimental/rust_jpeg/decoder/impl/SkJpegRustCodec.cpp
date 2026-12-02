@@ -753,10 +753,10 @@ SkCodec::Result SkJpegRustCodec::onGetPixels(const SkImageInfo& info,
 
 bool SkJpegRustCodec::shouldUseDirectPackedOutput(const SkImageInfo& dstInfo,
                                                   const Options& options) const {
-    // Limit this optimization to x86 pending performance validation on other targets.
+    // Limit this optimization to x86 and arm64 pending performance validation on other targets.
     // The reader capability below checks the JPEG color space, not target performance;
-    // zune-jpeg's packed output is not restricted to x86.
-#if defined(SK_CPU_X86)
+    // zune-jpeg's packed output is not restricted to these architectures.
+#if defined(SK_CPU_X86) || defined(SK_CPU_ARM64)
     return !fDisableDirectPackedOutputForTesting && !options.fSubset &&
            dstInfo.dimensions() == this->dimensions() && dstInfo.colorType() == kN32_SkColorType &&
            dstInfo.alphaType() != kUnknown_SkAlphaType && !this->xformOnDecode() &&

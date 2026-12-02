@@ -280,10 +280,7 @@ impl GrowingJpegCursor {
         Self { data, position: 0 }
     }
 
-    fn available_from_position(&self) -> usize {
-        self.data.borrow().len().saturating_sub(self.position)
-    }
-
+    #[inline(always)]
     fn add_signed_offset(base: usize, offset: i64) -> Option<usize> {
         if offset >= 0 {
             base.checked_add(usize::try_from(offset).ok()?)
@@ -294,54 +291,80 @@ impl GrowingJpegCursor {
 }
 
 impl ZByteReaderTrait for GrowingJpegCursor {
+    #[inline(always)]
     fn read_byte_no_error(&mut self) -> u8 {
-        let byte = *self.data.borrow().get(self.position).unwrap_or(&0);
-        self.position = self.position.wrapping_add(1);
-        byte
+        let pos = self.position;
+        self.position = pos.wrapping_add(1);
+        *self.data.borrow().get(pos).unwrap_or(&0)
     }
 
+    #[inline(always)]
     fn read_exact_bytes(&mut self, buf: &mut [u8]) -> Result<(), ZByteIoError> {
-        let available = self.available_from_position();
-        if available < buf.len() {
-            return Err(ZByteIoError::NotEnoughBytes(available, buf.len()));
-        }
-
+        let pos = self.position;
+        let len = buf.len();
+        let end = pos.saturating_add(len);
         let data = self.data.borrow();
-        let end = self.position + buf.len();
-        buf.copy_from_slice(&data[self.position..end]);
+        let Some(slice) = data.get(pos..end) else {
+            return Err(ZByteIoError::NotEnoughBytes(
+                data.len().saturating_sub(pos),
+                len,
+            ));
+        };
+        if len == 6 {
+            buf[0] = slice[0];
+            buf[1] = slice[1];
+            buf[2] = slice[2];
+            buf[3] = slice[3];
+            buf[4] = slice[4];
+            buf[5] = slice[5];
+        } else if len == 4 {
+            buf[0] = slice[0];
+            buf[1] = slice[1];
+            buf[2] = slice[2];
+            buf[3] = slice[3];
+        } else {
+            buf.copy_from_slice(slice);
+        }
         self.position = end;
         Ok(())
     }
 
+    #[inline(always)]
     fn read_bytes(&mut self, buf: &mut [u8]) -> Result<usize, ZByteIoError> {
-        let bytes_to_read = self.available_from_position().min(buf.len());
+        let pos = self.position;
         let data = self.data.borrow();
-        let end = self.position + bytes_to_read;
-        buf[..bytes_to_read].copy_from_slice(&data[self.position..end]);
+        let bytes_to_read = data.len().saturating_sub(pos).min(buf.len());
+        let end = pos + bytes_to_read;
+        buf[..bytes_to_read].copy_from_slice(&data[pos..end]);
         self.position = end;
         Ok(bytes_to_read)
     }
 
+    #[inline(always)]
     fn peek_bytes(&mut self, buf: &mut [u8]) -> Result<usize, ZByteIoError> {
-        let bytes_to_read = self.available_from_position().min(buf.len());
+        let pos = self.position;
         let data = self.data.borrow();
-        let end = self.position + bytes_to_read;
-        buf[..bytes_to_read].copy_from_slice(&data[self.position..end]);
+        let bytes_to_read = data.len().saturating_sub(pos).min(buf.len());
+        buf[..bytes_to_read].copy_from_slice(&data[pos..pos + bytes_to_read]);
         Ok(bytes_to_read)
     }
 
+    #[inline(always)]
     fn peek_exact_bytes(&mut self, buf: &mut [u8]) -> Result<(), ZByteIoError> {
-        let available = self.available_from_position();
-        if available < buf.len() {
-            return Err(ZByteIoError::NotEnoughBytes(available, buf.len()));
-        }
-
+        let pos = self.position;
+        let end = pos.saturating_add(buf.len());
         let data = self.data.borrow();
-        let end = self.position + buf.len();
-        buf.copy_from_slice(&data[self.position..end]);
+        let Some(slice) = data.get(pos..end) else {
+            return Err(ZByteIoError::NotEnoughBytes(
+                data.len().saturating_sub(pos),
+                buf.len(),
+            ));
+        };
+        buf.copy_from_slice(slice);
         Ok(())
     }
 
+    #[inline(always)]
     fn z_seek(&mut self, from: ZSeekFrom) -> Result<u64, ZByteIoError> {
         let new_position = match from {
             ZSeekFrom::Start(position) => usize::try_from(position)?,
@@ -357,10 +380,12 @@ impl ZByteReaderTrait for GrowingJpegCursor {
         Ok(u64::try_from(self.position)?)
     }
 
+    #[inline(always)]
     fn is_eof(&mut self) -> Result<bool, ZByteIoError> {
         Ok(self.position >= self.data.borrow().len())
     }
 
+    #[inline(always)]
     fn z_position(&mut self) -> Result<u64, ZByteIoError> {
         Ok(u64::try_from(self.position)?)
     }
