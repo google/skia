@@ -106,9 +106,10 @@ namespace {
 // This is a bitmask enum. (It would be inside `class WGSLCodeGenerator`, but this leads to build
 // errors in MSVC.)
 enum class WGSLFunctionDependency : uint8_t {
-    kNone = 0,
+    kNone            = 0,
     kPipelineInputs  = 1 << 0,
     kPipelineOutputs = 1 << 1,
+    kSubgroupId      = 1 << 2,
 };
 using WGSLFunctionDependencies = SkEnumBitMask<WGSLFunctionDependency>;
 
@@ -411,6 +412,7 @@ private:
     ProgramRequirements fRequirements;
     skia_private::TArray<const Variable*> fPipelineInputs;
     skia_private::TArray<const Variable*> fPipelineOutputs;
+    bool fHasSubgroupIdInput = false;
 
     // These fields track whether we have written the polyfill for `inverse()` for a given matrix
     // type. Indexed by row or column count - 2, i.e. [2,3,4] -> idx [0,1,2]
@@ -1077,6 +1079,16 @@ bool is_nontrivial_expression(const Expression& expr) {
     return true;
 }
 
+// `@builtin(subgroup_id)` is passed as a standalone entry-point parameter instead of inside `CSIn`.
+// Tint's uniformity analysis marks an entire struct parameter non-uniform if any member is
+// non-uniform (such as `local_invocation_id`), which would taint `subgroup_id` and cause Tint to
+// reject valid subgroup-uniform branches.
+bool is_subgroup_id(const Variable& v) {
+    return v.storage() == Variable::Storage::kGlobal &&
+           (v.modifierFlags() & ModifierFlag::kIn) &&
+           v.layout().fBuiltin == SK_SUBGROUPID_BUILTIN;
+}
+
 // FunctionDependencyResolver visits the IR tree rooted at a particular function definition and
 // computes that function's dependencies on pipeline stage IO parameters. These are later used to
 // synthesize arguments when writing out function definitions.
@@ -1112,7 +1124,11 @@ private:
             if (v.variable()->storage() == Variable::Storage::kGlobal) {
                 ModifierFlags flags = v.variable()->modifierFlags();
                 if (flags & ModifierFlag::kIn) {
-                    fDeps |= WGSLFunctionDependency::kPipelineInputs;
+                    if (is_subgroup_id(*v.variable())) {
+                        fDeps |= WGSLFunctionDependency::kSubgroupId;
+                    } else {
+                        fDeps |= WGSLFunctionDependency::kPipelineInputs;
+                    }
                 }
                 if (flags & ModifierFlag::kOut) {
                     fDeps |= WGSLFunctionDependency::kPipelineOutputs;
@@ -1185,12 +1201,19 @@ WGSLCodeGenerator::ProgramRequirements resolve_program_requirements(const Progra
 
 void collect_pipeline_io_vars(const Program* program,
                               TArray<const Variable*>* ioVars,
-                              ModifierFlag ioType) {
+                              ModifierFlag ioType,
+                              bool* hasSubgroupId = nullptr) {
     for (const ProgramElement* e : program->elements()) {
         if (e->is<GlobalVarDeclaration>()) {
             const Variable* v = e->as<GlobalVarDeclaration>().varDeclaration().var();
             if (v->modifierFlags() & ioType) {
-                ioVars->push_back(v);
+                if (is_subgroup_id(*v)) {
+                    if (hasSubgroupId) {
+                        *hasSubgroupId = true;
+                    }
+                } else {
+                    ioVars->push_back(v);
+                }
             }
         } else if (e->is<InterfaceBlock>()) {
             const Variable* v = e->as<InterfaceBlock>().var();
@@ -1705,7 +1728,8 @@ void WGSLCodeGenerator::writeUniformPolyfills() {
 
 void WGSLCodeGenerator::preprocessProgram() {
     fRequirements = resolve_program_requirements(&fProgram.get());
-    collect_pipeline_io_vars(&fProgram.get(), &fPipelineInputs, ModifierFlag::kIn);
+    collect_pipeline_io_vars(
+            &fProgram.get(), &fPipelineInputs, ModifierFlag::kIn, &fHasSubgroupIdInput);
     collect_pipeline_io_vars(&fProgram.get(), &fPipelineOutputs, ModifierFlag::kOut);
 }
 
@@ -2023,11 +2047,17 @@ void WGSLCodeGenerator::writeEntryPoint(const FunctionDefinition& main) {
     }
 
     this->write(" fn main(");
+    auto mainParamSeparator = SkSL::String::Separator();
     // The stage input struct is a parameter passed to main().
     if (this->needsStageInputStruct()) {
+        this->write(mainParamSeparator());
         this->write("_stageIn: ");
         this->write(pipeline_struct_prefix(programKind));
         this->write("In");
+    }
+    if (fHasSubgroupIdInput) {
+        this->write(mainParamSeparator());
+        this->write("@builtin(subgroup_id) sk_SubgroupID: u32");
     }
     // The stage output struct is returned from main().
     if (this->needsStageOutputStruct()) {
@@ -2069,6 +2099,10 @@ void WGSLCodeGenerator::writeEntryPoint(const FunctionDefinition& main) {
         if (*deps & WGSLFunctionDependency::kPipelineInputs) {
             this->write(separator());
             this->write("_stageIn");
+        }
+        if (*deps & WGSLFunctionDependency::kSubgroupId) {
+            this->write(separator());
+            this->write("sk_SubgroupID");
         }
         if (*deps & WGSLFunctionDependency::kPipelineOutputs) {
             this->write(separator());
@@ -4151,7 +4185,7 @@ std::string WGSLCodeGenerator::variablePrefix(const Variable& v) {
         // placeholder variable in global scope as it is not supported by WebGPU as a pipeline IO
         // parameter (see comments in `writeStageOutputStruct`).
         if (v.modifierFlags() & ModifierFlag::kIn) {
-            return "_stageIn.";
+            return is_subgroup_id(v) ? "" : "_stageIn.";
         }
         if (v.modifierFlags() & ModifierFlag::kOut) {
             return "(*_stageOut).";
@@ -5008,13 +5042,17 @@ std::string WGSLCodeGenerator::functionDependencyArgs(const FunctionDeclaration&
     WGSLFunctionDependencies* deps = fRequirements.fDependencies.find(&f);
     std::string args;
     if (deps && *deps) {
-        const char* separator = "";
+        auto separator = SkSL::String::Separator();
         if (*deps & WGSLFunctionDependency::kPipelineInputs) {
+            args += separator();
             args += "_stageIn";
-            separator = ", ";
+        }
+        if (*deps & WGSLFunctionDependency::kSubgroupId) {
+            args += separator();
+            args += "sk_SubgroupID";
         }
         if (*deps & WGSLFunctionDependency::kPipelineOutputs) {
-            args += separator;
+            args += separator();
             args += "_stageOut";
         }
     }
@@ -5031,15 +5069,19 @@ bool WGSLCodeGenerator::writeFunctionDependencyParams(const FunctionDeclaration&
     if (structNamePrefix.empty()) {
         return false;
     }
-    const char* separator = "";
+    auto separator = SkSL::String::Separator();
     if (*deps & WGSLFunctionDependency::kPipelineInputs) {
+        this->write(separator());
         this->write("_stageIn: ");
-        separator = ", ";
         this->write(structNamePrefix);
         this->write("In");
     }
+    if (*deps & WGSLFunctionDependency::kSubgroupId) {
+        this->write(separator());
+        this->write("sk_SubgroupID: u32");
+    }
     if (*deps & WGSLFunctionDependency::kPipelineOutputs) {
-        this->write(separator);
+        this->write(separator());
         this->write("_stageOut: ptr<function, ");
         this->write(structNamePrefix);
         this->write("Out>");
