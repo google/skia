@@ -47,7 +47,7 @@ public:
 
     const GrScissorState& scissorState() const { return fScissorState; }
     const GrWindowRectsState& windowRectsState() const { return fWindowRectsState; }
-    uint32_t stencilStackID() const { return fStencilStackID; }
+    uint64_t stencilStackID() const { return fStencilStackID; }
     bool hasStencilClip() const { return SK_InvalidGenID != fStencilStackID; }
 
     /**
@@ -73,7 +73,7 @@ public:
         fWindowRectsState.set(windows, mode);
     }
 
-    void addStencilClip(uint32_t stencilStackID) {
+    void addStencilClip(uint64_t stencilStackID) {
         SkASSERT(SK_InvalidGenID == fStencilStackID);
         fStencilStackID = stencilStackID;
     }
@@ -92,7 +92,7 @@ public:
 private:
     GrScissorState             fScissorState;
     GrWindowRectsState         fWindowRectsState;
-    uint32_t                   fStencilStackID = SK_InvalidGenID;
+    uint64_t                   fStencilStackID = SK_InvalidGenID;
 };
 
 /**
@@ -113,7 +113,7 @@ public:
 
     const GrScissorState& scissorState() const { return fHardClip.scissorState(); }
     const GrWindowRectsState& windowRectsState() const { return fHardClip.windowRectsState(); }
-    uint32_t stencilStackID() const { return fHardClip.stencilStackID(); }
+    uint64_t stencilStackID() const { return fHardClip.stencilStackID(); }
     bool hasStencilClip() const { return fHardClip.hasStencilClip(); }
     int hasCoverageFragmentProcessor() const { return fCoverageFP != nullptr; }
     const GrFragmentProcessor* coverageFragmentProcessor() const {

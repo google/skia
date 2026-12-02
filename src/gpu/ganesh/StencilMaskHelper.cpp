@@ -367,7 +367,7 @@ StencilMaskHelper::StencilMaskHelper(GrRecordingContext* rContext,
         , fClip(sdc->dimensions()) {
 }
 
-bool StencilMaskHelper::init(const SkIRect& bounds, uint32_t genID,
+bool StencilMaskHelper::init(const SkIRect& bounds, uint64_t genID,
                              const GrWindowRectangles& windowRects, int numFPs) {
     if (!fSDC->mustRenderClip(genID, bounds, numFPs)) {
         return false;
