@@ -1704,13 +1704,20 @@ void draw_tiled_border(SkCanvas* canvas,
     // this limitation, construct a non-empty rectangle around the theoritical point or line to
     // sample the padding pixels.
     //
-    // When padding is 1px, the epsilon is 1/2px (working out to a 1:1 ratio for the non-scaling
-    // axis on src->dst).  When the padding is 2px, we need the interpolated coordinates at each
-    // dst padding pixel center to effectively map back to the same src padding pixel. To do this,
-    // pick an epsilon that is equal to the fixed-point precision used in GPU sampling (accounting
-    // for the scale factor and half-pixel evaluation at the dst coords, this works out to an
-    // interpolated coordinate that is at kEpsilon/2 from the src texel center).
-    static const float kEpsilon = kLayerPadding == 1 ? 0.5f : 1 / 256.f;
+    // When padding is 1px, keep the srcBorder sampling width at a 1:1 ratio (i.e. kWidth == 1).
+    // Since it's then 1:1, there is no need to bias since the pixel center inset during
+    // rasterization accounts for the shift to the src texel center.
+    //
+    // When padding is 2px, we want the outermost padding pixel's center (e.g. 1/2 offset) to map
+    // to the srcBorder's outermost texel center inset by epsilon (where epsilon matches the
+    // 8-bit fixed-point precision expected for GPU texturing). We want the inner padding pixel's
+    // center to map to the srcBorder's outermose texel center inset by 2*epsilon. This works out
+    // to rendering a "srcRect" that is 2*kLayerPadding*epsilon wide, inset from srcBorder by 1/2px.
+    // TODO(michaelludwig): Ideally SkBackingFit.h would be accessible to image filtering code so
+    // this could be set to skgpu::kInsetEpsilon.
+    static const float kEpsilon = 1 / 256.f;
+    static const float kBias = kLayerPadding == 1 ? 0.f : 0.5f;
+    static const float kWidth = kLayerPadding == 1 ? 1.f : (2 * kLayerPadding * kEpsilon);
 
     // Sample the border pixels directly, scaling only on an axis at a time for
     // edges, and with no scaling for corners. Since only the CTM is adjusted, these
@@ -1722,10 +1729,8 @@ void draw_tiled_border(SkCanvas* canvas,
         canvas->restore();
     };
     auto drawCorner = [&](const SkPoint& src, const SkPoint& dst) {
-        drawEdge(SkRect::MakeXYWH(src.fX + 0.5f - kEpsilon,
-                                  src.fY + 0.5f - kEpsilon,
-                                  2.f * kEpsilon,
-                                  2.f * kEpsilon),
+        // Assuming that `src` has been inset by `kBias` or `kBias + kWidth` for bottom/right corner
+        drawEdge(SkRect::MakeXYWH(src.fX, src.fY, kWidth, kWidth),
                  SkRect::MakeXYWH(dst.fX, dst.fY, kLayerPadding, kLayerPadding));
     };
 
@@ -1759,36 +1764,36 @@ void draw_tiled_border(SkCanvas* canvas,
     }
 
     // Edges (excluding corners)
-    drawEdge({srcBorder.left() + 0.5f - kEpsilon,  srcSampleBounds.top(),
-              srcBorder.left() + 0.5f + kEpsilon,  srcSampleBounds.bottom()},
-             {dstBorder.left(),                    dstSampleBounds.top(),
-              dstBorder.left() + kLayerPadding,    dstSampleBounds.bottom()}); // Left
+    drawEdge({srcBorder.left() + kBias,          srcSampleBounds.top(),
+              srcBorder.left() + kBias + kWidth, srcSampleBounds.bottom()},
+             {dstBorder.left(),                  dstSampleBounds.top(),
+              dstBorder.left() + kLayerPadding,  dstSampleBounds.bottom()});   // Left
 
-    drawEdge({srcBorder.right() - 0.5f - kEpsilon, srcSampleBounds.top(),
-              srcBorder.right() - 0.5f + kEpsilon, srcSampleBounds.bottom()},
+    drawEdge({srcBorder.right() - kBias - kWidth,  srcSampleBounds.top(),
+              srcBorder.right() - kBias,           srcSampleBounds.bottom()},
              {dstBorder.right() - kLayerPadding,   dstSampleBounds.top(),
               dstBorder.right(),                   dstSampleBounds.bottom()}); // Right
 
-    drawEdge({srcSampleBounds.left(),  srcBorder.top() + 0.5f - kEpsilon,
-              srcSampleBounds.right(), srcBorder.top() + 0.5f + kEpsilon},
+    drawEdge({srcSampleBounds.left(),  srcBorder.top() + kBias,
+              srcSampleBounds.right(), srcBorder.top() + kBias + kWidth},
              {dstSampleBounds.left(),  dstBorder.top(),
               dstSampleBounds.right(), dstBorder.top() + kLayerPadding});      // Top
 
-    drawEdge({srcSampleBounds.left(),  srcBorder.bottom() - 0.5f - kEpsilon,
-              srcSampleBounds.right(), srcBorder.bottom() - 0.5f + kEpsilon},
+    drawEdge({srcSampleBounds.left(),  srcBorder.bottom() - kBias - kWidth,
+              srcSampleBounds.right(), srcBorder.bottom() - kBias},
              {dstSampleBounds.left(),  dstBorder.bottom() - kLayerPadding,
               dstSampleBounds.right(), dstBorder.bottom()});                  // Bottom
 
     // Corners (sampled directly to preserve their value since they can dominate the
     // output of a clamped blur with a large radius).
-    drawCorner({srcBorder.left(),                  srcBorder.top()},
-               {dstBorder.left(),                  dstBorder.top()});                    // TL
-    drawCorner({srcBorder.right() - 1.f,           srcBorder.top()},
-               {dstBorder.right() - kLayerPadding, dstBorder.top()});                    // TR
-    drawCorner({srcBorder.right() - 1.f,           srcBorder.bottom() - 1.f},
-               {dstBorder.right() - kLayerPadding, dstBorder.bottom() - kLayerPadding}); // BR
-    drawCorner({srcBorder.left(),                  srcBorder.bottom() - 1.f},
-               {dstBorder.left(),                  dstBorder.bottom() - kLayerPadding}); // BL
+    drawCorner({srcBorder.left() + kBias,           srcBorder.top() + kBias},
+               {dstBorder.left(),                   dstBorder.top()});                    // TL
+    drawCorner({srcBorder.right() - kWidth - kBias, srcBorder.top() + kBias},
+               {dstBorder.right() - kLayerPadding,  dstBorder.top()});                    // TR
+    drawCorner({srcBorder.right() - kWidth - kBias, srcBorder.bottom() - kWidth - kBias},
+               {dstBorder.right() - kLayerPadding,  dstBorder.bottom() - kLayerPadding}); // BR
+    drawCorner({srcBorder.left() + kBias,           srcBorder.bottom() - kWidth - kBias},
+               {dstBorder.left(),                   dstBorder.bottom() - kLayerPadding}); // BL
 }
 
 } // anonymous namespace

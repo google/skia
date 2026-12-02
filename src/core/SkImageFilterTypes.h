@@ -61,7 +61,17 @@ SkIRect RoundIn(SkRect);
 // coordinated by SkCanvas's layers for input) add this many pixels as padding. The padding is
 // either kept transparent black or allowed to hold overflowed "offscreen" content to make for
 // higher quality sampling.
+//
+// This is 2 pixels since strict clamping to the outer edge of introduces a bias towards the
+// adjacent interior pixel. When the boundary is transparent, it is critical that the resulting
+// clamped sampling still evaluates to transparent black. When the boundary is kInitialized, having
+// the sampling be biased with additional "offscreen" content is more desirable than biasing against
+// the interior pixels.
+#if defined(SK_LEGACY_LINEAR_INSET)
 static constexpr int kLayerPadding = 1;
+#else
+static constexpr int kLayerPadding = 2;
+#endif
 
 // skif::IVector and skif::Vector represent plain-old-data types for storing direction vectors, so
 // that the coordinate-space templating system defined below can have a separate type id for

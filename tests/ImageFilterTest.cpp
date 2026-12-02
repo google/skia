@@ -129,7 +129,7 @@ public:
             , fReporter(reporter)
             , fExpectedMatrix(expectedMatrix) {
         // Layers have an extra pixel of padding that adjusts the coordinate space
-        fExpectedMatrix.postTranslate(1.f, 1.f);
+        fExpectedMatrix.postTranslate(skif::kLayerPadding, skif::kLayerPadding);
     }
 
 private:

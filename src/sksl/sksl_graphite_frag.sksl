@@ -18,7 +18,7 @@ const int $kShapeTypeCircle = 2;
 
 // Matches skgpu::kLinearInset, to make sure we don't touch an outer row or column with a weight of
 // 0 when linear filtering.
-const float $kLinearInset = 0.5 + 1.0 / 512;
+const float $kLinearInset = 0.5 + 1.0 / 256;
 
 // NOTE: Was meant to match GrTextureEffect::kLinearInset but was off by a factor of 10.
 const float $kLegacyLinearInset_DO_NOT_USE = 0.5 + 0.00001;

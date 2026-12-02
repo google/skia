@@ -34,16 +34,33 @@ SkISize GetApproxSize(SkISize);
 // value were not finite, it would also leak.
 //
 // Instead, we add an extra inset epsilon that ensures the clamped coordinate will always blend
-// between an interior texel and the valid edge texel. The value is as small as possible without
-// being lost in floating point precision for a max texture size of 16384. Alternatively, an
-// epsilon could be calculated for each texture dimension but this allows it to remain a constant
-// in shaders and keeps clamping behavior consistent across texture sizes.
+// between an interior texel and the valid edge texel. There are multiple constraints that led to
+// this particular value:
 //
-// This is calculated as the smallest value `e` such that
-//    (maxSize - 0.5 - e)/maxSize < (maxSize - 0.5)/maxSize -> e = ulp(maxSize-0.5)
+//  1. The value must not be so small that it is lost due to floating point precision for a max
+//     texture size. The limit is calculated as the vlaue `e` such that
+//         (maxSize - 0.5 - e)/maxSize < (maxSize - 0.5)/maxSize -> e = ulp(maxSize-0.5)
+//     For maxSize = 16384 (a reasonable upper bound for now), e must be >= 1/1024.
 //
-// When maxSize = 16384, ulp(16383.5) ~ 1/512 for IEEE floating point numbers so we use that.
-static constexpr float kInsetEpsilon = 1.f / 512.f;
+//  2. D3D11 texture sampling with linear filtering specifies that the coordinates are converted
+//     to at least 16.8 fixed-point precision before determining the texels to be mixed. `e` must
+//     be sufficiently large that "to_fixed_16.8(u - 0.5)" (where u has had kLinearInset applied
+//     to it already) rounds down to floor(u)-1 instead of snapping to floor(u) (which would then
+//     continue to mix in one texel outside of the restricted subset edge).
+//
+//  3. Vulkan specifies that the floor is applied to (u - 0.5) before limiting the linear weight
+//     to `subTexelPrecisionBits` bits of precision. Even on a GPU that has only 4 bits (the Core
+//     minimum, raised to 8 in 1.4), performing the floor on the floating point value inset by our
+//     kInsetEpsilon should access the correct texels.
+//
+// Pessimistically we apply rule #2 on all platforms for consistency in rendering, and on the off
+// chance that GPUs that support D3D and Vulkan are actually just performing sampling using
+// D3D11's implementation. Given this, a value of e = 1/256 is the smallest inset epsilon that
+// satisfies these rules.  For an 8 bit texture format, the maximum error relative to clamping to
+// the edge's texel center perfectly is limited to 1 out of 255.
+//
+// See ApproxFitLinearInsetTest for specifics.
+static constexpr float kInsetEpsilon = 1.f / 256.f;
 
 // Value to use when insetting a approx-fit texture subset to clamp linear filtering to valid texels
 static constexpr float kLinearInset = 0.5 + kInsetEpsilon;
