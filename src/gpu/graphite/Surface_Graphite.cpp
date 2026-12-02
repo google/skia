@@ -24,6 +24,7 @@
 #include "src/gpu/graphite/Texture.h"
 #include "src/gpu/graphite/TextureFormat.h"
 #include "src/gpu/graphite/TextureInfoPriv.h"
+#include "src/gpu/graphite/task/Task.h"
 
 namespace skgpu::graphite {
 
@@ -133,9 +134,8 @@ sk_sp<const SkCapabilities> Surface::onCapabilities() {
     return fDevice->recorder()->priv().caps()->capabilities();
 }
 
-// Note, devices flushed with this method add their tasks to the provided drawContext's task list,
-// but no last task is tracked. If no drawContext is provided, the task is added to the root task
-// list and if the device is a scratch device, the last task is recorded.
+// Flushes pending work to the provided drawContext's task list, or to the Recorder's root task
+// list if drawContext is null. Does not record Device::fLastTask (only setImmutable() does).
 void Surface::flushToDrawContext(DrawContext* drawContext) {
     this->fDevice->flushPendingWork(drawContext);
 }

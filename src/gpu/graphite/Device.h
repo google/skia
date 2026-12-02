@@ -126,19 +126,15 @@ public:
     void abandonRecorder() { fRecorder = nullptr; }
 
     // Ensures clip elements are drawn that will clip previous draw calls, snaps all pending work
-    // from the DrawContext as a RenderPassTask and records it in the Device's recorder.
-    //
-    // The behavior of this function depends on whether a drawContext is provided:
-    // - If a drawContext is provided, then any flushed tasks will be added to that drawContext's
-    //   task list. Note, no lastTask will be recorded in this case.
-    // - Else, flushed tasks are added to the root task list, and if this device is a scratch
-    //   device, the last task will be recorded.
-    void flushPendingWork(DrawContext*);
+    // from the DrawContext as a DrawTask, and adds it to `drawContext` (if non-null) or to the
+    // Recorder's root task list. Returns the snapped DrawTask (may be null).
+    sk_sp<Task> flushPendingWork(DrawContext*);
 
     const Transform& localToDeviceTransform();
 
     // Flushes any pending work to the recorder and then deregisters and abandons the recorder.
     void setImmutable() override;
+    bool isImmutable() const { return !fRecorder; }
 
     SkStrikeDeviceInfo strikeDeviceInfo() const override;
 
@@ -174,8 +170,6 @@ public:
 
     // Only used for scratch devices.
     sk_sp<Task> lastDrawTask() const;
-    // Clears the cached last DrawTask after Recorder::snap() finalizes the Recording's task graph
-    void clearLastTask();
 
     // Called by an Image wrapping this Device to mark that the pending contents of this Device
     // will be read by `recorder`, and specifically by `drawContext` (if non-null). Flushes any
@@ -373,8 +367,9 @@ private:
 
     raw_ptr<Recorder> fRecorder;
     sk_sp<DrawContext> fDC;
-    // Scratch devices hold on to their last snapped DrawTask so that they can be directly
-    // referenced when the device image is drawn into some other surface.
+    // Immutable scratch devices hold on to their final snapped DrawTask (set in setImmutable()) so
+    // that it can be directly referenced when the device image is drawn into some other surface.
+    // Always null while the device is still mutable (`!this->isImmutable()`).
     // NOTE: For now, this task is still added to the root task list when the Device is flushed, but
     // in the long-term, these scratch draw tasks will only be executed if they are referenced by
     // some other task chain that makes it to the root list.

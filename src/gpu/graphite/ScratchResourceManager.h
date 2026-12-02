@@ -33,9 +33,7 @@ public:
     ProxyReadCountMap() = default;
 
     void increment(const TextureProxy* proxy) {
-        Entry& entry = fCounts[proxy];
-        entry.fReadCount++;
-        entry.fHasUnreadWrite = false;
+        fCounts[proxy].fReadCount++;
     }
 
     bool decrement(const TextureProxy* proxy) {
@@ -51,40 +49,28 @@ public:
         return entry ? entry->fReadCount : 0;
     }
 
-    // Marks proxy as having a snapped DrawTask write with no subsequent tracked read yet
-    void recordWrite(const TextureProxy* proxy) { fCounts[proxy].fHasUnreadWrite = true; }
-
-    // Marks an already-tracked proxy ineligible for scratch instantiation when its contents must
-    // outlive intra-Recording tracked reads (open Device across snap() or untracked root copy)
+    // Marks proxy ineligible for scratch instantiation when read outside tracked DrawTasks (e.g. a
+    // copy task on the root task list). Inserts an entry so copies recorded before later tracked
+    // reads still force Shareable::kNo; callers pass proxies anchored until snap() by a root task.
     void disallowScratch(const TextureProxy* proxy) {
-        // Only update existing entries: increment() and recordWrite() only insert proxies whose
-        // lifetime is anchored until snap() by a DrawTask in fRootTaskList, avoiding dangling keys
-        // when unused unique() scratch Devices are cleaned up mid-Recording
-        if (Entry* entry = fCounts.find(proxy)) {
-            entry->fDisallowed = true;
-        }
+        fCounts[proxy].fDisallowed = true;
     }
 
-    // Returns true iff proxy has pending tracked reads, no trailing unread write, and has not
-    // been disallowed from scratch reuse
+    // Returns true iff proxy has pending tracked reads and has not been disallowed from scratch
+    // reuse.
     bool canInstantiateAsScratch(const TextureProxy* proxy) const {
         const Entry* entry = fCounts.find(proxy);
-        return entry && entry->fReadCount > 0 && !entry->fHasUnreadWrite && !entry->fDisallowed;
+        return entry && entry->fReadCount > 0 && !entry->fDisallowed;
     }
 
     SkDEBUGCODE(bool hasPendingReads() const;)
 
 private:
-    // A scratch texture may be reused once its read count drops to zero only if every use in this
-    // Recording is a tracked read and the last one releases it; each field records how that fails
     struct Entry {
         // Tracked reads not yet completed; DrawTask::onUseCompleted returns the texture at zero
         int fReadCount = 0;
-        // A flushed write has no tracked read after it; releasing at zero would let that write land
-        // in a texture already handed to another layer. Cleared by the next increment()
-        bool fHasUnreadWrite = false;
-        // Used outside tracked reads (Device still open at snap() or copied on the root task list),
-        // so fReadCount does not bound its lifetime. Never cleared within a Recording
+        // Used outside tracked reads (e.g. copied on the root task list), so fReadCount does not
+        // bound its lifetime. Never cleared within a Recording.
         bool fDisallowed = false;
     };
 
@@ -202,8 +188,8 @@ public:
         return fProxyReadCounts->get(proxy);
     }
 
-    // Returns true if proxy has pending reads in this Recording, has no trailing unread writes,
-    // and does not outlive this Recording on a tracked Device or untracked copy
+    // Returns true if proxy has pending tracked reads in this Recording and has not been
+    // disallowed from scratch reuse (e.g. by an untracked copy on the root task list).
     bool canInstantiateAsScratch(const TextureProxy* proxy) const {
         return fProxyReadCounts->canInstantiateAsScratch(proxy);
     }

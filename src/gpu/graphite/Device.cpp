@@ -583,11 +583,20 @@ void Device::setImmutable() {
         // both cases this is restricted to the Recorder's thread. This is in contrast to ~Device(),
         // which might be called from another thread if it was linked to an Image used in multiple
         // recorders.
-        this->flushPendingWork(/*drawContext=*/nullptr);
+        sk_sp<Task> finalTask = this->flushPendingWork(/*drawContext=*/nullptr);
         fRecorder->deregisterDevice(this);
         // Abandoning the recorder ensures that there are no further operations that can be recorded
         // and is relied on by Image::notifyInUse() to detect when it can unlink from a Device.
         this->abandonRecorder();
+        if (this->isScratchDevice()) {
+            // Only track `fLastTask` once the scratch Device is finalized (immutable). Intermediate
+            // flushes while the device is still open (e.g. snapSpecial() for a nested backdrop
+            // filter layer or atlas flushes) must leave `fLastTask` null so notifyInUse() does not
+            // count pending reads before the device's lifetime inside the Recording is closed.
+            // TODO(b/323887221): Once shared atlas resources are less brittle, scratch devices
+            // won't flush to the recorder at all and will only store the snapped task here.
+            fLastTask = std::move(finalTask);
+        }
         // TODO (b/540923063): Remove once resetting storage cache can be placed directly into
         // flushPendingWork()
         this->resetStorageCache();
@@ -596,22 +605,24 @@ void Device::setImmutable() {
 
 bool Device::notifyInUse(Recorder* recorder, DrawContext* drawContext) {
     if (this->isScratchDevice()) {
-        if (!drawContext && fRecorder == recorder) {
-            // Flush any pending work to the root task list before the subsequent copy task
-            this->flushPendingWork(/*drawContext=*/nullptr);
-        }
-        if (fLastTask) {
-            if (drawContext) {
-                // Defer the pending read count and DrawTask dependency until drawContext records
-                // the draw so mid-draw flushes or aborted draws cannot orphan the read count
-                drawContext->stageScratchReadDependency(fDC->target().refProxy(), fLastTask);
-            } else {
-                // fLastTask is already on the root task list from flushPendingWork(nullptr).
-                // Root copy tasks do not participate in ScratchResourceManager scope tracking, so
-                // disallow scratch instantiation to keep the target alive until the copy executes
-                SkASSERT(!fRecorder || fRecorder == recorder);
-                recorder->priv().disallowScratch(fDC->target().proxy());
+        if (!drawContext) {
+            // If there's no `drawContext` this notify represents a copy on the root task list
+            // (e.g. Image::copyImage()). Flush any pending work before the copy task, and disallow
+            // scratch instantiation since root copy tasks do not participate in
+            // ScratchResourceManager scope tracking.
+            SkASSERT(this->isImmutable() || fRecorder == recorder);
+            if (fRecorder == recorder) {
+                this->flushPendingWork(/*drawContext=*/nullptr);
             }
+            recorder->priv().disallowScratch(fDC->target().proxy());
+        } else if (fLastTask) {
+            // `fLastTask` is only populated inside setImmutable(), so a still-open/mutable scratch
+            // device (such as an outer saveLayer read by a nested backdrop-filter layer) will never
+            // increment pending read counts here and be misclassified as Shareable::kScratch.
+            SkASSERT(this->isImmutable());
+            // Defer the pending read count and DrawTask dependency until drawContext records
+            // the draw so mid-draw flushes or aborted draws cannot orphan the read count
+            drawContext->stageScratchReadDependency(fDC->target().refProxy(), fLastTask);
         } else {
             // If there's no draw task yet, there are two possible scenarios:
             //
@@ -627,7 +638,7 @@ bool Device::notifyInUse(Recorder* recorder, DrawContext* drawContext) {
             //    pending work but also no lastTask. The correct action is again to do nothing. In
             //    this case, it is also possible that the device was not registered with the
             //    recorder.
-            SkASSERT(!fRecorder || fRecorder == recorder);
+            SkASSERT(this->isImmutable() || fRecorder == recorder);
         }
 
         // Scratch devices are often already marked immutable, but they are also the way in which
@@ -712,11 +723,6 @@ sk_sp<Image> Device::makeImageCopy(const SkIRect& subset,
     // Although we have our own DrawContext here, we pass a nullptr to both flushPendingWork and
     // Image::Copy so that tasks end up on the root task list.
     this->flushPendingWork(/*drawContext=*/nullptr);
-    if (this->isScratchDevice()) {
-        // Root copy tasks do not participate in ScratchResourceManager scope tracking, so prevent
-        // an earlier tracked read from returning this target before the copy executes
-        fRecorder->priv().disallowScratch(fDC->target().proxy());
-    }
 
     std::string label = fDC->target().proxy()->label();
     if (label.empty()) {
@@ -725,15 +731,21 @@ sk_sp<Image> Device::makeImageCopy(const SkIRect& subset,
         label += "_DeviceCopy";
     }
 
-    return Image::Copy(fRecorder,
-                       /*drawContext=*/nullptr,
-                       fDC->target(),
-                       this->imageInfo().colorInfo(),
-                       subset,
-                       budgeted,
-                       mipmapped,
-                       backingFit,
-                       label);
+    sk_sp<Image> copy = Image::Copy(fRecorder,
+                                    /*drawContext=*/nullptr,
+                                    fDC->target(),
+                                    this->imageInfo().colorInfo(),
+                                    subset,
+                                    budgeted,
+                                    mipmapped,
+                                    backingFit,
+                                    label);
+    if (copy && this->isScratchDevice()) {
+        // Root copy tasks do not participate in ScratchResourceManager scope tracking, so prevent
+        // any tracked read from instantiating and returning this target before the copy executes.
+        fRecorder->priv().disallowScratch(fDC->target().proxy());
+    }
+    return copy;
 }
 
 bool Device::onReadPixels(const SkPixmap& pm, int srcX, int srcY) {
@@ -2421,14 +2433,13 @@ sk_sp<Task> Device::lastDrawTask() const {
     return fLastTask;
 }
 
-void Device::clearLastTask() { fLastTask = nullptr; }
-
-void Device::flushPendingWork(DrawContext* drawContext) {
+sk_sp<Task> Device::flushPendingWork(DrawContext* drawContext) {
     TRACE_EVENT0("skia.gpu", TRACE_FUNC);
 
     // If this is a scratch device being flushed, it should only be flushing into the expected
     // next recording from when the Device was first created.
     SkASSERT(fRecorder);
+    SkASSERT(!fLastTask);
     SkASSERT(fScopedRecordingID == 0 || fScopedRecordingID == fRecorder->priv().nextRecordingID());
 
     // Ideally we would just check if `drawTask` was non-null and then call flushTrackedDevices()
@@ -2452,38 +2463,13 @@ void Device::flushPendingWork(DrawContext* drawContext) {
     this->internalFlush();
     sk_sp<Task> drawTask = fDC->snapDrawTask();
     if (drawContext) {
-        drawContext->recordDependency(std::move(drawTask));
-    } else {
-        if (this->isScratchDevice()) {
-            // TODO(b/323887221): Once shared atlas resources are less brittle, scratch devices
-            // won't flush to the recorder at all and will only store the snapped task here.
-
-            // Preserve fLastTask when drawTask is null so an empty flush (e.g. setImmutable()
-            // after an earlier dependency flush) does not drop dependency tracking for prior draws
-            if (drawTask) {
-                fLastTask = drawTask;
-                fRecorder->priv().recordScratchWrite(fDC->target().proxy());
-            }
-        } else {
-            // Non-scratch devices do not need to point back to the last snapped task since they are
-            // always added to the root task list.
-            // TODO: It is currently possible for scratch devices to be flushed and instantiated
-            // before their work is finished, meaning they will produce additional tasks to be
-            // included in a follow-up Recording:
-            // https://chat.google.com/room/AAAA2HlH94I/YU0XdFqX2Uw. However, in this case they no
-            // longer appear scratch because the first Recording instantiated the targets. When
-            // scratch devices are not actually registered with the Recorder and are only included
-            // when they are drawn (e.g. restored), we should be able to assert that `fLastTask` is
-            // null.
-            fLastTask = nullptr;
-        }
-
-        if (drawTask) {
-            fRecorder->priv().add(std::move(drawTask));
-        }
+        drawContext->recordDependency(drawTask);
+    } else if (drawTask) {
+        fRecorder->priv().add(drawTask);
     }
 
     SkDEBUGCODE(fIsFlushing = false;)
+    return drawTask;
 }
 
 void Device::resetStorageCache() {

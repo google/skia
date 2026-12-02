@@ -137,9 +137,10 @@ Task::Status RenderPassTask::prepareResources(ResourceProvider* resourceProvider
 
     bool instantiated;
     if (!scratchManager->canInstantiateAsScratch(fTarget.get())) {
-        // Targets with no pending reads, a trailing unread write, or a Device/copy lifetime
-        // exceeding intra-Recording tracked reads are not bounded by DrawTask::onUseCompleted in
-        // this Recording and need a regular non-shareable resource
+        // Targets with no pending reads (e.g. an open scratch Device caught by
+        // flushTrackedDevices() before restore()) or disallowed from scratch reuse (e.g. read by
+        // an untracked copy on the root task list) are not bounded by DrawTask::onUseCompleted in
+        // this Recording and need a regular non-shareable resource.
         instantiated = TextureProxy::InstantiateIfNotLazy(resourceProvider, fTarget.get());
     } else {
         instantiated = TextureProxy::InstantiateIfNotLazy(scratchManager, fTarget.get());
