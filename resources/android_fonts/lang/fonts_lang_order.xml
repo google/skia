@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<familyset version="21">
+    <family name="sans-serif">
+        <font weight="400" style="normal">Distortable.ttf</font>
+    </family>
+    <family lang="ja">
+        <font weight="400" style="normal" index="0">test.ttc</font>
+    </family>
+    <family lang="zh-Hant-HK,yue-Hant">
+        <font weight="700" style="normal" index="1">test.ttc</font>
+        <font weight="700" style="normal" index="1" fallbackFor="serif">test.ttc</font>
+    </family>
+    <family lang="zh-Hant">
+        <font weight="400" style="normal" index="0">test.ttc</font>
+        <font weight="400" style="normal" index="0" fallbackFor="serif">test.ttc</font>
+    </family>
+    <family lang="und-Arab">
+        <font weight="700" style="normal" index="1">test.ttc</font>
+    </family>
+</familyset>

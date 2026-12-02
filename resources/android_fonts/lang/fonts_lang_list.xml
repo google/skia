@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<familyset version="21">
+    <family lang="zh-Hant,zh-Bopo">
+        <font weight="400" style="normal" index="3">NotoSansCJK-Regular.ttc</font>
+    </family>
+    <family lang=" zh-Hant-HK, zh-Hant-MO ,yue-Hant ">
+        <font weight="400" style="normal" index="4">NotoSansCJK-Regular.ttc</font>
+    </family>
+</familyset>

@@ -11,6 +11,7 @@
 #include "include/core/SkFontArguments.h"
 #include "include/core/SkFontMgr.h"
 #include "include/core/SkRefCnt.h"
+#include "include/core/SkSpan.h"
 #include "include/core/SkString.h"
 #include "include/core/SkTypeface.h"
 #include "include/core/SkTypes.h"
@@ -18,8 +19,11 @@
 #include "include/private/SkTDArray.h"
 #include "src/core/SkTHash.h"
 
+#include <algorithm>
 #include <climits>
+#include <cstring>
 #include <limits>
+#include <type_traits>
 #include <vector>
 
 /** \class SkLanguage
@@ -42,11 +46,6 @@ public:
     */
     const SkString& getTag() const { return fTag; }
 
-    /** Performs BCP 47 fallback to return an SkLanguage one step more general.
-        @return an SkLanguage one step more general
-    */
-    SkLanguage getParent() const;
-
     bool operator==(const SkLanguage& b) const {
         return fTag == b.fTag;
     }
@@ -57,6 +56,92 @@ public:
 private:
     //! BCP 47 language identifier
     SkString fTag;
+};
+
+/** BCP 47 tag split into language, script and region, used by the Android font managers */
+class SkALanguage {
+public:
+    SkALanguage() {}
+    SkALanguage(const char* tag) : SkALanguage(SkSpan<const char>(tag, tag ? strlen(tag) : 0)) {}
+    SkALanguage(SkSpan<const char> tag) {
+        fLanguage = consumeSubtag(tag);
+        if (fLanguage.equals("und", 3)) {
+            fLanguage = SkString();
+        }
+        fScript = consumeSubtag(tag);
+        fRegion = consumeSubtag(tag);
+    }
+    SkALanguage(const SkALanguage&) = default;
+    SkALanguage& operator=(const SkALanguage& b) = default;
+
+    SkALanguage lessSpecific() const {
+        SkALanguage lessSpecific(*this);
+        if (!lessSpecific.fRegion.isEmpty()) {
+            lessSpecific.fRegion = SkString();
+            return lessSpecific;
+        }
+        if (!lessSpecific.fScript.isEmpty()) {
+            lessSpecific.fScript = SkString();
+            return lessSpecific;
+          }
+
+        if (!lessSpecific.fLanguage.isEmpty()) {
+            lessSpecific.fLanguage = SkString();
+            return lessSpecific;
+        }
+        return lessSpecific;
+    }
+
+    bool isEmpty() const {
+        return fLanguage.isEmpty() && fScript.isEmpty() && fRegion.isEmpty();
+    }
+
+    bool startsWith(const SkALanguage& that) const {
+        return (that.fLanguage.isEmpty() || fLanguage == that.fLanguage) &&
+               (that.fScript.isEmpty() || fScript == that.fScript) &&
+               (that.fRegion.isEmpty() || fRegion == that.fRegion);
+    }
+
+    enum class Match {
+        kExact,   // this font tag equals the request
+        kPrefix,  // this font tag may be more specific ("zh-Hant-HK" for a "zh-Hant" request)
+    };
+
+    /** Returns true if this font tag satisfies 'request' under 'match' */
+    bool matches(const SkALanguage& request, Match match) const {
+        return startsWith(request) && (match == Match::kPrefix || request.startsWith(*this));
+    }
+
+    const SkString& getLanguage() const { return fLanguage; }
+    const SkString& getScript() const { return fScript; }
+    const SkString& getRegion() const { return fRegion; }
+
+
+    using sk_is_trivially_relocatable = std::true_type;
+private:
+    // bcp47 is ascii only and only does 1:1 replacements for case folding.
+    static void normalizeAsciiCase(SkSpan<char> s) {
+        std::transform(s.begin(), s.end(), s.begin(),
+                       [](char c){ return (c < 'A' || 'Z' < c) ? c : c + 'a' - 'A'; });
+    }
+    SkString consumeSubtag(SkSpan<const char>& tag) {
+        if (tag.size() == 0) {
+            return SkString();
+        }
+        const char* subtagEnd = static_cast<const char*>(memchr(tag.data(), '-', tag.size()));
+        size_t subtagLength = subtagEnd ? subtagEnd - tag.data() : tag.size();
+        SkString ret(tag.data(), subtagLength);
+        normalizeAsciiCase({ret.begin(), ret.size()});
+        tag = subtagEnd ? tag.subspan(subtagLength + 1) : SkSpan<const char>();
+        return ret;
+    }
+    SkString fLanguage;
+    SkString fScript;
+    SkString fRegion;
+    // variants, extensions, and privateuses are ignored as no known font configuration uses them.
+    static_assert(::sk_is_trivially_relocatable<decltype(fLanguage)>::value);
+    static_assert(::sk_is_trivially_relocatable<decltype(fScript)>::value);
+    static_assert(::sk_is_trivially_relocatable<decltype(fRegion)>::value);
 };
 
 enum FontVariants {

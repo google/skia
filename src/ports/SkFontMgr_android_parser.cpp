@@ -183,15 +183,20 @@ static void trim_string(SkString* s) {
     s->resize(len);
 }
 
-static void parse_space_separated_languages(const char* value, size_t valueLen,
-                                            TArray<SkLanguage, true>& languages)
+// AOSP fonts.xml separates tags with ',' (e.g. "zh-Hant,zh-Bopo"); older files use whitespace
+static bool is_lang_separator(char c) {
+    return c == ',' || is_whitespace(c);
+}
+
+static void parse_lang_list(const char* value, size_t valueLen,
+                            TArray<SkLanguage, true>& languages)
 {
     size_t i = 0;
     while (true) {
-        for (; i < valueLen && is_whitespace(value[i]); ++i) { }
+        for (; i < valueLen && is_lang_separator(value[i]); ++i) { }
         if (i == valueLen) { break; }
         size_t j;
-        for (j = i + 1; j < valueLen && !is_whitespace(value[j]); ++j) { }
+        for (j = i + 1; j < valueLen && !is_lang_separator(value[j]); ++j) { }
         languages.emplace_back(value + i, j - i);
         i = j;
         if (i == valueLen) { break; }
@@ -317,7 +322,7 @@ static const TagHandler fontHandler = {
 static const TagHandler familyHandler = {
     /*start*/[](FamilyData* self, const char* tag, const char** attributes) {
         // 'name' (string) [optional]
-        // 'lang' (space separated string) [default ""]
+        // 'lang' (comma or space separated string) [default ""]
         // 'variant' ("elegant", "compact") [default "default"]
         // If there is no name, this is a fallback only font.
         FontFamily* family = new FontFamily(self->fBasePath, true);
@@ -338,7 +343,7 @@ static const TagHandler familyHandler = {
                 family->fNames.push_back().set(tolc.lc());
                 family->fIsFallbackFont = false;
             } else if (MEMEQ("lang", name, nameLen)) {
-                parse_space_separated_languages(value, valueLen, family->fLanguages);
+                parse_lang_list(value, valueLen, family->fLanguages);
             } else if (MEMEQ("variant", name, nameLen)) {
                 if (MEMEQ("elegant", value, valueLen)) {
                     family->fVariant = kElegant_FontVariant;
@@ -936,17 +941,4 @@ void SkFontMgr_Android_Parser::GetCustomFontFamilies(
                                                  langFallbackFontsDir,
                                                  basePath);
     }
-}
-
-SkLanguage SkLanguage::getParent() const {
-    SkASSERT(!fTag.isEmpty());
-    const char* tag = fTag.c_str();
-
-    // strip off the rightmost "-.*"
-    const char* parentTagEnd = strrchr(tag, '-');
-    if (parentTagEnd == nullptr) {
-        return SkLanguage();
-    }
-    size_t parentTagLen = parentTagEnd - tag;
-    return SkLanguage(tag, parentTagLen);
 }

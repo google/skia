@@ -40,6 +40,7 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <climits>
 #include <cmath>
 #include <cstdint>
@@ -348,6 +349,120 @@ DEF_TEST_SCANNERS(FontMgrAndroidParserAliasBugfix, reporter) {
 
     if (resourcesMissing) {
         SkDebugf("---- Resource files missing for FontConfigParser alias bugfix test\n");
+    }
+}
+
+// b/591046645: AOSP fonts.xml separates 'lang' tags with ',' (e.g. "zh-Hant,zh-Bopo"); each tag
+// must be matchable on its own, with surrounding whitespace dropped
+DEF_TEST_SCANNERS(FontMgrAndroidParserCommaSeparatedLanguages, reporter) {
+    std::vector<std::unique_ptr<FontFamily>> families;
+    SkFontMgr_Android_Parser::GetCustomFontFamilies(
+            families,
+            SkString("/custom/font/path/"),
+            GetResourcePath("android_fonts/lang/fonts_lang_list.xml").c_str(),
+            nullptr);
+    if (families.empty()) {
+        SkDebugf("---- Resource files missing for FontConfigParser lang list test\n");
+        return;
+    }
+
+    const std::vector<std::vector<const char*>> expected = {
+        {"zh-Hant", "zh-Bopo"},
+        {"zh-Hant-HK", "zh-Hant-MO", "yue-Hant"},
+    };
+    REPORTER_ASSERT(reporter, families.size() == expected.size(), "families %zu",
+                    families.size());
+    for (size_t i = 0; i < std::min(families.size(), expected.size()); ++i) {
+        const auto& langs = families[i]->fLanguages;
+        REPORTER_ASSERT(reporter, (size_t)langs.size() == expected[i].size(),
+                        "family %zu has %d langs, first \"%s\"", i, langs.size(),
+                        langs.empty() ? "" : langs[0].getTag().c_str());
+        for (size_t j = 0; j < std::min((size_t)langs.size(), expected[i].size()); ++j) {
+            REPORTER_ASSERT(reporter, langs[j].getTag().equals(expected[i][j]),
+                            "family %zu lang %zu: \"%s\" expected \"%s\"", i, j,
+                            langs[j].getTag().c_str(), expected[i][j]);
+        }
+    }
+}
+
+// b/591046645: subtags compare case-insensitively wherever they sit in the tag; a font tagged
+// "zh-Hant-HK" is a prefix match for a "zh-Hant" request but never an exact one
+DEF_TEST(FontMgrAndroidNDKLanguageMatch, reporter) {
+    struct Case {
+        const char* font;
+        const char* request;
+        bool exact;
+        bool prefix;
+    };
+    constexpr std::array<Case, 8> kCases = {{
+        {"zh-Hant",    "zh-Hant",    true,  true},
+        {"zh-Hant",    "zh-hant",    true,  true},
+        {"zh-Hant-HK", "zh-Hant",    false, true},
+        {"zh-Hant-HK", "zh-Hant-hk", true,  true},
+        {"zh-Hant",    "zh",         false, true},
+        {"zh",         "zh-Hant",    false, false},
+        {"zh-Hant",    "zh-Hant-TW", false, false},
+        {"zh-Hans",    "zh-Hant",    false, false},
+    }};
+    for (const Case& c : kCases) {
+        SkALanguage font(c.font);
+        SkALanguage request(c.request);
+        bool exact = font.matches(request, SkALanguage::Match::kExact);
+        bool prefix = font.matches(request, SkALanguage::Match::kPrefix);
+        REPORTER_ASSERT(reporter, exact == c.exact && prefix == c.prefix,
+                        "font \"%s\" request \"%s\": exact %d prefix %d, expected %d %d; "
+                        "script \"%s\" vs \"%s\", region \"%s\" vs \"%s\"",
+                        c.font, c.request, exact, prefix, c.exact, c.prefix,
+                        font.getScript().c_str(), request.getScript().c_str(),
+                        font.getRegion().c_str(), request.getRegion().c_str());
+    }
+}
+
+// b/591046645: a fallback whose tag equals the request (any case) beats an earlier, more specific
+// "zh-Hant-HK" fallback, also among fallbackFor="serif" faces; HK and "yue-Hant" get the HK face.
+// "und" means no locale, so it takes the first fallback with the glyph, not an "und-*" one
+DEF_TEST_SCANNERS(FontMgrAndroidSystemFallbackLanguageOrder, reporter) {
+    constexpr char fontsXmlFilename[] = "android_fonts/lang/fonts_lang_order.xml";
+    SkString basePath = GetResourcePath("fonts/");
+    SkString fontsXml = GetResourcePath(fontsXmlFilename);
+    if (!sk_exists(fontsXml.c_str())) {
+        ERRORF(reporter, "file missing: %s\n", fontsXmlFilename);
+        return;
+    }
+
+    SkFontMgr_Android_CustomFonts custom;
+    custom.fSystemFontUse = SkFontMgr_Android_CustomFonts::kOnlyCustom;
+    custom.fBasePath = basePath.c_str();
+    custom.fFontsXml = fontsXml.c_str();
+    custom.fFallbackFontsXml = nullptr;
+    custom.fIsolated = false;
+    sk_sp<SkFontMgr> fontMgr(SkFontMgr_New_Android(&custom, std::move(fs)));
+
+    // The "zh-Hant-HK,yue-Hant" and "und-Arab" faces are bold, the "ja" and "zh-Hant" faces are
+    // regular; all have '!'
+    struct Case {
+        const char* family;
+        const char* request;
+        int weight;
+    };
+    constexpr std::array<Case, 8> kCases = {{
+        {nullptr, "zh-Hant",    SkFontStyle::kNormal_Weight},
+        {nullptr, "zh-hant",    SkFontStyle::kNormal_Weight},
+        {nullptr, "zh-Hant-HK", SkFontStyle::kBold_Weight},
+        {nullptr, "zh-hant-hk", SkFontStyle::kBold_Weight},
+        {nullptr, "yue-Hant",   SkFontStyle::kBold_Weight},
+        {"serif", "zh-Hant",    SkFontStyle::kNormal_Weight},
+        {"serif", "zh-Hant-HK", SkFontStyle::kBold_Weight},
+        {nullptr, "und",        SkFontStyle::kNormal_Weight},
+    }};
+    for (const Case& c : kCases) {
+        const char* bcp47[] = {c.request};
+        sk_sp<SkTypeface> typeface(
+                fontMgr->matchFamilyStyleCharacter(c.family, SkFontStyle(), bcp47, 1, '!'));
+        int weight = typeface ? typeface->fontStyle().weight() : -1;
+        REPORTER_ASSERT(reporter, weight == c.weight,
+                        "family %s request \"%s\": weight %d, expected %d",
+                        c.family ? c.family : "null", c.request, weight, c.weight);
     }
 }
 

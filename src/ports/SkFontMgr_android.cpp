@@ -48,7 +48,7 @@ public:
                                                 bool isFixedPitch,
                                                 const SkString& familyName,
                                                 const SkString& resourceName,
-                                                const TArray<SkLanguage, true>& lang,
+                                                SkSpan<const SkALanguage> lang,
                                                 FontVariant variantStyle) {
         SkASSERT(realTypeface);
         return sk_sp(new SkTypeface_AndroidSystem(std::move(realTypeface),
@@ -58,7 +58,7 @@ public:
 
     const SkString fFamilyName;
     const SkString fResourceName;
-    const STArray<4, SkLanguage, true> fLang;
+    const STArray<4, SkALanguage, true> fLang;
     const FontVariant fVariantStyle;
 
 protected:
@@ -67,7 +67,7 @@ protected:
                              bool isFixedPitch,
                              const SkString& familyName,
                              const SkString& resourceName,
-                             const TArray<SkLanguage, true>& lang,
+                             SkSpan<const SkALanguage> lang,
                              FontVariant variantStyle)
             : SkTypeface_proxy(std::move(realTypeface), style, isFixedPitch)
             , fFamilyName(familyName)
@@ -131,6 +131,11 @@ public:
             cannonicalFamilyName = &family.fNames[0];
         }
         fFallbackFor = family.fFallbackFor;
+
+        STArray<4, SkALanguage, true> lang;
+        for (const SkLanguage& tag : family.fLanguages) {
+            lang.emplace_back(tag.getTag().c_str());
+        }
 
         // TODO? make this lazy
         for (int i = 0; i < family.fFonts.size(); ++i) {
@@ -196,7 +201,7 @@ public:
             fStyles.push_back(
                 SkTypeface_AndroidSystem::Make(proxy,
                                                fontStyle, proxy->isFixedPitch(),
-                                               familyName, pathName, family.fLanguages, variant));
+                                               familyName, pathName, lang, variant));
         }
     }
 
@@ -326,20 +331,24 @@ protected:
             const SkString& familyName,
             const TArray<NameToFamily, true>& nameToFamilyMap,
             const SkFontStyle& style, bool elegant,
-            const SkString& langTag, SkUnichar character,
+            const SkALanguage& langTag, SkUnichar character,
             Matcher matcher)
     {
+        // Within one step a "zh-Hant" face beats an earlier "zh-Hant-HK" one for a "zh-Hant"
+        // request, but the step order (requested family first, like minikin) beats the locale
+        auto matchesTag = [&langTag](const SkTypeface_AndroidSystem& face, SkALanguage::Match m) {
+            return std::any_of(face.fLang.begin(), face.fLang.end(),
+                               [&](const SkALanguage& lang) { return lang.matches(langTag, m); });
+        };
+        sk_sp<SkTypeface_AndroidSystem> prefixFace;
         for (auto&& nameToFamily : nameToFamilyMap) {
             if (!matcher(familyName, nameToFamily)) {
                 continue;
             }
             sk_sp<SkTypeface_AndroidSystem> face(nameToFamily.styleSet->matchAStyle(style));
 
-            if (!langTag.isEmpty() &&
-                std::none_of(face->fLang.begin(), face->fLang.end(), [&](const SkLanguage& lang){
-                    return lang.getTag().startsWith(langTag.c_str());
-                }))
-            {
+            bool exact = langTag.isEmpty() || matchesTag(*face, SkALanguage::Match::kExact);
+            if (!exact && (prefixFace || !matchesTag(*face, SkALanguage::Match::kPrefix))) {
                 continue;
             }
 
@@ -348,10 +357,13 @@ protected:
             }
 
             if (face->unicharToGlyph(character) != 0) {
-                return face;
+                if (exact) {
+                    return face;
+                }
+                prefixFace = std::move(face);
             }
         }
-        return nullptr;
+        return prefixFace;
     }
 
     sk_sp<SkTypeface> onMatchFamilyStyleCharacter(const char familyName[],
@@ -372,7 +384,7 @@ protected:
         // 5. fallback font with fallback-for which does not match familyName or empty
 
         auto find = [this, &style, &character](const SkString& familyName,
-                                               const SkString& lang,
+                                               const SkALanguage& lang,
                                                bool elegant) -> sk_sp<SkTypeface_AndroidSystem>
         {
             sk_sp<SkTypeface_AndroidSystem> matchingTypeface;
@@ -430,17 +442,15 @@ protected:
         for (const SkString& currentFamilyName : SkSpan(familyNames, familyNamesCount)) {
             for (bool elegant : {true, false}) {
                 for (int bcp47Index = bcp47Count; bcp47Index --> 0;) {
-                    SkLanguage lang(bcp47[bcp47Index]);
-                    while (!lang.getTag().isEmpty()) {
-                        matchingTypeface = find(currentFamilyName, lang.getTag(), elegant);
+                    for (SkALanguage lang(bcp47[bcp47Index]); !lang.isEmpty();
+                         lang = lang.lessSpecific()) {
+                        matchingTypeface = find(currentFamilyName, lang, elegant);
                         if (matchingTypeface) {
                             return matchingTypeface;
                         }
-
-                        lang = lang.getParent();
                     }
                 }
-                matchingTypeface = find(currentFamilyName, SkString(), elegant);
+                matchingTypeface = find(currentFamilyName, SkALanguage(), elegant);
                 if (matchingTypeface) {
                     return matchingTypeface;
                 }

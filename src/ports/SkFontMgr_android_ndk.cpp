@@ -427,12 +427,6 @@ public:
 #endif
 };
 
-// bcp47 is ascii only and only does 1:1 replacements for case folding.
-static void normalizeAsciiCase(SkSpan<char> s) {
-    std::transform(s.begin(), s.end(), s.begin(),
-                   [](char c){ return (c < 'A' || 'Z' < c) ? c : c + 'a' - 'A'; });
-}
-
 struct SkAFont {
     SK_ONLY_STACK_ALLOCATABLE;
 
@@ -483,81 +477,6 @@ struct SkASystemFontIterator {
 private:
     const AndroidFontAPI& fAPI;
     ASystemFontIterator* const fIterator;
-};
-
-class SkALanguage {
-public:
-    SkALanguage() {}
-    SkALanguage(const char* tag) : SkALanguage(SkSpan<const char>(tag, tag ? strlen(tag) : 0)) {}
-    SkALanguage(SkSpan<const char> tag) {
-        fLanguage = consumeSubtag(tag);
-        if (fLanguage.equals("und", 3)) {
-            fLanguage = SkString();
-        }
-        fScript = consumeSubtag(tag);
-        fRegion = consumeSubtag(tag);
-    }
-    SkALanguage(const SkALanguage&) = default;
-    SkALanguage& operator=(const SkALanguage& b) = default;
-
-    SkALanguage lessSpecific() const {
-        SkALanguage lessSpecific(*this);
-        if (!lessSpecific.fRegion.isEmpty()) {
-            lessSpecific.fRegion = SkString();
-            return lessSpecific;
-        }
-        if (!lessSpecific.fScript.isEmpty()) {
-            lessSpecific.fScript = SkString();
-            return lessSpecific;
-          }
-
-        if (!lessSpecific.fLanguage.isEmpty()) {
-            lessSpecific.fLanguage = SkString();
-            return lessSpecific;
-        }
-        return lessSpecific;
-    }
-
-    bool isEmpty() const {
-        return fLanguage.isEmpty() && fScript.isEmpty() && fRegion.isEmpty();
-    }
-
-    bool startsWith(const SkALanguage& that) {
-        return (that.fLanguage.isEmpty() || fLanguage == that.fLanguage) &&
-               (that.fScript.isEmpty() || fScript == that.fScript) &&
-               (that.fRegion.isEmpty() || fRegion == that.fRegion);
-    }
-
-    const SkString& getLanguage() const { return fLanguage; }
-    const SkString& getScript() const { return fScript; }
-    const SkString& getRegion() const { return fRegion; }
-
-
-    using sk_is_trivially_relocatable = std::true_type;
-private:
-    SkString consumeSubtag(SkSpan<const char>& tag) {
-        if (tag.size() == 0) {
-            return SkString();
-        }
-        const char* subtagEnd = static_cast<const char*>(memchr(tag.data(), '-', tag.size()));
-        if (!subtagEnd) {
-            SkString ret(tag.data(), tag.size());
-            tag = SkSpan<const char>();
-            return ret;
-        }
-        size_t subtagLength = subtagEnd - tag.data();
-        SkString ret(tag.data(), subtagLength);
-        normalizeAsciiCase({ret.begin(), ret.size()});
-        tag = tag.subspan(subtagLength + 1);
-        return ret;
-    }
-    SkString fLanguage;
-    SkString fScript;
-    SkString fRegion;
-    // variants, extensions, and privateuses are ignored as no known font configuration uses them.
-    static_assert(::sk_is_trivially_relocatable<decltype(fLanguage)>::value);
-    static_assert(::sk_is_trivially_relocatable<decltype(fScript)>::value);
-    static_assert(::sk_is_trivially_relocatable<decltype(fRegion)>::value);
 };
 
 class SkTypeface_AndroidNDK : public SkTypeface_proxy {
@@ -1370,12 +1289,13 @@ protected:
 
     static bool has_locale_and_character(SkTypeface_AndroidNDK* face,
                                          const SkALanguage& langTag,
+                                         SkALanguage::Match match,
                                          SkUnichar character,
                                          const char* scope, size_t* step) {
         ++*step;
         if (!langTag.isEmpty() &&
-            std::none_of(face->fLang.begin(), face->fLang.end(), [&](SkALanguage lang) {
-                return lang.startsWith(langTag);
+            std::none_of(face->fLang.begin(), face->fLang.end(), [&](const SkALanguage& lang) {
+                return lang.matches(langTag, match);
             }))
         {
             return false;
@@ -1403,18 +1323,21 @@ protected:
         SkTypeface_AndroidNDK* familyFace,
         const SkFontStyle& style,
         const SkALanguage& langTag,
+        SkALanguage::Match match,
         SkUnichar character) const
     {
         size_t step = 0;
-        // First look at the familyFace
-        if (familyFace && has_locale_and_character(familyFace, langTag, character, "face", &step)) {
+        // Like minikin, an explicitly requested family beats a more exact locale in a fallback, so
+        // familyFace ignores 'match'; among fallbacks an exact locale beats a style match
+        if (familyFace && has_locale_and_character(familyFace, langTag, SkALanguage::Match::kPrefix,
+                                                   character, "face", &step)) {
             return sk_ref_sp(familyFace);
         }
 
         // Look through the styles that match in each family.
         for (SkFontStyleSet_AndroidNDK* styleSet : fFallbackStyleSets) {
             sk_sp<SkTypeface_AndroidNDK> face(styleSet->matchAStyle(style));
-            if (has_locale_and_character(face.get(), langTag, character, "style", &step)) {
+            if (has_locale_and_character(face.get(), langTag, match, character, "style", &step)) {
                 return adjustForStyle(std::move(face), style, *fCache);
             }
         }
@@ -1433,7 +1356,8 @@ protected:
 
         for (SkFontStyleSet_AndroidNDK* styleSet : fFallbackStyleSets) {
             for (const sk_sp<SkTypeface_AndroidNDK>& face : styleSet->fStyles) {
-                if (has_locale_and_character(face.get(), langTag, character, "anything", &step)) {
+                if (has_locale_and_character(face.get(), langTag, match, character,
+                                             "anything", &step)) {
                     return adjustForStyle(sk_sp(face), style, *fCache);
                 }
             }
@@ -1468,17 +1392,20 @@ protected:
                          lang.getRegion().c_str());
             }
             while (!lang.isEmpty()) {
-                sk_sp<SkTypeface> typeface =
-                    findByCharacterLocaleFamily(afamilyFace, style, lang, character);
-                if (typeface) {
-                    return typeface;
+                // A "zh-Hant" request must prefer a "zh-Hant" face over a "zh-Hant-HK" one
+                for (auto match : {SkALanguage::Match::kExact, SkALanguage::Match::kPrefix}) {
+                    sk_sp<SkTypeface> typeface =
+                        findByCharacterLocaleFamily(afamilyFace, style, lang, match, character);
+                    if (typeface) {
+                        return typeface;
+                    }
                 }
                 lang = lang.lessSpecific();
             }
         }
 
-        sk_sp<SkTypeface> typeface =
-            findByCharacterLocaleFamily(afamilyFace, style, SkALanguage(), character);
+        sk_sp<SkTypeface> typeface = findByCharacterLocaleFamily(
+                afamilyFace, style, SkALanguage(), SkALanguage::Match::kPrefix, character);
         if (typeface) {
             return typeface;
         }
