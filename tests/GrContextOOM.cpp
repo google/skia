@@ -44,13 +44,15 @@ DEF_GANESH_TEST(GrContext_oomed, reporter, originalOptions, CtsEnforcement::kApi
                 // issuing a small number calls by reusing scratch resources created in a previous
                 // iteration.
                 context->freeGpuResources();
-                auto surf =
-                        SkSurfaces::RenderTarget(context, skgpu::Budgeted::kYes, info, 1, nullptr);
-                SkPaint paint;
-                surf->getCanvas()->drawRect(SkRect::MakeLTRB(100, 100, 2000, 2000), paint);
-                context->flushAndSubmit(surf.get(), GrSyncCpu::kNo);
+                if (auto surf = SkSurfaces::RenderTarget(
+                            context, skgpu::Budgeted::kYes, info, 1, nullptr)) {
+                    SkPaint paint;
+                    surf->getCanvas()->drawRect(SkRect::MakeLTRB(100, 100, 2000, 2000), paint);
+                    context->flushAndSubmit(surf.get(), GrSyncCpu::kNo);
+                }
                 if ((oomed = context->oomed())) {
                     REPORTER_ASSERT(reporter, !context->oomed(), "oomed() wasn't cleared");
+                    REPORTER_ASSERT(reporter, context->abandoned());
                     break;
                 }
                 if (context->abandoned()) {
