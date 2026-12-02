@@ -1241,6 +1241,11 @@ func (b *TaskBuilder) dmFlags(internalHardwareLabel string) {
 		if b.ExtraConfig("ANGLE") && b.MatchGpu("IntelUHDGraphics630") {
 			// b/405918638
 			skip(ALL, "tests", ALL, "TransferPixelsToTextureTest")
+			// chromium:589044955
+			// Intel UHD 630 Metal compiler miscompiles UnrolledBinaryColorizer on
+			// ANGLE Metal ES2 when fast-math is disabled.
+			skip(ALL, "tests", ALL, "SkRuntimeEffectSimple_GPU")
+			skip(ALL, "tests", ALL, "SkRuntimeEffect_Blender_GPU")
 		}
 	}
 
