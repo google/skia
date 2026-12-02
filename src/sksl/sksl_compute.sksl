@@ -41,8 +41,9 @@ $pure $hmat     workgroupUniformLoad($hmat     x);
 
 // Subgroup operations. Using these requires ShaderCaps::fSubgroupSupport. They operate on the
 // active invocations of the calling subgroup. Unless ShaderCaps::fSubgroupMaximalReconvergence is
-// set, calling these in non-uniform control flow is rejected in WGSL and has implementation-defined
-// active invocations on other backends.
+// set, calling these in subgroup-divergent control flow has implementation-defined active
+// invocations (and is rejected in WGSL); subgroup-uniform branches on sk_SubgroupID preserve
+// convergence when ShaderCaps::fSubgroupUniformControlFlow is set.
 $pure bool  subgroupAll(bool value);
 $pure bool  subgroupAny(bool value);
 // Bit N of the result is set when `value` is true in the active invocation whose

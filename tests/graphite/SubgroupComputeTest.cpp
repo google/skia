@@ -131,6 +131,7 @@ static_assert(sizeof(InvocationResult) == 4 * sizeof(uint32_t));
 
 // A subgroup as the GPU formed it.
 struct Subgroup {
+    uint32_t fID = 0;
     uint32_t fSize = 0;
     // Maps sk_SubgroupInvocationID to sk_LocalInvocationIndex for each invocation in the subgroup.
     std::map<uint32_t, uint32_t> fInvocations;
@@ -291,6 +292,7 @@ std::map<uint32_t, Subgroup> group_by_subgroup(skiatest::Reporter* reporter,
         const InvocationResult& r = results[i];
         Subgroup& subgroup = subgroups[r.fSubgroupID];
         if (subgroup.fInvocations.empty()) {
+            subgroup.fID = r.fSubgroupID;
             subgroup.fSize = r.fSubgroupSize;
         }
         // Vulkan, Metal and WGSL all guarantee a power-of-two subgroup size; WGSL caps it at 128.
@@ -612,6 +614,58 @@ DEF_SUBGROUP_TEST(SubgroupShuffleTest, reporter, context, testContext) {
     }
 }
 
+// Exercises subgroup operations inside subgroup-uniform branches and loops (requiring
+// ShaderCaps::fSubgroupUniformControlFlow).
+DEF_SUBGROUP_TEST(SubgroupUniformControlFlowTest, reporter, context, testContext) {
+    if (!context->priv().caps()->shaderCaps()->fSubgroupUniformControlFlow) {
+        return;
+    }
+    const std::vector<uint32_t> input = test_values(ValueType::kUInt);
+    const std::string body =
+            "uint v = inData[i];\n"
+            "if ((sk_SubgroupID & 1u) == 0u) {\n"
+            "    v = subgroupInclusiveAdd(v);\n"
+            "} else {\n"
+            "    v = subgroupBroadcastFirst(v);\n"
+            "}\n"
+            "uint steps = (sk_SubgroupID & 3u) + 1u;\n"
+            "for (uint step = 0u; step < steps; ++step) {\n"
+            "    v += subgroupExclusiveAdd(uint(1)) + 16u;\n"
+            "}\n"
+            "result = v;";
+    run_subgroup_test(
+            reporter,
+            context,
+            testContext,
+            ValueType::kUInt,
+            input,
+            body,
+            [&](const Subgroup& subgroup, uint32_t invocationID) -> std::optional<uint32_t> {
+                std::map<uint32_t, uint32_t> vals;
+                if ((subgroup.fID & 1u) == 0u) {
+                    uint32_t sum = 0;
+                    for (const auto& [id, idx] : subgroup.fInvocations) {
+                        sum += input[idx];
+                        vals[id] = sum;
+                    }
+                } else {
+                    const uint32_t first = input[subgroup.fInvocations.begin()->second];
+                    for (const auto& [id, _] : subgroup.fInvocations) {
+                        vals[id] = first;
+                    }
+                }
+                const uint32_t steps = (subgroup.fID & 3u) + 1u;
+                for (uint32_t step = 0; step < steps; ++step) {
+                    uint32_t rank = 0;
+                    for (auto& [_, v] : vals) {
+                        v += rank + 16u;
+                        ++rank;
+                    }
+                }
+                return vals.at(invocationID);
+            });
+}
+
 // Graphite only enables compute when the device meets Caps' minimum compute limits. Subgroup
 // support is optional on top of compute, and is never exposed when compute is disabled.
 DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(ComputeSupportRequirementsTest,
@@ -619,11 +673,15 @@ DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(ComputeSupportRequirementsTest,
                                    context,
                                    CtsEnforcement::kNever) {
     const Caps* caps = context->priv().caps();
+    const SkSL::ShaderCaps* shaderCaps = caps->shaderCaps();
     const bool subgroupSupport = caps->subgroupSupport();
-    REPORTER_ASSERT(reporter, subgroupSupport == caps->shaderCaps()->fSubgroupSupport);
+    REPORTER_ASSERT(reporter, subgroupSupport == shaderCaps->fSubgroupSupport);
     REPORTER_ASSERT(reporter, !subgroupSupport || caps->computeSupport());
-    REPORTER_ASSERT(reporter,
-                    !caps->shaderCaps()->fSubgroupMaximalReconvergence || subgroupSupport);
+    REPORTER_ASSERT(reporter, !shaderCaps->fSubgroupUniformControlFlow || subgroupSupport);
+    REPORTER_ASSERT(reporter, !shaderCaps->fSubgroupMaximalReconvergence || subgroupSupport);
+    REPORTER_ASSERT(
+            reporter,
+            !shaderCaps->fSubgroupMaximalReconvergence || shaderCaps->fSubgroupUniformControlFlow);
     if (caps->computeSupport()) {
         REPORTER_ASSERT(reporter,
                         caps->maxComputeInvocationsPerWorkgroup() >=

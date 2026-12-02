@@ -161,6 +161,8 @@ private:
         bool fSubgroupSizeControl = false;
         // From VkPhysicalDeviceShaderMaximalReconvergenceFeaturesKHR
         bool fShaderMaximalReconvergence = false;
+        // From VkPhysicalDeviceShaderSubgroupUniformControlFlowFeaturesKHR
+        bool fShaderSubgroupUniformControlFlow = false;
         // From VkPhysicalDeviceRGBA10X6FormatsFeaturesEXT
         bool fFormatRGBA10x6WithoutYCbCrSampler = false;
     };

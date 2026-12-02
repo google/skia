@@ -201,6 +201,7 @@ skia_filegroup(
         "compute/SubgroupBuiltinsWithoutCaps.compute",
         "compute/SubgroupShuffle.compute",
         "compute/SubgroupShuffleWithoutCaps.compute",
+        "compute/SubgroupUniformControlFlow.compute",
         "compute/SubgroupVoteBallot.compute",
         "compute/SubgroupVoteBallotWithoutCaps.compute",
         "compute/Uniforms.compute",

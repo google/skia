@@ -1,0 +1,30 @@
+/*#pragma settings SubgroupUniformControlFlow*/
+
+// When the caps guarantee subgroup uniform control flow (without maximal reconvergence), SPIR-V
+// compute programs opt into it with SPV_KHR_subgroup_uniform_control_flow while WGSL keeps the
+// subgroup_uniformity diagnostic enabled and relies on sk_SubgroupID being passed outside CSIn so
+// Tint accepts subgroup operations inside sk_SubgroupID-uniform branches and loops.
+
+layout(local_size_x = 64) in;
+
+layout(metal, binding = 0) buffer outputBlock {
+    uint[] values;
+};
+
+void main() {
+    uint id = sk_LocalInvocationID.x;
+    uint value = values[id];
+
+    if ((sk_SubgroupID & 1u) == 0u) {
+        value = subgroupAdd(value);
+    } else {
+        value = subgroupBroadcastFirst(value);
+    }
+
+    uint steps = (sk_SubgroupID & 3u) + 1u;
+    for (uint step = 0u; step < steps; ++step) {
+        value += subgroupExclusiveAdd(uint(1)) + 1u;
+    }
+
+    values[id] = value;
+}

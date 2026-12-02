@@ -513,10 +513,11 @@ void DawnCaps::initShaderCaps(const wgpu::Device& device) {
     }
 #endif
 
-    // WebGPU cannot query or request maximal reconvergence. Maximal reconvergence can be toggled
-    // directly through dawn native, but currently dawn does not distinguish between maximal
-    // reconvergence and subgroup uniformity control. In the future these will be differentiated in
-    // dawn, and chromium will attempt to toggle maximal reconvergence.
+    // WebGPU cannot query or request maximal reconvergence or subgroup uniform control flow.
+    // Reconvergence can be toggled directly through dawn native, which currently uses a single
+    // toggle for both SPIR-V reconvergence modes (preferring maximal reconvergence over subgroup
+    // uniform control flow). In the future these will be differentiated in dawn, and chromium will
+    // attempt to toggle maximal reconvergence.
     //
     // For backends other than Vulkan:
     // - D3D12: HLSL's wave model requires the active lanes to exactly match the programmer's view
@@ -525,12 +526,16 @@ void DawnCaps::initShaderCaps(const wgpu::Device& device) {
     // - Metal: assumed, as in MtlCaps.
     // WASM can't query the backend, so compute shaders there force reconvergence with barriers.
     shaderCaps->fSubgroupMaximalReconvergence = false;
+    shaderCaps->fSubgroupUniformControlFlow = false;
 #if !defined(__EMSCRIPTEN__)
-    if (shaderCaps->fSubgroupSupport) {
+    if (shaderCaps->fSubgroupSupport &&
+        device.GetAdapter().GetInstance().HasWGSLLanguageFeature(
+                wgpu::WGSLLanguageFeatureName::SubgroupUniformity)) {
         wgpu::AdapterInfo info;
         device.GetAdapter().GetInfo(&info);
         shaderCaps->fSubgroupMaximalReconvergence = info.backendType == wgpu::BackendType::D3D12 ||
                                                     info.backendType == wgpu::BackendType::Metal;
+        shaderCaps->fSubgroupUniformControlFlow = shaderCaps->fSubgroupMaximalReconvergence;
     }
 #endif
 }

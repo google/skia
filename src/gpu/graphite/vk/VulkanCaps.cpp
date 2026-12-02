@@ -403,6 +403,14 @@ VulkanCaps::EnabledFeatures VulkanCaps::getEnabledFeatures(
                     enabled.fShaderMaximalReconvergence = feature->shaderMaximalReconvergence;
                     break;
                 }
+                case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_FEATURES_KHR: {
+                    const auto* feature = reinterpret_cast<
+                            const VkPhysicalDeviceShaderSubgroupUniformControlFlowFeaturesKHR*>(
+                            pNext);
+                    enabled.fShaderSubgroupUniformControlFlow =
+                            feature->shaderSubgroupUniformControlFlow;
+                    break;
+                }
                 case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SAMPLER_YCBCR_CONVERSION_FEATURES: {
                     const auto* feature =
                             reinterpret_cast<const VkPhysicalDeviceSamplerYcbcrConversionFeatures*>(
@@ -758,10 +766,12 @@ void VulkanCaps::applyDriverCorrectnessWorkarounds(const PhysicalDevicePropertie
     }
 
 #if defined(SK_BUILD_FOR_ANDROID)
-    // Dawn doesn't use SPIR-V maximal reconvergence on Android Imagination GPUs (Pixel 10),
-    // crbug.com/379673383. Follow suit; compute shaders force reconvergence with barriers instead.
+    // Dawn doesn't use SPIR-V maximal reconvergence or subgroup uniform control flow on Android
+    // Imagination GPUs (Pixel 10), crbug.com/379673383. Follow suit; compute shaders force
+    // reconvergence with barriers instead.
     if (isImagination) {
         fShaderCaps->fSubgroupMaximalReconvergence = false;
+        fShaderCaps->fSubgroupUniformControlFlow = false;
     }
 #endif
 }
@@ -799,11 +809,18 @@ void VulkanCaps::initShaderCaps(const EnabledFeatures enabledFeatures,
             (subgroupProperties.supportedStages & VK_SHADER_STAGE_COMPUTE_BIT) &&
             (subgroupProperties.supportedOperations & kRequiredSubgroupOps) == kRequiredSubgroupOps;
 
-    // Maximal reconvergence is optional; without it, compute shaders force reconvergence with
-    // barriers. VulkanPreferredFeatures enables VK_KHR_shader_maximal_reconvergence when available,
-    // and the SPIR-V generator opts compute shaders into it (MaximallyReconvergesKHR) when set.
+    // Maximal reconvergence and subgroup uniform control flow are optional; without them, compute
+    // shaders force reconvergence with barriers. VulkanPreferredFeatures enables
+    // VK_KHR_shader_maximal_reconvergence and VK_KHR_shader_subgroup_uniform_control_flow when
+    // available, and the SPIR-V generator opts compute shaders into MaximallyReconvergesKHR (which
+    // supersedes SubgroupUniformControlFlowKHR) or SubgroupUniformControlFlowKHR when set.
+    // SubgroupUniformControlFlowKHR requires VK_SHADER_STAGE_COMPUTE_BIT in
+    // subgroupProperties.supportedStages, which fSubgroupSupport already checks.
     fShaderCaps->fSubgroupMaximalReconvergence =
             fShaderCaps->fSubgroupSupport && enabledFeatures.fShaderMaximalReconvergence;
+    fShaderCaps->fSubgroupUniformControlFlow =
+            fShaderCaps->fSubgroupMaximalReconvergence ||
+            (fShaderCaps->fSubgroupSupport && enabledFeatures.fShaderSubgroupUniformControlFlow);
 }
 
 void VulkanCaps::initFormatTable(const skgpu::VulkanInterface* interface,

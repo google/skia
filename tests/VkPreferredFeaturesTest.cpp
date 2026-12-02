@@ -46,6 +46,7 @@ struct VulkanExts {
     bool fPipelineProtectedAccessEXT = true;
     bool fSubgroupSizeControlEXT = true;
     bool fShaderMaximalReconvergenceKHR = true;
+    bool fShaderSubgroupUniformControlFlowKHR = true;
     bool fDriverPropertiesKHR = true;
     bool fCreateRenderpass2KHR = true;
     bool fLoadStoreOpNoneEXT = true;
@@ -99,6 +100,7 @@ static std::vector<VkExtensionProperties> get_device_exts(const VulkanExts& conf
     ADD_EXT(fPipelineProtectedAccessEXT, VK_EXT_PIPELINE_PROTECTED_ACCESS);
     ADD_EXT(fSubgroupSizeControlEXT, VK_EXT_SUBGROUP_SIZE_CONTROL);
     ADD_EXT(fShaderMaximalReconvergenceKHR, VK_KHR_SHADER_MAXIMAL_RECONVERGENCE);
+    ADD_EXT(fShaderSubgroupUniformControlFlowKHR, VK_KHR_SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW);
     ADD_EXT(fDriverPropertiesKHR, VK_KHR_DRIVER_PROPERTIES);
     ADD_EXT(fCreateRenderpass2KHR, VK_KHR_CREATE_RENDERPASS_2);
     ADD_EXT(fLoadStoreOpNoneEXT, VK_EXT_LOAD_STORE_OP_NONE);
@@ -253,6 +255,11 @@ static void enable_device_features(const VulkanExts& config, void* basePNext) {
             SET_FEATURES(SHADER_MAXIMAL_RECONVERGENCE_FEATURES_KHR,
                          ShaderMaximalReconvergenceFeaturesKHR,
                          SET_IF(fShaderMaximalReconvergenceKHR, shaderMaximalReconvergence))
+
+            SET_FEATURES(
+                    SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_FEATURES_KHR,
+                    ShaderSubgroupUniformControlFlowFeaturesKHR,
+                    SET_IF(fShaderSubgroupUniformControlFlowKHR, shaderSubgroupUniformControlFlow))
 
             SET_FEATURES(FRAME_BOUNDARY_FEATURES_EXT,
                          FrameBoundaryFeaturesEXT,
@@ -448,6 +455,7 @@ DEF_TEST(VkPreferredFeaturesTest_BasicVulkan11, reporter) {
     CHECK_EXT_DISABLED(VK_EXT_SHADER_VIEWPORT_INDEX_LAYER);
     CHECK_EXT_DISABLED(VK_KHR_PUSH_DESCRIPTOR);
     CHECK_EXT_ENABLED(VK_KHR_SHADER_MAXIMAL_RECONVERGENCE);
+    CHECK_EXT_ENABLED(VK_KHR_SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW);
     CHECK_EXT_ENABLED(VK_EXT_FRAME_BOUNDARY);
 
     CHECK_FEATURE_ENABLED(RASTERIZATION_ORDER_ATTACHMENT_ACCESS_FEATURES_EXT,
@@ -525,6 +533,10 @@ DEF_TEST(VkPreferredFeaturesTest_BasicVulkan11, reporter) {
                           ShaderMaximalReconvergenceFeaturesKHR,
                           shaderMaximalReconvergence);
 
+    CHECK_FEATURE_ENABLED(SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_FEATURES_KHR,
+                          ShaderSubgroupUniformControlFlowFeaturesKHR,
+                          shaderSubgroupUniformControlFlow);
+
     CHECK_FEATURE_ENABLED(FRAME_BOUNDARY_FEATURES_EXT,
                           FrameBoundaryFeaturesEXT,
                           frameBoundary);
@@ -594,6 +606,7 @@ DEF_TEST(VkPreferredFeaturesTest_BasicVulkan12, reporter) {
     CHECK_EXT_DISABLED(VK_EXT_SHADER_VIEWPORT_INDEX_LAYER);
     CHECK_EXT_DISABLED(VK_KHR_PUSH_DESCRIPTOR);
     CHECK_EXT_ENABLED(VK_KHR_SHADER_MAXIMAL_RECONVERGENCE);
+    CHECK_EXT_ENABLED(VK_KHR_SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW);
     CHECK_EXT_ENABLED(VK_EXT_FRAME_BOUNDARY);
 
     CHECK_EXCLUSIVE(VULKAN_1_1_FEATURES, 16BIT_STORAGE_FEATURES);
@@ -701,6 +714,10 @@ DEF_TEST(VkPreferredFeaturesTest_BasicVulkan12, reporter) {
                           ShaderMaximalReconvergenceFeaturesKHR,
                           shaderMaximalReconvergence);
 
+    CHECK_FEATURE_ENABLED(SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_FEATURES_KHR,
+                          ShaderSubgroupUniformControlFlowFeaturesKHR,
+                          shaderSubgroupUniformControlFlow);
+
     CHECK_FEATURE_ENABLED(FRAME_BOUNDARY_FEATURES_EXT,
                           FrameBoundaryFeaturesEXT,
                           frameBoundary);
@@ -770,6 +787,7 @@ DEF_TEST(VkPreferredFeaturesTest_BasicVulkan13, reporter) {
     CHECK_EXT_DISABLED(VK_EXT_SHADER_VIEWPORT_INDEX_LAYER);
     CHECK_EXT_DISABLED(VK_KHR_PUSH_DESCRIPTOR);
     CHECK_EXT_ENABLED(VK_KHR_SHADER_MAXIMAL_RECONVERGENCE);
+    CHECK_EXT_ENABLED(VK_KHR_SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW);
     CHECK_EXT_ENABLED(VK_EXT_FRAME_BOUNDARY);
 
     CHECK_EXCLUSIVE(VULKAN_1_1_FEATURES, 16BIT_STORAGE_FEATURES);
@@ -890,6 +908,10 @@ DEF_TEST(VkPreferredFeaturesTest_BasicVulkan13, reporter) {
                           ShaderMaximalReconvergenceFeaturesKHR,
                           shaderMaximalReconvergence);
 
+    CHECK_FEATURE_ENABLED(SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_FEATURES_KHR,
+                          ShaderSubgroupUniformControlFlowFeaturesKHR,
+                          shaderSubgroupUniformControlFlow);
+
     CHECK_FEATURE_ENABLED(FRAME_BOUNDARY_FEATURES_EXT,
                           FrameBoundaryFeaturesEXT,
                           frameBoundary);
@@ -959,6 +981,7 @@ DEF_TEST(VkPreferredFeaturesTest_BasicVulkan14, reporter) {
     CHECK_EXT_DISABLED(VK_EXT_SHADER_VIEWPORT_INDEX_LAYER);
     CHECK_EXT_DISABLED(VK_KHR_PUSH_DESCRIPTOR);
     CHECK_EXT_ENABLED(VK_KHR_SHADER_MAXIMAL_RECONVERGENCE);
+    CHECK_EXT_ENABLED(VK_KHR_SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW);
     CHECK_EXT_ENABLED(VK_EXT_FRAME_BOUNDARY);
 
     CHECK_EXCLUSIVE(VULKAN_1_1_FEATURES, 16BIT_STORAGE_FEATURES);
@@ -1095,6 +1118,10 @@ DEF_TEST(VkPreferredFeaturesTest_BasicVulkan14, reporter) {
                           ShaderMaximalReconvergenceFeaturesKHR,
                           shaderMaximalReconvergence);
 
+    CHECK_FEATURE_ENABLED(SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_FEATURES_KHR,
+                          ShaderSubgroupUniformControlFlowFeaturesKHR,
+                          shaderSubgroupUniformControlFlow);
+
     CHECK_FEATURE_ENABLED(FRAME_BOUNDARY_FEATURES_EXT,
                           FrameBoundaryFeaturesEXT,
                           frameBoundary);
@@ -1127,6 +1154,7 @@ DEF_TEST(VkPreferredFeaturesTest_CustomVulkan11, reporter) {
     config.fCreateRenderpass2KHR = false;
     config.fFrameBoundaryEXT = false;
     config.fShaderMaximalReconvergenceKHR = false;
+    config.fShaderSubgroupUniformControlFlowKHR = false;
 
     const std::vector<VkExtensionProperties> exts = get_device_exts(config);
 
@@ -1199,6 +1227,7 @@ DEF_TEST(VkPreferredFeaturesTest_CustomVulkan11, reporter) {
     CHECK_EXT_ENABLED(VK_KHR_MAINTENANCE_4);
     CHECK_EXT_ENABLED(VK_KHR_PUSH_DESCRIPTOR);
     CHECK_EXT_DISABLED(VK_KHR_SHADER_MAXIMAL_RECONVERGENCE);
+    CHECK_EXT_DISABLED(VK_KHR_SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW);
     CHECK_EXT_DISABLED(VK_EXT_FRAME_BOUNDARY);
 
     CHECK_FEATURE_ENABLED(RASTERIZATION_ORDER_ATTACHMENT_ACCESS_FEATURES_EXT,
@@ -1276,6 +1305,7 @@ DEF_TEST(VkPreferredFeaturesTest_CustomVulkan11, reporter) {
     CHECK_FEATURE_ENABLED(HOST_IMAGE_COPY_FEATURES, HostImageCopyFeatures, hostImageCopy);
 
     CHECK_NOT_CHAINED(SHADER_MAXIMAL_RECONVERGENCE_FEATURES_KHR);
+    CHECK_NOT_CHAINED(SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_FEATURES_KHR);
 
     CHECK_FEATURE_DISABLED(FRAME_BOUNDARY_FEATURES_EXT,
                           FrameBoundaryFeaturesEXT,
@@ -1321,6 +1351,9 @@ DEF_TEST(VkPreferredFeaturesTest_CustomVulkan12, reporter) {
     CHAIN(SHADER_MAXIMAL_RECONVERGENCE_FEATURES_KHR,
           ShaderMaximalReconvergenceFeaturesKHR,
           shaderMaximalReconvergence);
+    CHAIN(SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_FEATURES_KHR,
+          ShaderSubgroupUniformControlFlowFeaturesKHR,
+          shaderSubgroupUniformControlFlow);
 
     // Ask Skia to add its features to query
     preferred.addFeaturesToQuery(exts.data(), exts.size(), features);
@@ -1335,6 +1368,7 @@ DEF_TEST(VkPreferredFeaturesTest_CustomVulkan12, reporter) {
     ADDEXT(VK_EXT_DESCRIPTOR_INDEXING);
     ADDEXT(VK_KHR_SAMPLER_MIRROR_CLAMP_TO_EDGE);
     ADDEXT(VK_KHR_SHADER_MAXIMAL_RECONVERGENCE);
+    ADDEXT(VK_KHR_SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW);
 
     // Ask Skia to enable available features
     preferred.addFeaturesToEnable(enabledExts, features);
@@ -1384,6 +1418,7 @@ DEF_TEST(VkPreferredFeaturesTest_CustomVulkan12, reporter) {
     CHECK_EXT_ENABLED(VK_KHR_SAMPLER_MIRROR_CLAMP_TO_EDGE);
     // Enabled by the app; must not be added a second time.
     CHECK_EXT_ENABLED(VK_KHR_SHADER_MAXIMAL_RECONVERGENCE);
+    CHECK_EXT_ENABLED(VK_KHR_SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW);
     CHECK_EXT_DISABLED(VK_EXT_FRAME_BOUNDARY);
 
     CHECK_FEATURE_ENABLED(VULKAN_1_1_FEATURES, Vulkan11Features, samplerYcbcrConversion);
@@ -1512,6 +1547,11 @@ DEF_TEST(VkPreferredFeaturesTest_CustomVulkan12, reporter) {
                           ShaderMaximalReconvergenceFeaturesKHR,
                           shaderMaximalReconvergence);
 
+    CHECK_CHAINED(SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_FEATURES_KHR);
+    CHECK_FEATURE_ENABLED(SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_FEATURES_KHR,
+                          ShaderSubgroupUniformControlFlowFeaturesKHR,
+                          shaderSubgroupUniformControlFlow);
+
     CHECK_FEATURE_DISABLED(FRAME_BOUNDARY_FEATURES_EXT,
                           FrameBoundaryFeaturesEXT,
                           frameBoundary);
@@ -1563,13 +1603,18 @@ DEF_TEST(VkPreferredFeaturesTest_CustomVulkan13, reporter) {
     CHAIN(SHADER_MAXIMAL_RECONVERGENCE_FEATURES_KHR,
           ShaderMaximalReconvergenceFeaturesKHR,
           shaderMaximalReconvergence);
+    CHAIN(SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_FEATURES_KHR,
+          ShaderSubgroupUniformControlFlowFeaturesKHR,
+          shaderSubgroupUniformControlFlow);
 
     // Ask Skia to add its features to query
     preferred.addFeaturesToQuery(exts.data(), exts.size(), features);
     // Populate the requested features
     enable_device_features(config, features.pNext);
-    // The app queries maximal reconvergence but doesn't request it; Skia should enable it anyway.
+    // The app queries maximal reconvergence and subgroup uniform control flow but doesn't request
+    // them; Skia should enable them anyway.
     appShaderMaximalReconvergenceFeaturesKHR.shaderMaximalReconvergence = VK_FALSE;
+    appShaderSubgroupUniformControlFlowFeaturesKHR.shaderSubgroupUniformControlFlow = VK_FALSE;
 
     std::vector<const char*> enabledExts;
     ADDEXT(VK_EXT_SHADER_OBJECT);
@@ -1633,6 +1678,7 @@ DEF_TEST(VkPreferredFeaturesTest_CustomVulkan13, reporter) {
     CHECK_EXT_ENABLED(VK_KHR_DYNAMIC_RENDERING);
     // The app chained the struct without enabling the extension; Skia adds it.
     CHECK_EXT_ENABLED(VK_KHR_SHADER_MAXIMAL_RECONVERGENCE);
+    CHECK_EXT_ENABLED(VK_KHR_SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW);
     CHECK_EXT_ENABLED(VK_EXT_FRAME_BOUNDARY);
 
     CHECK_FEATURE_ENABLED(VULKAN_1_1_FEATURES, Vulkan11Features, multiview);
@@ -1751,6 +1797,11 @@ DEF_TEST(VkPreferredFeaturesTest_CustomVulkan13, reporter) {
                           ShaderMaximalReconvergenceFeaturesKHR,
                           shaderMaximalReconvergence);
 
+    CHECK_CHAINED(SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_FEATURES_KHR);
+    CHECK_FEATURE_ENABLED(SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_FEATURES_KHR,
+                          ShaderSubgroupUniformControlFlowFeaturesKHR,
+                          shaderSubgroupUniformControlFlow);
+
     CHECK_FEATURE_ENABLED(FRAME_BOUNDARY_FEATURES_EXT,
                           FrameBoundaryFeaturesEXT,
                           frameBoundary);
@@ -1855,6 +1906,7 @@ DEF_TEST(VkPreferredFeaturesTest_CustomVulkan14, reporter) {
     CHECK_EXT_ENABLED(VK_EXT_DESCRIPTOR_INDEXING);
     CHECK_EXT_ENABLED(VK_KHR_DYNAMIC_RENDERING_LOCAL_READ);
     CHECK_EXT_ENABLED(VK_KHR_SHADER_MAXIMAL_RECONVERGENCE);
+    CHECK_EXT_ENABLED(VK_KHR_SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW);
     CHECK_EXT_ENABLED(VK_EXT_FRAME_BOUNDARY);
 
     CHECK_FEATURE_ENABLED(VULKAN_1_1_FEATURES, Vulkan11Features, samplerYcbcrConversion);
@@ -1923,6 +1975,11 @@ DEF_TEST(VkPreferredFeaturesTest_CustomVulkan14, reporter) {
     CHECK_FEATURE_ENABLED(SHADER_MAXIMAL_RECONVERGENCE_FEATURES_KHR,
                           ShaderMaximalReconvergenceFeaturesKHR,
                           shaderMaximalReconvergence);
+
+    CHECK_CHAINED(SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_FEATURES_KHR);
+    CHECK_FEATURE_ENABLED(SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_FEATURES_KHR,
+                          ShaderSubgroupUniformControlFlowFeaturesKHR,
+                          shaderSubgroupUniformControlFlow);
 
     CHECK_FEATURE_ENABLED(FRAME_BOUNDARY_FEATURES_EXT,
                           FrameBoundaryFeaturesEXT,
@@ -2026,6 +2083,7 @@ DEF_TEST(VkPreferredFeaturesTest_EmptyEnableChain, reporter) {
     CHECK_EXT_ENABLED(VK_KHR_PUSH_DESCRIPTOR);
     CHECK_EXT_ENABLED(VK_EXT_SHADER_OBJECT);
     CHECK_EXT_ENABLED(VK_KHR_SHADER_MAXIMAL_RECONVERGENCE);
+    CHECK_EXT_ENABLED(VK_KHR_SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW);
     CHECK_EXT_DISABLED(VK_EXT_FRAME_BOUNDARY);
 
     CHECK_FEATURE_ENABLED(VULKAN_1_1_FEATURES, Vulkan11Features, samplerYcbcrConversion);
@@ -2093,6 +2151,11 @@ DEF_TEST(VkPreferredFeaturesTest_EmptyEnableChain, reporter) {
     CHECK_FEATURE_ENABLED(SHADER_MAXIMAL_RECONVERGENCE_FEATURES_KHR,
                           ShaderMaximalReconvergenceFeaturesKHR,
                           shaderMaximalReconvergence);
+
+    CHECK_CHAINED(SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_FEATURES_KHR);
+    CHECK_FEATURE_ENABLED(SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_FEATURES_KHR,
+                          ShaderSubgroupUniformControlFlowFeaturesKHR,
+                          shaderSubgroupUniformControlFlow);
 
     CHECK_FEATURE_DISABLED(FRAME_BOUNDARY_FEATURES_EXT,
                            FrameBoundaryFeaturesEXT,

@@ -4764,9 +4764,10 @@ void WGSLCodeGenerator::writeEnables() {
         // need no directive; DawnCaps only reports subgroup support when it is available.
         this->writeLine("enable subgroups;");
         if (fCaps->fSubgroupMaximalReconvergence) {
-            // WGSL rejects subgroup operations in non-uniform control flow by default. When
-            // maximal reconvergence is supported, disable that diagnostic so shaders can rely on
-            // it.
+            // WGSL's subgroup_uniformity analysis accepts subgroup-uniform branches on
+            // sk_SubgroupID (passed outside CSIn), while rejecting intra-subgroup divergent
+            // branches. Keep the diagnostic enabled for fSubgroupUniformControlFlow and only
+            // disable it when maximal reconvergence is supported.
             this->writeLine("diagnostic(off, subgroup_uniformity);");
         }
     }

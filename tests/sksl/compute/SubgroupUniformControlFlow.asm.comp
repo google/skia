@@ -1,0 +1,125 @@
+               OpCapability GroupNonUniformArithmetic
+               OpCapability GroupNonUniform
+               OpCapability GroupNonUniformBallot
+               OpCapability Shader
+               OpExtension "SPV_KHR_subgroup_uniform_control_flow"
+          %5 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %sk_LocalInvocationID %sk_SubgroupID
+               OpExecutionMode %main LocalSize 64 1 1
+               OpExecutionMode %main SubgroupUniformControlFlowKHR
+
+               ; Debug Information
+               OpName %outputBlock "outputBlock"    ; id %10
+               OpMemberName %outputBlock 0 "values"
+               OpName %sk_LocalInvocationID "sk_LocalInvocationID"  ; id %12
+               OpName %sk_SubgroupID "sk_SubgroupID"                ; id %15
+               OpName %main "main"                                  ; id %6
+               OpName %id "id"                                      ; id %20
+               OpName %value "value"                                ; id %24
+               OpName %steps "steps"                                ; id %42
+               OpName %step "step"                                  ; id %46
+
+               ; Annotations
+               OpDecorate %_runtimearr_uint ArrayStride 4
+               OpMemberDecorate %outputBlock 0 Offset 0
+               OpDecorate %outputBlock BufferBlock
+               OpDecorate %7 Binding 0
+               OpDecorate %7 DescriptorSet 0
+               OpDecorate %sk_LocalInvocationID BuiltIn LocalInvocationId
+               OpDecorate %sk_SubgroupID BuiltIn SubgroupId
+
+               ; Types, variables and constants
+        %int = OpTypeInt 32 1
+%_ptr_Input_int = OpTypePointer Input %int
+       %uint = OpTypeInt 32 0
+%_runtimearr_uint = OpTypeRuntimeArray %uint        ; ArrayStride 4
+%outputBlock = OpTypeStruct %_runtimearr_uint       ; BufferBlock
+%_ptr_Uniform_outputBlock = OpTypePointer Uniform %outputBlock
+          %7 = OpVariable %_ptr_Uniform_outputBlock Uniform     ; Binding 0, DescriptorSet 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%sk_LocalInvocationID = OpVariable %_ptr_Input_v3uint Input     ; BuiltIn LocalInvocationId
+%_ptr_Input_uint = OpTypePointer Input %uint
+%sk_SubgroupID = OpVariable %_ptr_Input_uint Input  ; BuiltIn SubgroupId
+       %void = OpTypeVoid
+         %18 = OpTypeFunction %void
+%_ptr_Function_uint = OpTypePointer Function %uint
+      %int_0 = OpConstant %int 0
+%_ptr_Uniform_uint = OpTypePointer Uniform %uint
+     %uint_1 = OpConstant %uint 1
+     %uint_0 = OpConstant %uint 0
+       %bool = OpTypeBool
+     %uint_3 = OpConstant %uint 3
+
+
+               ; Function main
+       %main = OpFunction %void None %18
+
+         %19 = OpLabel
+         %id =   OpVariable %_ptr_Function_uint Function
+      %value =   OpVariable %_ptr_Function_uint Function
+      %steps =   OpVariable %_ptr_Function_uint Function
+       %step =   OpVariable %_ptr_Function_uint Function
+         %22 =   OpLoad %v3uint %sk_LocalInvocationID
+         %23 =   OpCompositeExtract %uint %22 0
+                 OpStore %id %23
+         %26 =   OpAccessChain %_ptr_Uniform_uint %7 %int_0 %23
+         %28 =   OpLoad %uint %26
+                 OpStore %value %28
+         %29 =   OpLoad %uint %sk_SubgroupID
+         %31 =   OpBitwiseAnd %uint %29 %uint_1
+         %33 =   OpIEqual %bool %31 %uint_0
+                 OpSelectionMerge %37 None
+                 OpBranchConditional %33 %35 %36
+
+         %35 =     OpLabel
+         %39 =       OpGroupNonUniformIAdd %uint %uint_3 Reduce %28
+                     OpStore %value %39
+                     OpBranch %37
+
+         %36 =     OpLabel
+         %40 =       OpLoad %uint %value
+         %41 =       OpGroupNonUniformBroadcastFirst %uint %uint_3 %40
+                     OpStore %value %41
+                     OpBranch %37
+
+         %37 = OpLabel
+         %43 =   OpLoad %uint %sk_SubgroupID
+         %44 =   OpBitwiseAnd %uint %43 %uint_3
+         %45 =   OpIAdd %uint %44 %uint_1
+                 OpStore %steps %45
+                 OpStore %step %uint_0
+                 OpBranch %47
+
+         %47 = OpLabel
+                 OpLoopMerge %51 %50 None
+                 OpBranch %48
+
+         %48 =     OpLabel
+         %52 =       OpLoad %uint %step
+         %53 =       OpLoad %uint %steps
+         %54 =       OpULessThan %bool %52 %53
+                     OpBranchConditional %54 %49 %51
+
+         %49 =         OpLabel
+         %55 =           OpLoad %uint %value
+         %56 =           OpGroupNonUniformIAdd %uint %uint_3 ExclusiveScan %uint_1
+         %57 =           OpIAdd %uint %56 %uint_1
+         %58 =           OpIAdd %uint %55 %57
+                         OpStore %value %58
+                         OpBranch %50
+
+         %50 =   OpLabel
+         %59 =     OpLoad %uint %step
+         %60 =     OpIAdd %uint %59 %uint_1
+                   OpStore %step %60
+                   OpBranch %47
+
+         %51 = OpLabel
+         %61 =   OpLoad %uint %value
+         %62 =   OpLoad %uint %id
+         %63 =   OpAccessChain %_ptr_Uniform_uint %7 %int_0 %62
+                 OpStore %63 %61
+                 OpReturn
+               OpFunctionEnd

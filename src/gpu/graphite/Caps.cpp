@@ -53,6 +53,9 @@ void Caps::finishInitialization(const ContextOptions& options) {
     fShaderCaps->fSubgroupSupport = fShaderCaps->fSubgroupSupport && fComputeSupport;
     fShaderCaps->fSubgroupMaximalReconvergence =
             fShaderCaps->fSubgroupMaximalReconvergence && fShaderCaps->fSubgroupSupport;
+    fShaderCaps->fSubgroupUniformControlFlow = (fShaderCaps->fSubgroupUniformControlFlow ||
+                                                fShaderCaps->fSubgroupMaximalReconvergence) &&
+                                               fShaderCaps->fSubgroupSupport;
 
     fCapabilities->initSkCaps(fShaderCaps.get());
 

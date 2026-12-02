@@ -139,6 +139,7 @@ struct DeviceExtensions {
     bool fPipelineProtectedAccessEXT = false;
     bool fSubgroupSizeControlEXT = false;
     bool fShaderMaximalReconvergenceKHR = false;
+    bool fShaderSubgroupUniformControlFlowKHR = false;
     bool fDriverPropertiesKHR = false;
     bool fCreateRenderpass2KHR = false;
     bool fLoadStoreOpNoneEXT = false;
@@ -214,6 +215,8 @@ void mark_device_extensions(DeviceExtensions& exts, const char* name) {
         exts.fSubgroupSizeControlEXT = true;
     } else if (strcmp(name, VK_KHR_SHADER_MAXIMAL_RECONVERGENCE_EXTENSION_NAME) == 0) {
         exts.fShaderMaximalReconvergenceKHR = true;
+    } else if (strcmp(name, VK_KHR_SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_EXTENSION_NAME) == 0) {
+        exts.fShaderSubgroupUniformControlFlowKHR = true;
     } else if (strcmp(name, VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME) == 0) {
         exts.fDriverPropertiesKHR = true;
     } else if (strcmp(name, VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME) == 0) {
@@ -292,6 +295,7 @@ struct FeaturesToAdd {
     bool fPipelineProtectedAccess = true;
     bool fSubgroupSizeControl = true;
     bool fShaderMaximalReconvergence = true;
+    bool fShaderSubgroupUniformControlFlow = true;
     bool fFrameBoundary = true;
     bool fSamplerYcbcrConversion = true;
 };
@@ -369,6 +373,7 @@ FeaturesToAdd get_features_to_query(uint32_t apiVersion,
     toQuery.fRGBA10x6Formats = exts.fRGBA10x6FormatsEXT;
     toQuery.fMultisampledRenderToSingleSampled = exts.fMultisampledRenderToSingleSampledEXT;
     toQuery.fShaderMaximalReconvergence = exts.fShaderMaximalReconvergenceKHR;
+    toQuery.fShaderSubgroupUniformControlFlow = exts.fShaderSubgroupUniformControlFlowKHR;
     toQuery.fFrameBoundary = exts.fFrameBoundaryEXT;
 
     // Then, go over appFeatures::pNext and exclude features that are already being queried by the
@@ -438,6 +443,9 @@ FeaturesToAdd get_features_to_query(uint32_t apiVersion,
                 break;
             case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_MAXIMAL_RECONVERGENCE_FEATURES_KHR:
                 toQuery.fShaderMaximalReconvergence = false;
+                break;
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_FEATURES_KHR:
+                toQuery.fShaderSubgroupUniformControlFlow = false;
                 break;
             case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAME_BOUNDARY_FEATURES_EXT:
                 toQuery.fFrameBoundary = false;
@@ -642,6 +650,10 @@ void VulkanPreferredFeatures::addFeaturesToQuery(const VkExtensionProperties* de
         fShaderMaximalReconvergence.sType =
                 VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_MAXIMAL_RECONVERGENCE_FEATURES_KHR;
     }
+    if (exts.fShaderSubgroupUniformControlFlowKHR) {
+        fShaderSubgroupUniformControlFlow.sType =
+                VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_FEATURES_KHR;
+    }
     if (exts.fFrameBoundaryEXT) {
         fFrameBoundary.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAME_BOUNDARY_FEATURES_EXT;
     }
@@ -735,6 +747,10 @@ void VulkanPreferredFeatures::addFeaturesToQuery(const VkExtensionProperties* de
         SkASSERT(fShaderMaximalReconvergence.sType != 0);
         AddToPNextChain(&appFeatures, &fShaderMaximalReconvergence);
     }
+    if (toQuery.fShaderSubgroupUniformControlFlow) {
+        SkASSERT(fShaderSubgroupUniformControlFlow.sType != 0);
+        AddToPNextChain(&appFeatures, &fShaderSubgroupUniformControlFlow);
+    }
     if (toQuery.fFrameBoundary) {
         SkASSERT(fFrameBoundary.sType != 0);
         AddToPNextChain(&appFeatures, &fFrameBoundary);
@@ -773,6 +789,7 @@ void VulkanPreferredFeatures::addFeaturesToEnable(std::vector<const char*>& appE
     toEnable.fPipelineProtectedAccess = fPipelineProtectedAccess.sType != 0;
     toEnable.fSubgroupSizeControl = fSubgroupSizeControl.sType != 0;
     toEnable.fShaderMaximalReconvergence = fShaderMaximalReconvergence.sType != 0;
+    toEnable.fShaderSubgroupUniformControlFlow = fShaderSubgroupUniformControlFlow.sType != 0;
     toEnable.fFrameBoundary = fFrameBoundary.sType != 0;
 
     // Note on enabling the YCbCr conversion feature: Regardless of whether Skia or the app added
@@ -856,6 +873,11 @@ void VulkanPreferredFeatures::addFeaturesToEnable(std::vector<const char*>& appE
             toEnable.fShaderMaximalReconvergence) {
             appExtensions.push_back(VK_KHR_SHADER_MAXIMAL_RECONVERGENCE_EXTENSION_NAME);
             appEnabledExts.fShaderMaximalReconvergenceKHR = true;
+        }
+        if (!appEnabledExts.fShaderSubgroupUniformControlFlowKHR &&
+            toEnable.fShaderSubgroupUniformControlFlow) {
+            appExtensions.push_back(VK_KHR_SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_EXTENSION_NAME);
+            appEnabledExts.fShaderSubgroupUniformControlFlowKHR = true;
         }
         if (!appEnabledExts.fFrameBoundaryEXT && toEnable.fFrameBoundary) {
             appExtensions.push_back(VK_EXT_FRAME_BOUNDARY_EXTENSION_NAME);
@@ -1932,6 +1954,17 @@ void VulkanPreferredFeatures::addFeaturesToEnable(std::vector<const char*>& appE
                 toEnable.fShaderMaximalReconvergence = false;
                 break;
             }
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_FEATURES_KHR: {
+                chain(newChainEnd, pNext);
+                // Enable the main feature
+                if (appEnabledExts.fShaderSubgroupUniformControlFlowKHR) {
+                    auto* features = reinterpret_cast<
+                            VkPhysicalDeviceShaderSubgroupUniformControlFlowFeaturesKHR*>(pNext);
+                    features->shaderSubgroupUniformControlFlow = VK_TRUE;
+                }
+                toEnable.fShaderSubgroupUniformControlFlow = false;
+                break;
+            }
             case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAME_BOUNDARY_FEATURES_EXT: {
                 chain(newChainEnd, pNext);
                 if (appEnabledExts.fFrameBoundaryEXT) {
@@ -2017,6 +2050,9 @@ void VulkanPreferredFeatures::addFeaturesToEnable(std::vector<const char*>& appE
     }
     if (toEnable.fShaderMaximalReconvergence) {
         chain(newChainEnd, &fShaderMaximalReconvergence);
+    }
+    if (toEnable.fShaderSubgroupUniformControlFlow) {
+        chain(newChainEnd, &fShaderSubgroupUniformControlFlow);
     }
     if (toEnable.fFrameBoundary) {
         chain(newChainEnd, &fFrameBoundary);

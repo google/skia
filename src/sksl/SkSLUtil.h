@@ -134,6 +134,16 @@ struct ShaderCaps {
      * set.
      */
     bool fSubgroupMaximalReconvergence = false;
+    /**
+     * Subgroup-uniform branches in compute shaders keep active invocations in a subgroup converged
+     * (e.g. when every active invocation in the subgroup takes the same branch or exits a loop on
+     * the same iteration), without guaranteeing reconvergence after intra-subgroup divergence.
+     * Maximal reconvergence is strictly stronger and implies this cap. Only set if fSubgroupSupport
+     * is set. On Vulkan, the SPIR-V generator opts compute programs into
+     * SubgroupUniformControlFlowKHR when this is set and fSubgroupMaximalReconvergence is not
+     * (maximal reconvergence supersedes it).
+     */
+    bool fSubgroupUniformControlFlow = false;
 
     /** isinf() is defined + floating point infinities are handled according to IEEE standards. */
     bool fInfinitySupport = false;

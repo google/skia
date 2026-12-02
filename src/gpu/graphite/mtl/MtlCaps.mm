@@ -173,9 +173,11 @@ void MtlCaps::initCaps(const id<MTLDevice> device) {
             fComputeSupport && !isIntel && (this->isMac() || fGPUFamily >= MTLGPUFamilyApple7);
 
     // Metal has no reconvergence model to query or opt into. We assume the GPUs above reconverge
-    // SIMD-groups where structured control flow merges (i.e. maximal reconvergence), so compute
-    // shaders don't need barriers to force it. Clear this if a device turns out not to.
+    // SIMD-groups where structured control flow merges (i.e. maximal reconvergence, which also
+    // implies subgroup uniform control flow), so compute shaders don't need barriers to force it.
+    // Clear these if a device turns out not to.
     shaderCaps->fSubgroupMaximalReconvergence = shaderCaps->fSubgroupSupport;
+    shaderCaps->fSubgroupUniformControlFlow = shaderCaps->fSubgroupSupport;
 }
 
 

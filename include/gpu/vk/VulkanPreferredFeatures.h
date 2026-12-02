@@ -198,6 +198,10 @@ private:
     // Feature of VK_KHR_shader_maximal_reconvergence
     VkPhysicalDeviceShaderMaximalReconvergenceFeaturesKHR fShaderMaximalReconvergence = {};
 
+    // Feature of VK_KHR_shader_subgroup_uniform_control_flow
+    VkPhysicalDeviceShaderSubgroupUniformControlFlowFeaturesKHR fShaderSubgroupUniformControlFlow =
+            {};
+
     // Feature of VK_EXT_frame_boundary
     VkPhysicalDeviceFrameBoundaryFeaturesEXT fFrameBoundary = {};
 

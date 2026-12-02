@@ -277,6 +277,17 @@ public:
             std::unique_ptr<SkSL::ShaderCaps> caps = MakeShaderCaps();
             caps->fSubgroupSupport = true;
             caps->fSubgroupMaximalReconvergence = true;
+            caps->fSubgroupUniformControlFlow = true;
+            return caps.release();
+        }();
+        return sCaps;
+    }
+
+    static const SkSL::ShaderCaps* SubgroupUniformControlFlow() {
+        static const SkSL::ShaderCaps* sCaps = [] {
+            std::unique_ptr<SkSL::ShaderCaps> caps = MakeShaderCaps();
+            caps->fSubgroupSupport = true;
+            caps->fSubgroupUniformControlFlow = true;
             return caps.release();
         }();
         return sCaps;
@@ -397,6 +408,9 @@ static bool detect_shader_settings(const std::string& text,
                 }
                 if (consume_suffix(&settingsText, " SubgroupSupport")) {
                     *caps = Factory::SubgroupSupport();
+                }
+                if (consume_suffix(&settingsText, " SubgroupUniformControlFlow")) {
+                    *caps = Factory::SubgroupUniformControlFlow();
                 }
                 if (consume_suffix(&settingsText, " UsesPrecisionModifiers")) {
                     *caps = Factory::UsesPrecisionModifiers();

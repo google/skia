@@ -5923,12 +5923,18 @@ void SPIRVCodeGenerator::writeInstructions(const Program& program, SPIRVBlob& ou
         }
     }
     this->writeCapabilities(out);
-    // On Vulkan, maximal reconvergence only applies to entry points that opt in, so this is what
-    // makes ShaderCaps::fSubgroupMaximalReconvergence hold. Subgroups are only exposed in compute.
-    const bool maximallyReconverges = ProgramConfig::IsCompute(program.fConfig->fKind) &&
-                                      fCaps->fSubgroupMaximalReconvergence;
+    // On Vulkan, maximal reconvergence and subgroup uniform control flow only apply to entry points
+    // that opt in, so this is what makes ShaderCaps::fSubgroupMaximalReconvergence and
+    // fSubgroupUniformControlFlow hold. Subgroups are only exposed in compute, and maximal
+    // reconvergence supersedes subgroup uniform control flow when both caps are set.
+    const bool isCompute = ProgramConfig::IsCompute(program.fConfig->fKind);
+    const bool maximallyReconverges = isCompute && fCaps->fSubgroupMaximalReconvergence;
+    const bool subgroupUniformControlFlow =
+            isCompute && !maximallyReconverges && fCaps->fSubgroupUniformControlFlow;
     if (maximallyReconverges) {
         this->writeInstruction(SpvOpExtension, "SPV_KHR_maximal_reconvergence", out);
+    } else if (subgroupUniformControlFlow) {
+        this->writeInstruction(SpvOpExtension, "SPV_KHR_subgroup_uniform_control_flow", out);
     }
     this->writeInstruction(SpvOpExtInstImport, fGLSLExtendedInstructions, "GLSL.std.450", out);
     this->writeInstruction(SpvOpMemoryModel, SpvAddressingModelLogical, SpvMemoryModelGLSL450, out);
@@ -5966,6 +5972,11 @@ void SPIRVCodeGenerator::writeInstructions(const Program& program, SPIRVBlob& ou
             this->writeInstruction(SpvOpExecutionMode,
                                    fFunctionMap[mainKey],
                                    SpvExecutionModeMaximallyReconvergesKHR,
+                                   out);
+        } else if (subgroupUniformControlFlow) {
+            this->writeInstruction(SpvOpExecutionMode,
+                                   fFunctionMap[mainKey],
+                                   SpvExecutionModeSubgroupUniformControlFlowKHR,
                                    out);
         }
     }

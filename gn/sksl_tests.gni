@@ -61,6 +61,7 @@ sksl_compute_tests = [
   "compute/SubgroupBuiltinsWithoutCaps.compute",
   "compute/SubgroupShuffle.compute",
   "compute/SubgroupShuffleWithoutCaps.compute",
+  "compute/SubgroupUniformControlFlow.compute",
   "compute/SubgroupVoteBallot.compute",
   "compute/SubgroupVoteBallotWithoutCaps.compute",
   "compute/Uniforms.compute",
