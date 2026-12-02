@@ -71454,30 +71454,6 @@
     "empty": {
       "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855/0"
     },
-    "lottie-ci": {
-      "root": "..",
-      "paths": [
-        "skia/infra/bots/run_recipe.py",
-        "skia/infra/lottiecap",
-        "skia/tools/lottie-web-perf",
-        "skia/tools/lottiecap",
-        "skia/vpython.toml"
-      ],
-      "excludes": [
-        "^(.*\\/)*\\.git(\\/.*)*$"
-      ]
-    },
-    "lottie-web": {
-      "root": "..",
-      "paths": [
-        "skia/infra/bots/run_recipe.py",
-        "skia/tools/lottie-web-perf",
-        "skia/vpython.toml"
-      ],
-      "excludes": [
-        "^(.*\\/)*\\.git(\\/.*)*$"
-      ]
-    },
     "perf": {
       "root": "..",
       "paths": [
@@ -71486,16 +71462,6 @@
         "skia/platform_tools/ios/bin",
         "skia/resources",
         "skia/vpython.toml"
-      ],
-      "excludes": [
-        "^(.*\\/)*\\.git(\\/.*)*$"
-      ]
-    },
-    "puppeteer": {
-      "root": "../skia",
-      "paths": [
-        "tools/perf-canvaskit-puppeteer",
-        "vpython.toml"
       ],
       "excludes": [
         "^(.*\\/)*\\.git(\\/.*)*$"
@@ -71540,17 +71506,6 @@
         "^(.*\\/)*\\.git(\\/.*)*$"
       ]
     },
-    "skottie-wasm": {
-      "root": "..",
-      "paths": [
-        "skia/infra/bots/run_recipe.py",
-        "skia/tools/skottie-wasm-perf",
-        "skia/vpython.toml"
-      ],
-      "excludes": [
-        "^(.*\\/)*\\.git(\\/.*)*$"
-      ]
-    },
     "task-drivers": {
       "root": "..",
       "paths": [
@@ -71585,17 +71540,6 @@
         "skia/platform_tools/ios/bin",
         "skia/resources",
         "skia/vpython.toml"
-      ],
-      "excludes": [
-        "^(.*\\/)*\\.git(\\/.*)*$"
-      ]
-    },
-    "wasm-gm": {
-      "root": "../skia",
-      "paths": [
-        "resources",
-        "tools/run-wasm-gm-tests",
-        "vpython.toml"
       ],
       "excludes": [
         "^(.*\\/)*\\.git(\\/.*)*$"

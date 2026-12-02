@@ -41,14 +41,12 @@ const (
 	CAS_LOTTIE_CI     = "lottie-ci"
 	CAS_LOTTIE_WEB    = "lottie-web"
 	CAS_PERF          = "perf"
-	CAS_PUPPETEER     = "puppeteer"
 	CAS_RUN_RECIPE    = "run-recipe"
 	CAS_RECIPES       = "recipes"
 	CAS_RECREATE_SKPS = "recreate-skps"
 	CAS_SKOTTIE_WASM  = "skottie-wasm"
 	CAS_TASK_DRIVERS  = "task-drivers"
 	CAS_TEST          = "test"
-	CAS_WASM_GM       = "wasm-gm"
 	CAS_WHOLE_REPO    = "whole-repo"
 
 	BUILD_TASK_DRIVERS_PREFIX  = "Housekeeper-PerCommit-BuildTaskDrivers"
@@ -459,182 +457,181 @@ func GenTasks(cfg *Config) {
 	}
 
 	// Create CasSpecs.
-	b.MustAddCasSpec(CAS_BAZEL, &specs.CasSpec{
-		Root: "..",
-		Paths: []string{
-			// Source code.
-			"skia/example",
-			"skia/experimental",
-			"skia/include",
-			"skia/modules",
-			"skia/rust",
-			"skia/src",
-			"skia/tests",
-			"skia/third_party",
-			"skia/tools",
-			// Needed for tests.
-			"skia/bench", // Needed to run benchmark tests with Bazel.
-			"skia/dm",    // Needed to run tests with Bazel.
-			"skia/gm",    // Needed to run GMs with Bazel.
-			"skia/gn",    // Some Python scripts still live here.
-			"skia/resources",
-			"skia/package.json",
-			"skia/package-lock.json",
-			"skia/DEPS",   // Needed to check generation.
-			"skia/infra",  // Many Go tests and Bazel tools live here.
-			"skia/go.mod", // Needed by Gazelle.
-			"skia/go.sum", // Needed by Gazelle.
-			// Needed to run Bazel.
-			"skia/.bazelignore",
-			"skia/.bazelrc",
-			"skia/.bazeliskrc",
-			"skia/.bazelversion",
-			"skia/.gitignore",
-			"skia/BUILD.bazel",
-			"skia/LICENSE", // Referred to by default_applicable_licenses
-			"skia/MODULE.bazel",
-			"skia/MODULE.bazel.lock",
-			"skia/WORKSPACE.bazel",
-			"skia/bazel",
-			"skia/requirements.txt",
-			"skia/toolchain",
+	casSpecs := map[string]*specs.CasSpec{
+		CAS_BAZEL: {
+			Root: "..",
+			Paths: []string{
+				// Source code.
+				"skia/example",
+				"skia/experimental",
+				"skia/include",
+				"skia/modules",
+				"skia/rust",
+				"skia/src",
+				"skia/tests",
+				"skia/third_party",
+				"skia/tools",
+				// Needed for tests.
+				"skia/bench", // Needed to run benchmark tests with Bazel.
+				"skia/dm",    // Needed to run tests with Bazel.
+				"skia/gm",    // Needed to run GMs with Bazel.
+				"skia/gn",    // Some Python scripts still live here.
+				"skia/resources",
+				"skia/package.json",
+				"skia/package-lock.json",
+				"skia/DEPS",   // Needed to check generation.
+				"skia/infra",  // Many Go tests and Bazel tools live here.
+				"skia/go.mod", // Needed by Gazelle.
+				"skia/go.sum", // Needed by Gazelle.
+				// Needed to run Bazel.
+				"skia/.bazelignore",
+				"skia/.bazelrc",
+				"skia/.bazeliskrc",
+				"skia/.bazelversion",
+				"skia/.gitignore",
+				"skia/BUILD.bazel",
+				"skia/LICENSE", // Referred to by default_applicable_licenses
+				"skia/MODULE.bazel",
+				"skia/MODULE.bazel.lock",
+				"skia/WORKSPACE.bazel",
+				"skia/bazel",
+				"skia/requirements.txt",
+				"skia/toolchain",
+			},
+			Excludes: []string{
+				rbe.ExcludeGitDir,
+				"skia/third_party/externals",
+			},
 		},
-		Excludes: []string{
-			rbe.ExcludeGitDir,
-			"skia/third_party/externals",
+		CAS_CANVASKIT: {
+			Root: "..",
+			Paths: []string{
+				"skia/infra/bots/run_recipe.py",
+				"skia/infra/canvaskit",
+				"skia/modules/canvaskit",
+				"skia/vpython.toml",
+			},
+			Excludes: []string{rbe.ExcludeGitDir},
 		},
-	})
-	b.MustAddCasSpec(CAS_CANVASKIT, &specs.CasSpec{
-		Root: "..",
-		Paths: []string{
-			"skia/infra/bots/run_recipe.py",
-			"skia/infra/canvaskit",
-			"skia/modules/canvaskit",
-			"skia/vpython.toml",
+		CAS_EMPTY:     specs.EmptyCasSpec,
+		CAS_LOTTIE_CI: CAS_SPEC_LOTTIE_CI,
+		CAS_LOTTIE_WEB: {
+			Root: "..",
+			Paths: []string{
+				"skia/infra/bots/run_recipe.py",
+				"skia/tools/lottie-web-perf",
+				"skia/vpython.toml",
+			},
+			Excludes: []string{rbe.ExcludeGitDir},
 		},
-		Excludes: []string{rbe.ExcludeGitDir},
-	})
-	b.MustAddCasSpec(CAS_EMPTY, specs.EmptyCasSpec)
-	b.MustAddCasSpec(CAS_LOTTIE_CI, CAS_SPEC_LOTTIE_CI)
-	b.MustAddCasSpec(CAS_LOTTIE_WEB, &specs.CasSpec{
-		Root: "..",
-		Paths: []string{
-			"skia/infra/bots/run_recipe.py",
-			"skia/tools/lottie-web-perf",
-			"skia/vpython.toml",
+		CAS_PERF: {
+			Root: "..",
+			Paths: []string{
+				"skia/infra/bots/assets",
+				"skia/infra/bots/run_recipe.py",
+				"skia/platform_tools/ios/bin",
+				"skia/resources",
+				"skia/vpython.toml",
+			},
+			Excludes: []string{rbe.ExcludeGitDir},
 		},
-		Excludes: []string{rbe.ExcludeGitDir},
-	})
-	b.MustAddCasSpec(CAS_PERF, &specs.CasSpec{
-		Root: "..",
-		Paths: []string{
-			"skia/infra/bots/assets",
-			"skia/infra/bots/run_recipe.py",
-			"skia/platform_tools/ios/bin",
-			"skia/resources",
-			"skia/vpython.toml",
+		CAS_RECIPES: {
+			Root: "..",
+			Paths: []string{
+				"skia/infra/config/recipes.cfg",
+				"skia/infra/bots/bundle_recipes.sh",
+				"skia/infra/bots/README.recipes.md",
+				"skia/infra/bots/recipe_modules",
+				"skia/infra/bots/recipes",
+				"skia/infra/bots/recipes.py",
+				"skia/vpython.toml",
+			},
+			Excludes: []string{rbe.ExcludeGitDir},
 		},
-		Excludes: []string{rbe.ExcludeGitDir},
-	})
-	b.MustAddCasSpec(CAS_PUPPETEER, &specs.CasSpec{
-		Root: "../skia", // Needed for other repos.
-		Paths: []string{
-			"tools/perf-canvaskit-puppeteer",
-			"vpython.toml",
+		CAS_RUN_RECIPE: {
+			Root: "..",
+			Paths: []string{
+				"skia/infra/bots/run_recipe.py",
+				"skia/vpython.toml",
+			},
+			Excludes: []string{rbe.ExcludeGitDir},
 		},
-		Excludes: []string{rbe.ExcludeGitDir},
-	})
-	b.MustAddCasSpec(CAS_RECIPES, &specs.CasSpec{
-		Root: "..",
-		Paths: []string{
-			"skia/infra/config/recipes.cfg",
-			"skia/infra/bots/bundle_recipes.sh",
-			"skia/infra/bots/README.recipes.md",
-			"skia/infra/bots/recipe_modules",
-			"skia/infra/bots/recipes",
-			"skia/infra/bots/recipes.py",
-			"skia/vpython.toml",
+		CAS_SKOTTIE_WASM: {
+			Root: "..",
+			Paths: []string{
+				"skia/infra/bots/run_recipe.py",
+				"skia/tools/skottie-wasm-perf",
+				"skia/vpython.toml",
+			},
+			Excludes: []string{rbe.ExcludeGitDir},
 		},
-		Excludes: []string{rbe.ExcludeGitDir},
-	})
-	b.MustAddCasSpec(CAS_RUN_RECIPE, &specs.CasSpec{
-		Root: "..",
-		Paths: []string{
-			"skia/infra/bots/run_recipe.py",
-			"skia/vpython.toml",
+		CAS_TASK_DRIVERS: {
+			Root: "..",
+			Paths: []string{
+				// Deps needed to use Bazel
+				"skia/.bazelrc",
+				"skia/.bazeliskrc",
+				"skia/.bazelversion",
+				"skia/BUILD.bazel",
+				"skia/LICENSE",
+				"skia/MODULE.bazel",
+				"skia/MODULE.bazel.lock",
+				"skia/WORKSPACE.bazel",
+				"skia/bazel",
+				"skia/go.mod",
+				"skia/go.sum",
+				"skia/include/config", // There's a Bazel workspace in here
+				"skia/requirements.txt",
+				"skia/toolchain",
+				// Needed for icu_utils bazel_dep
+				"skia/third_party",
+				// Actually needed to build the task drivers
+				"skia/infra/bots/BUILD.bazel",
+				"skia/infra/bots/build_task_drivers.sh",
+				"skia/infra/bots/task_drivers",
+			},
+			Excludes: []string{rbe.ExcludeGitDir},
 		},
-		Excludes: []string{rbe.ExcludeGitDir},
-	})
-	b.MustAddCasSpec(CAS_SKOTTIE_WASM, &specs.CasSpec{
-		Root: "..",
-		Paths: []string{
-			"skia/infra/bots/run_recipe.py",
-			"skia/tools/skottie-wasm-perf",
-			"skia/vpython.toml",
+		CAS_TEST: {
+			Root: "..",
+			Paths: []string{
+				"skia/infra/bots/assets",
+				"skia/infra/bots/run_recipe.py",
+				"skia/platform_tools/ios/bin",
+				"skia/resources",
+				"skia/vpython.toml",
+			},
+			Excludes: []string{rbe.ExcludeGitDir},
 		},
-		Excludes: []string{rbe.ExcludeGitDir},
-	})
-	b.MustAddCasSpec(CAS_TASK_DRIVERS, &specs.CasSpec{
-		Root: "..",
-		Paths: []string{
-			// Deps needed to use Bazel
-			"skia/.bazelrc",
-			"skia/.bazeliskrc",
-			"skia/.bazelversion",
-			"skia/BUILD.bazel",
-			"skia/LICENSE",
-			"skia/MODULE.bazel",
-			"skia/MODULE.bazel.lock",
-			"skia/WORKSPACE.bazel",
-			"skia/bazel",
-			"skia/go.mod",
-			"skia/go.sum",
-			"skia/include/config", // There's a Bazel workspace in here
-			"skia/requirements.txt",
-			"skia/toolchain",
-			// Needed for icu_utils bazel_dep
-			"skia/third_party",
-			// Actually needed to build the task drivers
-			"skia/infra/bots/BUILD.bazel",
-			"skia/infra/bots/build_task_drivers.sh",
-			"skia/infra/bots/task_drivers",
+		CAS_WHOLE_REPO: CAS_SPEC_WHOLE_REPO,
+		CAS_RECREATE_SKPS: {
+			Root: "..",
+			Paths: []string{
+				"skia/DEPS",
+				"skia/bin/fetch-sk",
+				"skia/infra/bots/assets/skp",
+				"skia/infra/bots/utils.py",
+				"skia/tools/skp",
+				"skia/vpython.toml",
+			},
+			Excludes: []string{rbe.ExcludeGitDir},
 		},
-		Excludes: []string{rbe.ExcludeGitDir},
-	})
-	b.MustAddCasSpec(CAS_TEST, &specs.CasSpec{
-		Root: "..",
-		Paths: []string{
-			"skia/infra/bots/assets",
-			"skia/infra/bots/run_recipe.py",
-			"skia/platform_tools/ios/bin",
-			"skia/resources",
-			"skia/vpython.toml",
-		},
-		Excludes: []string{rbe.ExcludeGitDir},
-	})
-	b.MustAddCasSpec(CAS_WASM_GM, &specs.CasSpec{
-		Root: "../skia", // Needed for other repos.
-		Paths: []string{
-			"resources",
-			"tools/run-wasm-gm-tests",
-			"vpython.toml",
-		},
-		Excludes: []string{rbe.ExcludeGitDir},
-	})
-	b.MustAddCasSpec(CAS_WHOLE_REPO, CAS_SPEC_WHOLE_REPO)
-	b.MustAddCasSpec(CAS_RECREATE_SKPS, &specs.CasSpec{
-		Root: "..",
-		Paths: []string{
-			"skia/DEPS",
-			"skia/bin/fetch-sk",
-			"skia/infra/bots/assets/skp",
-			"skia/infra/bots/utils.py",
-			"skia/tools/skp",
-			"skia/vpython.toml",
-		},
-		Excludes: []string{rbe.ExcludeGitDir},
-	})
-	generateCompileCAS(b, cfg)
+	}
+
+	// Only register CasSpecs referenced by at least one task so Task Scheduler
+	// does not hash and upload unused specs.
+	usedCasSpecs := map[string]bool{}
+	for _, task := range b.Config().Tasks {
+		usedCasSpecs[task.CasSpec] = true
+	}
+	for name, spec := range casSpecs {
+		if usedCasSpecs[name] {
+			b.MustAddCasSpec(name, spec)
+		}
+	}
+	if usedCasSpecs[CAS_COMPILE] {
+		generateCompileCAS(b, cfg)
+	}
 
 	builder.MustFinish()
 
