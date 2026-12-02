@@ -11,6 +11,8 @@
 #include "src/gpu/ganesh/GrAppliedClip.h"
 #include "src/gpu/ganesh/GrFixedClip.h"
 
+#include <cstdint>
+
 namespace skgpu::ganesh {
 
 /**
@@ -18,22 +20,22 @@ namespace skgpu::ganesh {
  */
 class StencilClip final : public GrHardClip {
 public:
-    explicit StencilClip(const SkISize& rtDims, uint32_t stencilStackID = SK_InvalidGenID)
+    explicit StencilClip(const SkISize& rtDims, uint64_t stencilStackID = SK_InvalidGenID)
             : fFixedClip(rtDims)
             , fStencilStackID(stencilStackID) {}
 
     StencilClip(const SkISize& rtDims,
                 const SkIRect& scissorRect,
-                uint32_t stencilStackID = SK_InvalidGenID)
+                uint64_t stencilStackID = SK_InvalidGenID)
             : fFixedClip(rtDims, scissorRect)
             , fStencilStackID(stencilStackID) {}
 
     const GrFixedClip& fixedClip() const { return fFixedClip; }
     GrFixedClip& fixedClip() { return fFixedClip; }
 
-    uint32_t stencilStackID() const { return fStencilStackID; }
+    uint64_t stencilStackID() const { return fStencilStackID; }
     bool hasStencilClip() const { return SK_InvalidGenID != fStencilStackID; }
-    void setStencilClip(uint32_t stencilStackID) { fStencilStackID = stencilStackID; }
+    void setStencilClip(uint64_t stencilStackID) { fStencilStackID = stencilStackID; }
 
     SkIRect getConservativeBounds() const final {
         return fFixedClip.getConservativeBounds();
@@ -62,7 +64,7 @@ public:
 
 private:
     GrFixedClip fFixedClip;
-    uint32_t    fStencilStackID;
+    uint64_t    fStencilStackID;
 
     using INHERITED = GrClip;
 };

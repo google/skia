@@ -207,7 +207,7 @@ private:
 
         const UniqueKey& key() const { return fKey; }
         const SkIRect&   bounds() const { return fBounds; }
-        uint32_t         genID() const { return fGenID; }
+        uint64_t         genID() const { return fGenID; }
 
         bool appliesToDraw(const SaveRecord& current, const SkIRect& drawBounds) const;
         void invalidate(GrProxyProvider* proxyProvider);
@@ -220,7 +220,7 @@ private:
         // If the draw had different bounds it would select a different set of masked elements.
         // Repeatedly querying an unmodified save record with the same bounds is idempotent.
         SkIRect     fBounds;
-        uint32_t    fGenID;
+        uint64_t    fGenID;
 
         SkDEBUGCODE(const SaveRecord* fOwner;)
     };
@@ -250,7 +250,7 @@ private:
         bool            canBeUpdated() const { return (fDeferredSaveCount == 0); }
 
         ClipState       state() const;
-        uint32_t        genID() const;
+        uint64_t        genID() const;
 
         // Deferred save manipulation
         void pushSave() {
@@ -304,7 +304,7 @@ private:
         // because if kDifference then there is an implicit extra outer bounds at the device edges.
         SkClipOp  fStackOp;
         ClipState fState;
-        uint32_t  fGenID;
+        uint64_t  fGenID;
     };
 
     // Adds the element to the clip, handling allocating a new save record on the stack if

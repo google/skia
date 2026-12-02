@@ -51,7 +51,7 @@ public:
     StencilMaskHelper(GrRecordingContext*, SurfaceDrawContext*);
 
     // Returns true if the stencil mask must be redrawn
-    bool init(const SkIRect& maskBounds, uint32_t genID,
+    bool init(const SkIRect& maskBounds, uint64_t genID,
               const GrWindowRectangles& windowRects, int numFPs);
 
     // Draw a single rect into the stencil clip using the specified op
