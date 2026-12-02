@@ -22,6 +22,7 @@ class DrawPathBench : public Benchmark {
     SkPath      fPath;
     SkRasterClip fRC;
     SkAutoPixmapStorage fPixmap;
+    skcpu::Draw fDraw;
     bool        fDrawCoverage;
 public:
     DrawPathBench(bool drawCoverage) : fDrawCoverage(drawCoverage) {
@@ -50,20 +51,20 @@ protected:
         }
 
         fRC.setRect(fPath.getBounds().round());
+
+        fDraw.fDst = fPixmap;
+        fDraw.fCTM = &SkMatrix::I();
+        fDraw.fRC = &fRC;
     }
 
     void onDraw(int loops, SkCanvas* canvas) override {
-        skcpu::Draw draw;
-        draw.fDst = fPixmap;
-        draw.fCTM = &SkMatrix::I();
-        draw.fRC = &fRC;
         if (fDrawCoverage) {
             for (int i = 0; i < loops; ++i) {
-                draw.drawPathCoverage(fPath, fPaint);
+                fDraw.drawPathCoverage(fPath, fPaint);
             }
         } else {
             for (int i = 0; i < loops; ++i) {
-                draw.drawPath(fPath, fPaint, nullptr);
+                fDraw.drawPath(fPath, fPaint, nullptr);
             }
         }
     }

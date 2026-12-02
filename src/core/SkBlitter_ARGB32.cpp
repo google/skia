@@ -1783,7 +1783,7 @@ void SkARGB32_Shader_Blitter::blitRect(int x, int y, int width, int height) {
 
     uint32_t*  device = fDevice.writable_addr32(x, y);
     const size_t deviceRB = fDevice.rowBytes();
-    auto*      shaderContext = fShaderContext.get();
+    auto*      shaderContext = fShaderContext;
     SkPMColor* span = fBuffer;
 
     if (fShadeDirectlyIntoDevice) {
@@ -1807,7 +1807,7 @@ void SkARGB32_Shader_Blitter::blitAntiH(int x, int y, const SkAlpha antialias[],
                                         const int16_t runs[]) {
     SkPMColor* span = fBuffer;
     uint32_t*  device = fDevice.writable_addr32(x, y);
-    auto*      shaderContext = fShaderContext.get();
+    auto*      shaderContext = fShaderContext;
 
     if (fShadeDirectlyIntoDevice || (shaderContext->getFlags() & SkShaderBase::kOpaqueAlpha_Flag)) {
         for (;;) {

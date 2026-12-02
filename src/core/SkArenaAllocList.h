@@ -10,7 +10,6 @@
 
 #include "include/private/SkAssert.h"
 #include "src/core/SkArenaAlloc.h" // IWYU pragma: keep
-#include "src/partition_alloc/raw_ptr.h"
 
 #include <utility>
 
@@ -43,7 +42,7 @@ public:
     private:
         friend class SkArenaAllocList;
         explicit Iter(Node* node) : fCurr(node) {}
-        raw_ptr<Node> fCurr;
+        Node* fCurr = nullptr;
     };
 
     Iter begin() { return Iter(fHead); }
@@ -55,10 +54,10 @@ private:
         template <typename... Args>
         Node(Args... args) : fT(std::forward<Args>(args)...) {}
         T fT;
-        raw_ptr<Node> fNext;
+        Node* fNext = nullptr;
     };
-    raw_ptr<Node> fHead;
-    raw_ptr<Node> fTail;
+    Node* fHead = nullptr;
+    Node* fTail = nullptr;
 };
 
 template <typename T>

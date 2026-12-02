@@ -26,7 +26,6 @@
 #include "src/core/SkStrikeSpec.h"
 #include "src/core/SkTextBlobPriv.h"
 #include "src/core/SkWriteBuffer.h"
-#include "src/partition_alloc/raw_ptr.h"
 #include "src/text/GlyphRun.h"
 
 #include <algorithm>
@@ -40,10 +39,10 @@ using namespace skia_private;
 
 namespace {
 struct RunFontStorageEquivalent {
-    SkScalar      fSize, fScaleX;
-    raw_ptr<void> fTypeface;
-    SkScalar      fSkewX;
-    uint32_t      fFlags;
+    SkScalar fSize, fScaleX;
+    void*    fTypeface;
+    SkScalar fSkewX;
+    uint32_t fFlags;
 };
 static_assert(sizeof(SkFont) == sizeof(RunFontStorageEquivalent), "runfont_should_stay_packed");
 }  // namespace

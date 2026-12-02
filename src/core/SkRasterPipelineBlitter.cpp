@@ -38,7 +38,6 @@
 #include "src/core/SkRasterPipelineOpList.h"
 #include "src/core/SkRasterPipelineVizualizer.h"
 #include "src/effects/colorfilters/SkColorFilterBase.h"
-#include "src/partition_alloc/raw_ptr.h"
 #include "src/shaders/SkShaderBase.h"
 
 #include <algorithm>
@@ -110,14 +109,14 @@ private:
     void appendClipScale    (SkRasterPipeline*) const;
     void appendClipLerp     (SkRasterPipeline*) const;
 
-    SkPixmap                   fDst;
-    raw_ptr<SkArenaAlloc>      fAlloc;
-    SkRasterPipeline           fColorPipeline;
-    SkRasterPipeline           fBlendPipeline;
+    SkPixmap               fDst;
+    SkArenaAlloc*          fAlloc;
+    SkRasterPipeline       fColorPipeline;
+    SkRasterPipeline       fBlendPipeline;
     // If the blender is a blend-mode, we retain that information for late-stage optimizations
     std::optional<SkBlendMode> fBlendMode;
     // set to pipeline storage (for alpha) if we have a clipShader
-    raw_ptr<void>              fClipShaderBuffer;  // "native" : float or U16
+    void*                  fClipShaderBuffer = nullptr; // "native" : float or U16
 
     bool fCanDirectBlit;
     const SkColor4f fDirectBlitPaintColor;

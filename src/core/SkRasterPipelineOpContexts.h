@@ -75,8 +75,7 @@ struct MemoryCtxPatch {
 };
 
 struct GatherCtx {
-    // RAW_PTR_EXCLUSION: Performance: stage context in SkArenaAlloc (keep trivially destructible).
-    RAW_PTR_EXCLUSION const void* pixels;
+    const void* pixels;
     int         stride;
     float       width;
     float       height;
@@ -127,9 +126,8 @@ struct PerlinNoiseCtx {
     float stitchDataInX, stitchDataInY;
     bool stitching;
     int numOctaves;
-    // RAW_PTR_EXCLUSION: Performance: stage context in SkArenaAlloc (keep trivially destructible).
-    RAW_PTR_EXCLUSION const uint8_t* latticeSelector;  // [256 values]
-    RAW_PTR_EXCLUSION const uint16_t* noiseData;       // [4 channels][256 elements][vector of 2]
+    const uint8_t* latticeSelector;  // [256 values]
+    const uint16_t* noiseData;       // [4 channels][256 elements][vector of 2]
 };
 
 // State used by mipmap_linear_*
@@ -162,8 +160,7 @@ struct CallbackCtx {
     // When called, fn() will have our active pixels available in rgba.
     // When fn() returns, the pipeline will read back those active pixels from read_from.
     float rgba[4 * kMaxStride_highp];
-    // RAW_PTR_EXCLUSION: Performance: stage context in SkArenaAlloc (keep trivially destructible).
-    RAW_PTR_EXCLUSION float* read_from = rgba;
+    float* read_from = rgba;
 };
 
 struct RewindCtx {
@@ -175,9 +172,8 @@ struct RewindCtx {
     float dg[kMaxStride_highp];
     float db[kMaxStride_highp];
     float da[kMaxStride_highp];
-    // RAW_PTR_EXCLUSION: Performance: written per pixel-chunk in stack_checkpoint/stack_rewind.
-    RAW_PTR_EXCLUSION std::byte* base;
-    RAW_PTR_EXCLUSION SkRasterPipelineStage* stage;
+    std::byte* base;
+    SkRasterPipelineStage* stage;
 };
 
 constexpr size_t kRGBAChannels = 4;
@@ -211,18 +207,13 @@ struct EmbossCtx {
 };
 
 struct TablesCtx {
-    // RAW_PTR_EXCLUSION: Performance: stage context in SkArenaAlloc (keep trivially destructible).
-    RAW_PTR_EXCLUSION const uint8_t* r;
-    RAW_PTR_EXCLUSION const uint8_t* g;
-    RAW_PTR_EXCLUSION const uint8_t* b;
-    RAW_PTR_EXCLUSION const uint8_t* a;
+    const uint8_t *r, *g, *b, *a;
 };
 
 using SkRPOffset = uint32_t;
 
 struct InitLaneMasksCtx {
-    // RAW_PTR_EXCLUSION: Performance: +5.3% on runtime_filtercolor4f (non-trivial dtor in arena).
-    RAW_PTR_EXCLUSION uint8_t* tail;
+    uint8_t* tail;
 };
 
 struct ConstantCtx {
@@ -261,25 +252,21 @@ struct SwizzleCtx {
 };
 
 struct ShuffleCtx {
-    // RAW_PTR_EXCLUSION: Performance: stage context in SkArenaAlloc (keep trivially destructible).
-    RAW_PTR_EXCLUSION int32_t* ptr;
+    int32_t* ptr;
     int count;
     uint16_t offsets[16];  // values must be byte offsets (4 * highp-stride * component-index)
 };
 
 struct SwizzleCopyCtx {
-    // RAW_PTR_EXCLUSION: Performance: stage context in SkArenaAlloc (keep trivially destructible).
-    RAW_PTR_EXCLUSION int32_t* dst;
-    RAW_PTR_EXCLUSION const int32_t* src;  // src values must _not_ overlap dst values
+    int32_t* dst;
+    const int32_t* src;   // src values must _not_ overlap dst values
     uint16_t offsets[4];  // values must be byte offsets (4 * highp-stride * component-index)
 };
 
 struct CopyIndirectCtx {
-    // RAW_PTR_EXCLUSION: Performance: stage context in SkArenaAlloc (keep trivially destructible).
-    RAW_PTR_EXCLUSION int32_t* dst;
-    RAW_PTR_EXCLUSION const int32_t* src;
-    // This applies to `src` or `dst` based on the op.
-    RAW_PTR_EXCLUSION const uint32_t* indirectOffset;
+    int32_t* dst;
+    const int32_t* src;
+    const uint32_t *indirectOffset;  // this applies to `src` or `dst` based on the op
     uint32_t indirectLimit;          // the indirect offset is clamped to this upper bound
     uint32_t slots;                  // the number of slots to copy
 };
@@ -293,15 +280,12 @@ struct BranchCtx {
 };
 
 struct BranchIfAllLanesActiveCtx : public BranchCtx {
-    // Lanes past the tail are _never_ active, so we need to exclude them.
-    // RAW_PTR_EXCLUSION: Performance: stage context in SkArenaAlloc (keep trivially destructible).
-    RAW_PTR_EXCLUSION uint8_t* tail = nullptr;
+    uint8_t* tail = nullptr;  // lanes past the tail are _never_ active, so we need to exclude them
 };
 
 struct BranchIfEqualCtx : public BranchCtx {
     int value;
-    // RAW_PTR_EXCLUSION: Performance: stage context in SkArenaAlloc (keep trivially destructible).
-    RAW_PTR_EXCLUSION const int* ptr;
+    const int* ptr;
 };
 
 struct CaseOpCtx {
@@ -310,34 +294,29 @@ struct CaseOpCtx {
 };
 
 struct TraceFuncCtx {
-    // RAW_PTR_EXCLUSION: Performance: stage context in SkArenaAlloc (keep trivially destructible).
-    RAW_PTR_EXCLUSION const int* traceMask;
-    RAW_PTR_EXCLUSION SkSL::TraceHook* traceHook;
+    const int* traceMask;
+    SkSL::TraceHook* traceHook;
     int funcIdx;
 };
 
 struct TraceScopeCtx {
-    // RAW_PTR_EXCLUSION: Performance: stage context in SkArenaAlloc (keep trivially destructible).
-    RAW_PTR_EXCLUSION const int* traceMask;
-    RAW_PTR_EXCLUSION SkSL::TraceHook* traceHook;
+    const int* traceMask;
+    SkSL::TraceHook* traceHook;
     int delta;
 };
 
 struct TraceLineCtx {
-    // RAW_PTR_EXCLUSION: Performance: stage context in SkArenaAlloc (keep trivially destructible).
-    RAW_PTR_EXCLUSION const int* traceMask;
-    RAW_PTR_EXCLUSION SkSL::TraceHook* traceHook;
+    const int* traceMask;
+    SkSL::TraceHook* traceHook;
     int lineNumber;
 };
 
 struct TraceVarCtx {
-    // RAW_PTR_EXCLUSION: Performance: stage context in SkArenaAlloc (keep trivially destructible).
-    RAW_PTR_EXCLUSION const int* traceMask;
-    RAW_PTR_EXCLUSION SkSL::TraceHook* traceHook;
+    const int* traceMask;
+    SkSL::TraceHook* traceHook;
     int slotIdx, numSlots;
-    RAW_PTR_EXCLUSION const int* data;
-    // Can be null; if set, an offset applied to `data`.
-    RAW_PTR_EXCLUSION const uint32_t* indirectOffset;
+    const int* data;
+    const uint32_t *indirectOffset;  // can be null; if set, an offset applied to `data`
     uint32_t indirectLimit;          // the indirect offset is clamped to this upper bound
 };
 

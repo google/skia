@@ -164,7 +164,7 @@ void SkArenaAllocWithReset::reset() {
 
 bool SkArenaAllocWithReset::isEmpty() {
     return this->cursor() == nullptr ||
-           this->cursor() == fFirstBlock.get() + sizeof(Footer);
+           this->cursor() == fFirstBlock + sizeof(Footer);
 }
 
 // SkFibonacci47 is the first 47 Fibonacci numbers. Fib(47) is the largest value less than 2 ^ 32.

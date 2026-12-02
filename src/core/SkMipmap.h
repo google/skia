@@ -13,7 +13,6 @@
 #include "include/core/SkSize.h"
 #include "src/core/SkCachedData.h"
 #include "src/core/SkImageInfoPriv.h"
-#include "src/partition_alloc/raw_ptr.h"
 #include "src/shaders/SkShaderBase.h"
 #include <memory>
 
@@ -94,8 +93,7 @@ protected:
 
 private:
     sk_sp<SkColorSpace> fCS;
-    // managed by the baseclass, may be null due to onDataChanged.
-    raw_ptr<Level, AllowPtrArithmetic> fLevels;
+    Level*              fLevels;    // managed by the baseclass, may be null due to onDataChanged.
     int                 fCount;
 
     SkMipmap(void* malloc, size_t size);

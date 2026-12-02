@@ -24,7 +24,6 @@
 #include "include/private/SkNoncopyable.h"
 #include "include/private/SkTemplates.h"
 #include "include/private/SkTo.h"
-#include "src/partition_alloc/raw_ptr.h"
 #include "src/partition_alloc/raw_ptr_exclusion.h"
 
 #include <cstdint>
@@ -51,7 +50,7 @@ public:
 
     // Returns true iff all of the bytes written so far are stored in the initial storage
     // buffer provided in the constructor or the most recent call to reset.
-    bool usingInitialStorage() const { return fData.get() == fExternal.get(); }
+    bool usingInitialStorage() const { return fData == fExternal; }
 
     void reset(void* external = nullptr, size_t externalBytes = 0) {
         // we cast this pointer to int* and float* at times, so assert that it is aligned.
@@ -74,7 +73,7 @@ public:
             this->growToAtLeast(totalRequired);
         }
         fUsed = totalRequired;
-        return (uint32_t*)(fData.get() + offset);
+        return (uint32_t*)(fData + offset);
     }
 
     /**
@@ -85,7 +84,7 @@ public:
     const T& readTAt(size_t offset) const {
         SkASSERT(SkAlign4(offset) == offset);
         SkASSERT(offset < fUsed);
-        return *(T*)(fData.get() + offset);
+        return *(T*)(fData + offset);
     }
 
     /**
@@ -96,7 +95,7 @@ public:
     void overwriteTAt(size_t offset, const T& value) {
         SkASSERT(SkAlign4(offset) == offset);
         SkASSERT(offset < fUsed);
-        *(T*)(fData.get() + offset) = value;
+        *(T*)(fData + offset) = value;
     }
 
     bool writeBool(bool value) {
@@ -255,11 +254,11 @@ public:
 private:
     void growToAtLeast(size_t size);
 
-    skia_private::AutoTMalloc<uint8_t>   fInternal;  // Managed memory block.
-    raw_ptr<uint8_t, AllowPtrArithmetic> fData;      // Points to either fInternal or fExternal.
-    size_t                               fCapacity;  // Number of bytes we can write to fData.
-    size_t                               fUsed;      // Number of bytes written.
-    raw_ptr<void>                        fExternal;  // Unmanaged memory block.
+    skia_private::AutoTMalloc<uint8_t> fInternal;  // Managed memory block.
+    uint8_t* fData;                    // Points to either fInternal or fExternal.
+    size_t fCapacity;                  // Number of bytes we can write to fData.
+    size_t fUsed;                      // Number of bytes written.
+    void* fExternal;                   // Unmanaged memory block.
 };
 
 /**
