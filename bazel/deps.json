@@ -176,12 +176,12 @@
     {
       "commit": "f6f78c717057ac7f5f3ea021f3f962aaf9d4da7e",
       "name": "spirv_headers",
-      "remote": "https://skia.googlesource.com/external/github.com/KhronosGroup/SPIRV-Headers.git"
+      "remote": "https://chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Headers"
     },
     {
       "commit": "ce1291d6b94ff29a7421c8bb9a67c3c2bc224f79",
       "name": "spirv_tools",
-      "remote": "https://skia.googlesource.com/external/github.com/KhronosGroup/SPIRV-Tools.git"
+      "remote": "https://chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Tools"
     },
     {
       "build_file": "//bazel/external/vello:BUILD.bazel",

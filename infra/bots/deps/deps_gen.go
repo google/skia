@@ -92,6 +92,16 @@ var deps = deps_parser.DepsEntries{
 		Version: "b8fcf307f1f347089e3c46eb4451d27f32ebc8d3",
 		Path:    "third_party/externals/spirv-cross",
 	},
+	"chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Headers": {
+		Id:      "chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Headers",
+		Version: "f6f78c717057ac7f5f3ea021f3f962aaf9d4da7e",
+		Path:    "third_party/externals/spirv-headers",
+	},
+	"chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Tools": {
+		Id:      "chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Tools",
+		Version: "ce1291d6b94ff29a7421c8bb9a67c3c2bc224f79",
+		Path:    "third_party/externals/spirv-tools",
+	},
 	"chromium.googlesource.com/external/github.com/KhronosGroup/Vulkan-Headers": {
 		Id:      "chromium.googlesource.com/external/github.com/KhronosGroup/Vulkan-Headers",
 		Version: "d277a0a3cda9c682708c93279f0c72cd6b0ae3f3",
@@ -196,16 +206,6 @@ var deps = deps_parser.DepsEntries{
 		Id:      "skia.googlesource.com/external/github.com/KhronosGroup/OpenGL-Registry",
 		Version: "14b80ebeab022b2c78f84a573f01028c96075553",
 		Path:    "third_party/externals/opengl-registry",
-	},
-	"skia.googlesource.com/external/github.com/KhronosGroup/SPIRV-Headers": {
-		Id:      "skia.googlesource.com/external/github.com/KhronosGroup/SPIRV-Headers",
-		Version: "f6f78c717057ac7f5f3ea021f3f962aaf9d4da7e",
-		Path:    "third_party/externals/spirv-headers",
-	},
-	"skia.googlesource.com/external/github.com/KhronosGroup/SPIRV-Tools": {
-		Id:      "skia.googlesource.com/external/github.com/KhronosGroup/SPIRV-Tools",
-		Version: "ce1291d6b94ff29a7421c8bb9a67c3c2bc224f79",
-		Path:    "third_party/externals/spirv-tools",
 	},
 	"skia.googlesource.com/external/github.com/emscripten-core/emsdk": {
 		Id:      "skia.googlesource.com/external/github.com/emscripten-core/emsdk",
