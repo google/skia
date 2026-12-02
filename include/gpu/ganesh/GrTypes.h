@@ -116,6 +116,25 @@ typedef void* GrDirectContextDestroyedContext;
 typedef void (*GrDirectContextDestroyedProc)(GrDirectContextDestroyedContext destroyedContext);
 
 /**
+ * Reason why a GrDirectContext is being abandoned, passed to GrDirectContextWillAbandonProc.
+ */
+enum class GrContextAbandonReason {
+    /** The client explicitly called abandonContext() or releaseResourcesAndAbandonContext(). */
+    kClientRequested,
+    /** An error occurred during a flush or submit (e.g., failed allocation or render task). */
+    kFlushFailure,
+    /**
+     * The underlying GPU device entered an unrecoverable lost state
+     * (e.g., VK_ERROR_DEVICE_LOST).
+     */
+    kDeviceLost,
+};
+
+typedef void* GrDirectContextWillAbandonContext;
+typedef void (*GrDirectContextWillAbandonProc)(GrDirectContextWillAbandonContext abandonContext,
+                                               GrContextAbandonReason reason);
+
+/**
  * Struct to supply options to flush calls.
  *
  * After issuing all commands, fNumSemaphore semaphores will be signaled by the gpu. The client

@@ -88,10 +88,17 @@ GrDirectContext::GrDirectContext(GrBackendApi backend,
         : GrRecordingContext(std::move(proxy), false)
         , fDeleteCallbackHelper(new DeleteCallbackHelper(options.fContextDeleteContext,
                                                          options.fContextDeleteProc))
+        , fContextWillAbandonContext(options.fContextWillAbandonContext)
+        , fContextWillAbandonProc(options.fContextWillAbandonProc)
         , fDirectContextID(DirectContextID::Next()) {}
 
 GrDirectContext::~GrDirectContext() {
     ASSERT_SINGLE_OWNER
+    // Clear any abandon callback before flushing so that a flush/submit failure during destruction
+    // cannot invoke the callback on a context whose refcount is already zero.
+    fContextWillAbandonProc = nullptr;
+    fContextWillAbandonContext = nullptr;
+
     // this if-test protects against the case where the context is being destroyed
     // before having been fully created
     if (fGpu) {
@@ -129,6 +136,10 @@ void GrDirectContext::resetContext(uint32_t state) {
 }
 
 void GrDirectContext::abandonContext() {
+    this->abandonContextInternal(GrContextAbandonReason::kClientRequested);
+}
+
+void GrDirectContext::abandonContextInternal(GrContextAbandonReason reason) {
     if (GrRecordingContext::abandoned()) {
         return;
     }
@@ -143,6 +154,10 @@ void GrDirectContext::abandonContext() {
 
     // We need to make sure all work is finished on the gpu before we start releasing resources.
     this->syncAllOutstandingGpuWork(this->caps()->mustSyncGpuDuringAbandon());
+
+    // Notify the client before abandoning GPU resources (e.g., mapped transfer buffers held by
+    // AsyncReadResult) so off-thread readers can be drained first.
+    this->invokeWillAbandonCallback(reason);
 
     fStrikeCache->freeAll();
 
@@ -169,7 +184,7 @@ bool GrDirectContext::abandoned() {
     }
 
     if (fGpu && fGpu->isDeviceLost()) {
-        this->abandonContext();
+        this->abandonContextInternal(GrContextAbandonReason::kDeviceLost);
         return true;
     }
     return false;
@@ -178,7 +193,7 @@ bool GrDirectContext::abandoned() {
 bool GrDirectContext::isDeviceLost() {
     if (fGpu && fGpu->isDeviceLost()) {
         if (!GrRecordingContext::abandoned()) {
-            this->abandonContext();
+            this->abandonContextInternal(GrContextAbandonReason::kDeviceLost);
         }
         return true;
     }
@@ -188,6 +203,10 @@ bool GrDirectContext::isDeviceLost() {
 bool GrDirectContext::oomed() { return fGpu ? fGpu->checkAndResetOOMed() : false; }
 
 void GrDirectContext::releaseResourcesAndAbandonContext() {
+    this->releaseResourcesAndAbandonContextInternal(GrContextAbandonReason::kClientRequested);
+}
+
+void GrDirectContext::releaseResourcesAndAbandonContextInternal(GrContextAbandonReason reason) {
     if (GrRecordingContext::abandoned()) {
         return;
     }
@@ -196,6 +215,10 @@ void GrDirectContext::releaseResourcesAndAbandonContext() {
 
     // We need to make sure all work is finished on the gpu before we start releasing resources.
     this->syncAllOutstandingGpuWork(/*shouldExecuteWhileAbandoned=*/true);
+
+    // Notify the client before releasing GPU resources (e.g., mapped transfer buffers held by
+    // AsyncReadResult) so off-thread readers can be drained first.
+    this->invokeWillAbandonCallback(reason);
 
     fResourceProvider->abandon();
 
@@ -214,6 +237,13 @@ void GrDirectContext::releaseResourcesAndAbandonContext() {
     }
 #endif
     fAtlasManager->freeAll();
+}
+
+void GrDirectContext::invokeWillAbandonCallback(GrContextAbandonReason reason) {
+    if (auto proc = std::exchange(fContextWillAbandonProc, nullptr)) {
+        auto ctx = std::exchange(fContextWillAbandonContext, nullptr);
+        proc(ctx, reason);
+    }
 }
 
 void GrDirectContext::freeGpuResources() {
@@ -460,6 +490,14 @@ bool GrDirectContext::submit(const GrSubmitInfo& info) {
 
     bool result = fGpu->submitToGpu(info);
     skgpu::GlobalResourceStats::TraceStatsSummary();
+    if (fGpu->isDeviceLost()) {
+        this->abandonContextInternal(GrContextAbandonReason::kDeviceLost);
+    }
+#if !defined(SK_LEGACY_FLUSH_FAILURE)
+    else if (!result) {
+        this->releaseResourcesAndAbandonContextInternal(GrContextAbandonReason::kFlushFailure);
+    }
+#endif
     return result;
 }
 

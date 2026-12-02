@@ -38,6 +38,7 @@ class SkImage;
 class SkString;
 class SkTaskGroup;
 enum class GrBackendApi : unsigned int;
+enum class GrContextAbandonReason;
 enum class GrSemaphoresSubmitted : bool;
 struct GrFlushInfo;
 
@@ -79,6 +80,14 @@ public:
     const GrDirectContext* context() const { return static_cast<const GrDirectContext*>(fContext); }
 
     sktext::gpu::StrikeCache* getStrikeCache() { return this->context()->fStrikeCache.get(); }
+
+    void abandonContext(GrContextAbandonReason reason) {
+        this->context()->abandonContextInternal(reason);
+    }
+
+    void releaseResourcesAndAbandonContext(GrContextAbandonReason reason) {
+        this->context()->releaseResourcesAndAbandonContextInternal(reason);
+    }
 
     /**
      * Notifies the client that a flush has failed and that none of its work will be sent to the

@@ -84,6 +84,27 @@ struct SK_API GrContextOptions {
     GrDirectContextDestroyedProc fContextDeleteProc = nullptr;
 
     /**
+     * Optional callback that will be called at most once when the GrDirectContext transitions to
+     * an abandoned state (whether triggered explicitly by the client via abandonContext() or
+     * releaseResourcesAndAbandonContext(), or internally by Skia due to a flush/submit failure or
+     * lost GPU device).
+     *
+     * The callback is invoked on the GrDirectContext's owner thread after the context is marked
+     * abandoned (so GrDirectContext::abandoned() will already return true) and any GPU sync has
+     * completed, and before backend GPU resources (including mapped transfer buffers held by
+     * SkImage::AsyncReadResult) are released or abandoned. It is not invoked during
+     * ~GrDirectContext() (even if the destructor's final flush fails).
+     *
+     * IMPORTANT: The callback must not synchronously destroy the GrDirectContext (i.e., drop the
+     * last sk_sp<GrDirectContext> reference) or issue new GPU work, as Skia is in the middle of
+     * abandoning the context and callers up the stack may still inspect it afterward. Clients
+     * should drain/invalidate any off-thread readers of mapped buffers synchronously and schedule
+     * asynchronous teardown and recreation of the context.
+     */
+    GrDirectContextWillAbandonContext fContextWillAbandonContext = nullptr;
+    GrDirectContextWillAbandonProc fContextWillAbandonProc = nullptr;
+
+    /**
      * Executor to handle threaded work within Ganesh. If this is nullptr, then all work will be
      * done serially on the main thread. To have worker threads assist with various tasks, set this
      * to a valid SkFunctionalExecutor instance. Currently, used for software path rendering, but

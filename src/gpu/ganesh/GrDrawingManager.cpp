@@ -257,9 +257,10 @@ GrDirectContext::FlushResult GrDrawingManager::flush(SkSpan<GrSurfaceProxy*> pro
         // member variable) must not be accessed after this call.
         flushState.abandon();
         if (gpu->isDeviceLost()) {
-            dContext->abandonContext();
+            dContext->priv().abandonContext(GrContextAbandonReason::kDeviceLost);
         } else {
-            dContext->releaseResourcesAndAbandonContext();
+            dContext->priv().releaseResourcesAndAbandonContext(
+                    GrContextAbandonReason::kFlushFailure);
         }
 
         // Notify the client last, after the context has been abandoned, so that the callbacks

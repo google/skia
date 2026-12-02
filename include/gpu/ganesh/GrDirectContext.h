@@ -499,7 +499,8 @@ public:
      * semaphores or perform some other global synchronization before deleting the semaphores.
      *
      * If it returns false, then those same semaphores will not have been submitted and we will not
-     * try to submit them again. The caller is free to delete the semaphores at any time.
+     * try to submit them again. The caller is free to delete the semaphores at any time. A failed
+     * submission (or a lost GPU device detected during submission) will also abandon the context.
      *
      * If GrSubmitInfo::fSync flag is GrSyncCpu::kYes, this function will return once the gpu has
      * finished with all submitted work.
@@ -981,6 +982,10 @@ protected:
     GrDirectContext* asDirectContext() override { return this; }
 
 private:
+    void abandonContextInternal(GrContextAbandonReason reason);
+    void releaseResourcesAndAbandonContextInternal(GrContextAbandonReason reason);
+    void invokeWillAbandonCallback(GrContextAbandonReason reason);
+
     // This call will make sure out work on the GPU is finished and will execute any outstanding
     // asynchronous work (e.g. calling finished procs, freeing resources, etc.) related to the
     // outstanding work on the gpu. The main use currently for this function is when tearing down or
@@ -1015,6 +1020,9 @@ private:
         GrDirectContextDestroyedProc fProc;
     };
     std::unique_ptr<DeleteCallbackHelper> fDeleteCallbackHelper;
+
+    GrDirectContextWillAbandonContext       fContextWillAbandonContext = nullptr;
+    GrDirectContextWillAbandonProc          fContextWillAbandonProc = nullptr;
 
     const DirectContextID                   fDirectContextID;
     // fTaskGroup must appear before anything that uses it (e.g. fGpu), so that it is destroyed

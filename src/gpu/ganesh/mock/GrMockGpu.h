@@ -82,6 +82,15 @@ public:
     void checkFinishedCallbacks() override {}
     void finishOutstandingGpuWork() override {}
 
+#if defined(GPU_TEST_UTILS)
+    bool isDeviceLost() const override { return fDeviceIsLost; }
+    void testingOnly_setDeviceLost() { fDeviceIsLost = true; }
+    void testingOnly_setFailNextSubmit(bool loseDevice) {
+        fFailNextSubmit = true;
+        fLoseDeviceOnNextSubmit = loseDevice;
+    }
+#endif
+
 private:
     GrMockGpu(GrDirectContext*, const GrMockOptions&, const GrContextOptions&);
 
@@ -195,7 +204,19 @@ private:
             const skia_private::TArray<GrSurfaceProxy*, true>& sampledProxies,
             GrXferBarrierFlags renderPassXferBarriers) override;
 
-    bool onSubmitToGpu(const GrSubmitInfo&) override { return true; }
+    bool onSubmitToGpu(const GrSubmitInfo&) override {
+#if defined(GPU_TEST_UTILS)
+        if (fFailNextSubmit) {
+            fFailNextSubmit = false;
+            if (fLoseDeviceOnNextSubmit) {
+                fLoseDeviceOnNextSubmit = false;
+                fDeviceIsLost = true;
+            }
+            return false;
+        }
+#endif
+        return true;
+    }
 
     sk_sp<GrAttachment> makeStencilAttachment(const GrBackendFormat& /*colorFormat*/,
                                               SkISize dimensions, int numStencilSamples) override;
@@ -259,6 +280,12 @@ private:
     static int NextExternalRenderTargetID();
 
     skia_private::THashSet<int> fOutstandingTestingOnlyTextureIDs;
+
+#if defined(GPU_TEST_UTILS)
+    bool fDeviceIsLost = false;
+    bool fFailNextSubmit = false;
+    bool fLoseDeviceOnNextSubmit = false;
+#endif
 
     using INHERITED = GrGpu;
 };
