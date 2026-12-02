@@ -244,7 +244,7 @@ var deps = deps_parser.DepsEntries{
 	},
 	"skia/tools/bazel_build": {
 		Id:      "skia/tools/bazel_build",
-		Version: "git_revision:fd940e297784a354edcf9cf5adc5b94f9bc30b80",
+		Version: "git_revision:8ce3c4d1884ff8767373d7b115860656382de6d6",
 		Path:    "task_drivers",
 	},
 	"skia/tools/sk": {
