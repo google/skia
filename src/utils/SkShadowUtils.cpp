@@ -13,6 +13,7 @@
 #include "include/core/SkBlurTypes.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColorFilter.h"
+#include "include/core/SkFourByteTag.h"
 #include "include/core/SkM44.h"
 #include "include/core/SkMaskFilter.h"
 #include "include/core/SkMatrix.h"
@@ -436,7 +437,10 @@ bool draw_shadow(const FACTORY& factory,
         key = new (keyStorage.begin()) SkResourceCache::Key();
         // ... followed by the bytes from path.
         path.writeKey((uint32_t*)(((uint8_t*)keyStorage.begin()) + sizeof(SkResourceCache::Key)));
-        key->init(&kNamespace, resource_cache_shared_id(), keyDataBytes);
+        key->init(&kNamespace,
+                  resource_cache_shared_id(),
+                  keyDataBytes,
+                  SkSetFourByteTag('s', 'h', 'a', 'd'));
         SkResourceCache::Find(*key, FindVisitor<FACTORY>, &context);
     }
 

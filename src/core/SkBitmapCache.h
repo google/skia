@@ -8,6 +8,7 @@
 #ifndef SkBitmapCache_DEFINED
 #define SkBitmapCache_DEFINED
 
+#include "include/core/SkFourByteTag.h"
 #include "include/core/SkRect.h"
 #include "include/private/SkAssert.h"
 
@@ -21,8 +22,6 @@ class SkMipmap;
 class SkPixmap;
 class SkResourceCache;
 struct SkImageInfo;
-
-uint64_t SkMakeResourceCacheSharedIDForBitmap(uint32_t bitmapGenID);
 
 void SkNotifyBitmapGenIDIsStale(uint32_t bitmapGenID);
 
@@ -42,6 +41,8 @@ struct SkBitmapCacheDesc {
 
 class SkBitmapCache {
 public:
+    static constexpr SkFourByteTag kResourceCacheTag = SkSetFourByteTag('b', 'm', 'a', 'p');
+
     /**
      *  Search based on the desc. If found, returns true and
      *  result will be set to the matching bitmap with its pixels already locked.

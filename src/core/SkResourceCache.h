@@ -10,6 +10,7 @@
 
 #include "include/core/SkRefCnt.h"
 #include "include/private/SkDebug.h"
+#include "include/private/SkMacros.h"
 #include "src/core/SkMessageBus.h"
 #include "src/partition_alloc/raw_ptr.h"
 #include "src/partition_alloc/raw_ptr_exclusion.h"
@@ -33,14 +34,17 @@ class SkTraceMemoryDump;
  */
 class SkResourceCache {
 public:
+    SK_BEGIN_REQUIRE_DENSE
     struct Key {
         /** Key subclasses must call this after their own fields and data are initialized.
          *  All fields and data must be tightly packed.
          *  @param nameSpace must be unique per Key subclass.
          *  @param sharedID == 0 means ignore this field, does not support group purging.
          *  @param dataSize is size of fields and data of the subclass, must be a multiple of 4.
+         *  @param sharedIDTag disambiguates full 64-bit sharedID domains (e.g. 'pict', 'bmap').
+         *         Pass 0 when sharedID == 0.
          */
-        void init(void* nameSpace, uint64_t sharedID, size_t dataSize);
+        void init(void* nameSpace, uint64_t sharedID, size_t dataSize, uint32_t sharedIDTag);
 
         /** Returns the size of this key. */
         size_t size() const {
@@ -49,6 +53,7 @@ public:
 
         void* getNamespace() const { return fNamespace; }
         uint64_t getSharedID() const { return ((uint64_t)fSharedID_hi << 32) | fSharedID_lo; }
+        uint32_t getSharedIDTag() const { return fSharedIDTag; }
 
         // This is only valid after having called init().
         uint32_t hash() const { return fHash; }
@@ -70,12 +75,16 @@ public:
         // split uint64_t into hi and lo so we don't force ourselves to pad on 32bit machines.
         uint32_t fSharedID_lo;
         uint32_t fSharedID_hi;
+        uint32_t fSharedIDTag;
+        // Explicit zero-padding so fNamespace stays 8-byte aligned on 64-bit.
+        [[maybe_unused]] const uint32_t fPad = 0;
         // RAW_PTR_EXCLUSION: identifier.
         RAW_PTR_EXCLUSION void* fNamespace;  // A unique namespace tag. This is hashed.
         /* uint32_t fContents32[] */
 
         const uint32_t* as32() const { return (const uint32_t*)this; }
     };
+    SK_END_REQUIRE_DENSE
 
     struct Rec {
         typedef SkResourceCache::Key Key;
@@ -117,8 +126,10 @@ public:
 
     // Used with SkMessageBus
     struct PurgeSharedIDMessage {
-        PurgeSharedIDMessage(uint64_t sharedID) : fSharedID(sharedID) {}
+        PurgeSharedIDMessage(uint64_t sharedID, uint32_t sharedIDTag)
+                : fSharedID(sharedID), fSharedIDTag(sharedIDTag) {}
         uint64_t fSharedID;
+        uint32_t fSharedIDTag;
     };
 
     typedef const Rec* ID;
@@ -187,7 +198,7 @@ public:
 
     static sk_sp<SkCachedData> NewCachedData(size_t bytes);
 
-    static void PostPurgeSharedID(uint64_t sharedID);
+    static void PostPurgeSharedID(uint64_t sharedID, uint32_t sharedIDTag);
 
     /**
      *  Call SkDebugf() with diagnostic information about the state of the cache
@@ -248,7 +259,7 @@ public:
      */
     virtual size_t setTotalByteLimit(size_t newLimit);
 
-    virtual void purgeSharedID(uint64_t sharedID);
+    virtual void purgeSharedID(uint64_t sharedID, uint32_t sharedIDTag);
 
     virtual void purgeAll() {
         this->purgeAsNeeded(true);

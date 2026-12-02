@@ -41,8 +41,10 @@ public:
         , fStyle(style)
         , fRRect(rrect)
     {
-        this->init(&gRRectBlurKeyNamespaceLabel, 0,
-                   sizeof(fSigma) + sizeof(fStyle) + sizeof(fRRect));
+        this->init(&gRRectBlurKeyNamespaceLabel,
+                   /*sharedID=*/0,
+                   sizeof(fSigma) + sizeof(fStyle) + sizeof(fRRect),
+                   /*sharedIDTag=*/0);
     }
 
     SkScalar   fSigma;
@@ -134,8 +136,10 @@ public:
         }
         fSizes[3] = SkSize{rects[0].x() - ir.x(), rects[0].y() - ir.y()};
 
-        this->init(&gRectsBlurKeyNamespaceLabel, 0,
-                   sizeof(fSigma) + sizeof(fStyle) + sizeof(fSizes));
+        this->init(&gRectsBlurKeyNamespaceLabel,
+                   /*sharedID=*/0,
+                   sizeof(fSigma) + sizeof(fStyle) + sizeof(fSizes),
+                   /*sharedIDTag=*/0);
     }
 
     SkScalar    fSigma;

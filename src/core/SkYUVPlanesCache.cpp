@@ -32,8 +32,10 @@ struct YUVPlanesKey : public SkResourceCache::Key {
     YUVPlanesKey(uint32_t genID)
         : fGenID(genID)
     {
-        this->init(&gYUVPlanesKeyNamespaceLabel, SkMakeResourceCacheSharedIDForBitmap(genID),
-                   sizeof(genID));
+        this->init(&gYUVPlanesKeyNamespaceLabel,
+                   genID,
+                   sizeof(genID),
+                   SkBitmapCache::kResourceCacheTag);
     }
 
     uint32_t fGenID;

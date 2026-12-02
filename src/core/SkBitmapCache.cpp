@@ -8,7 +8,6 @@
 #include "src/core/SkBitmapCache.h"
 
 #include "include/core/SkBitmap.h"
-#include "include/core/SkFourByteTag.h"
 #include "include/core/SkImage.h"
 #include "include/core/SkImageInfo.h"
 #include "include/core/SkPixelRef.h"
@@ -28,16 +27,8 @@
 #include <cstddef>
 #include <utility>
 
-/**
- *  Use this for bitmapcache and mipmapcache entries.
- */
-uint64_t SkMakeResourceCacheSharedIDForBitmap(uint32_t bitmapGenID) {
-    uint64_t sharedID = SkSetFourByteTag('b', 'm', 'a', 'p');
-    return (sharedID << 32) | bitmapGenID;
-}
-
 void SkNotifyBitmapGenIDIsStale(uint32_t bitmapGenID) {
-    SkResourceCache::PostPurgeSharedID(SkMakeResourceCacheSharedIDForBitmap(bitmapGenID));
+    SkResourceCache::PostPurgeSharedID(bitmapGenID, SkBitmapCache::kResourceCacheTag);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -59,8 +50,10 @@ static unsigned gBitmapKeyNamespaceLabel;
 struct BitmapKey : public SkResourceCache::Key {
 public:
     BitmapKey(const SkBitmapCacheDesc& desc) : fDesc(desc) {
-        this->init(&gBitmapKeyNamespaceLabel, SkMakeResourceCacheSharedIDForBitmap(fDesc.fImageID),
-                   sizeof(fDesc));
+        this->init(&gBitmapKeyNamespaceLabel,
+                   fDesc.fImageID,
+                   sizeof(fDesc),
+                   SkBitmapCache::kResourceCacheTag);
     }
 
     const SkBitmapCacheDesc fDesc;
@@ -236,8 +229,10 @@ static unsigned gMipMapKeyNamespaceLabel;
 struct MipMapKey : public SkResourceCache::Key {
 public:
     MipMapKey(const SkBitmapCacheDesc& desc) : fDesc(desc) {
-        this->init(&gMipMapKeyNamespaceLabel, SkMakeResourceCacheSharedIDForBitmap(fDesc.fImageID),
-                   sizeof(fDesc));
+        this->init(&gMipMapKeyNamespaceLabel,
+                   fDesc.fImageID,
+                   sizeof(fDesc),
+                   SkBitmapCache::kResourceCacheTag);
     }
 
     const SkBitmapCacheDesc fDesc;

@@ -9,6 +9,7 @@
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColor.h"
 #include "include/core/SkColorSpace.h"
+#include "include/core/SkFourByteTag.h"
 #include "include/core/SkImage.h"
 #include "include/core/SkImageInfo.h"
 #include "include/core/SkMatrix.h"
@@ -225,12 +226,13 @@ DEF_TEST(BitmapCache_discarded_image, reporter) {
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 static void* gTestNamespace;
+static constexpr uint32_t kTestSharedIDTag = SkSetFourByteTag('t', 'e', 's', 't');
 
 struct TestKey : SkResourceCache::Key {
     int32_t fData;
 
     TestKey(int sharedID, int32_t data) : fData(data) {
-        this->init(&gTestNamespace, sharedID, sizeof(fData));
+        this->init(&gTestNamespace, sharedID, sizeof(fData), sharedID ? kTestSharedIDTag : 0);
     }
 };
 

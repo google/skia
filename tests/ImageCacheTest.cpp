@@ -5,6 +5,7 @@
  * found in the LICENSE file.
  */
 
+#include "include/core/SkFourByteTag.h"
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkTypes.h"
 #include "include/private/chromium/SkDiscardableMemory.h"
@@ -17,11 +18,13 @@
 
 namespace {
 static void* gGlobalAddress;
+constexpr uint32_t kTestSharedIDTag = SkSetFourByteTag('t', 'e', 's', 't');
+
 struct TestingKey : public SkResourceCache::Key {
     intptr_t    fValue;
 
-    TestingKey(intptr_t value, uint64_t sharedID = 0) : fValue(value) {
-        this->init(&gGlobalAddress, sharedID, sizeof(fValue));
+    TestingKey(intptr_t value, uint64_t sharedID = 0, uint32_t sharedIDTag = 0) : fValue(value) {
+        this->init(&gGlobalAddress, sharedID, sizeof(fValue), sharedIDTag);
     }
 };
 struct TestingRec : public SkResourceCache::Rec {
@@ -81,13 +84,15 @@ static void test_cache(skiatest::Reporter* reporter, SkResourceCache& cache, boo
 
 static void test_cache_purge_shared_id(skiatest::Reporter* reporter, SkResourceCache& cache) {
     for (int i = 0; i < COUNT; ++i) {
-        TestingKey key(i, i & 1);   // every other key will have a 1 for its sharedID
+        const uint64_t sharedID = i & 1;  // every other key will have a 1 for its sharedID
+        TestingKey key(i, sharedID, sharedID ? kTestSharedIDTag : 0);
         cache.add(new TestingRec(key, i));
     }
 
     // Ensure that everyone is present
     for (int i = 0; i < COUNT; ++i) {
-        TestingKey key(i, i & 1);   // every other key will have a 1 for its sharedID
+        const uint64_t sharedID = i & 1;  // every other key will have a 1 for its sharedID
+        TestingKey key(i, sharedID, sharedID ? kTestSharedIDTag : 0);
         intptr_t value = -1;
 
         REPORTER_ASSERT(reporter, cache.find(key, TestingRec::Visitor, &value));
@@ -95,11 +100,12 @@ static void test_cache_purge_shared_id(skiatest::Reporter* reporter, SkResourceC
     }
 
     // Now purge the ones that had a non-zero sharedID (the odd-indexed ones)
-    cache.purgeSharedID(1);
+    cache.purgeSharedID(1, kTestSharedIDTag);
 
     // Ensure that only the even ones are still present
     for (int i = 0; i < COUNT; ++i) {
-        TestingKey key(i, i & 1);   // every other key will have a 1 for its sharedID
+        const uint64_t sharedID = i & 1;  // every other key will have a 1 for its sharedID
+        TestingKey key(i, sharedID, sharedID ? kTestSharedIDTag : 0);
         intptr_t value = -1;
 
         if (i & 1) {

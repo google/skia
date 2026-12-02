@@ -15,7 +15,7 @@ public:
     intptr_t fValue;
 
     TestKey(intptr_t value) : fValue(value) {
-        this->init(&gGlobalAddress, 0, sizeof(fValue));
+        this->init(&gGlobalAddress, /*sharedID=*/0, sizeof(fValue), /*sharedIDTag=*/0);
     }
 };
 struct TestRec : public SkResourceCache::Rec {
