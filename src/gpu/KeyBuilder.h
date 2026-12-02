@@ -10,6 +10,7 @@
 
 #include "include/core/SkString.h"
 #include "include/private/SkAssert.h"
+#include "include/private/SkAttributes.h"
 #include "include/private/SkOnlyStackAllocatable.h"
 #include "include/private/SkTArray.h"
 
@@ -23,13 +24,15 @@ public:
     SK_ONLY_STACK_ALLOCATABLE;
 
     KeyBuilder(skia_private::TArray<uint32_t, true>* data) : fData(data) {}
+    KeyBuilder(const KeyBuilder&) = delete;
+    KeyBuilder& operator=(const KeyBuilder&) = delete;
 
-    virtual ~KeyBuilder() {
+    ~KeyBuilder() {
         // Ensure that flush was called before we went out of scope
         SkASSERT(fBitsUsed == 0);
     }
 
-    virtual void addBits(uint32_t numBits, uint32_t val, std::string_view label) {
+    void addBits(uint32_t numBits, uint32_t val, std::string_view label) {
         SkASSERT(numBits > 0 && numBits <= 32);
         SkASSERT(numBits == 32 || (val < (1u << numBits)));
 
@@ -45,6 +48,10 @@ public:
         }
 
         SkASSERT(fCurValue < (1u << fBitsUsed));
+
+        if (fDescription) SK_UNLIKELY {
+            this->appendBitsDescription(val, label);
+        }
     }
 
     void addBytes(uint32_t numBytes, const void* data, std::string_view label) {
@@ -62,7 +69,11 @@ public:
         this->addBits(32, v, label);
     }
 
-    virtual void appendComment(const char* comment) {}
+    void appendComment(const char* comment) {
+        if (fDescription) SK_UNLIKELY {
+            this->appendCommentSlow(comment);
+        }
+    }
 
     // Introduces a word-boundary in the key. Must be called before using the key with any cache,
     // but can also be called to create a break between generic data and backend-specific data.
@@ -74,24 +85,29 @@ public:
         }
     }
 
+protected:
+    KeyBuilder(skia_private::TArray<uint32_t, true>* data, SkString* description)
+            : fData(data), fDescription(description) {}
+
 private:
+    SK_NEVER_INLINE void appendBitsDescription(uint32_t val, std::string_view label) {
+        fDescription->appendf("%.*s: %u\n", (int)label.size(), label.data(), val);
+    }
+
+    SK_NEVER_INLINE void appendCommentSlow(const char* comment) {
+        fDescription->appendf("%s\n", comment);
+    }
+
     skia_private::TArray<uint32_t, true>* fData;
+    SkString* fDescription = nullptr;
     uint32_t fCurValue = 0;
     uint32_t fBitsUsed = 0;  // ... in current value
 };
 
 class StringKeyBuilder : public KeyBuilder {
 public:
-    StringKeyBuilder(skia_private::TArray<uint32_t, true>* data) : KeyBuilder(data) {}
-
-    void addBits(uint32_t numBits, uint32_t val, std::string_view label) override {
-        KeyBuilder::addBits(numBits, val, label);
-        fDescription.appendf("%.*s: %u\n", (int)label.size(), label.data(), val);
-    }
-
-    void appendComment(const char* comment) override {
-        fDescription.appendf("%s\n", comment);
-    }
+    StringKeyBuilder(skia_private::TArray<uint32_t, true>* data)
+            : KeyBuilder(data, &fDescription) {}
 
     SkString description() const { return fDescription; }
 
