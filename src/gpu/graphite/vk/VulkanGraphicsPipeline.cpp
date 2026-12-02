@@ -872,7 +872,6 @@ sk_sp<VulkanGraphicsPipeline> VulkanGraphicsPipeline::Make(
     SkSL::ProgramSettings settings;
     settings.fSharpenTextures = true;
     settings.fForceNoRTFlip = true;
-    settings.fClampDynamicIndices = sharedContext->caps()->clampDynamicIndices();
 
     ShaderErrorHandler* errorHandler = sharedContext->caps()->shaderErrorHandler();
 

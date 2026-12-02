@@ -209,8 +209,6 @@ GrVkPipelineState* GrVkPipelineStateBuilder::finalize(const GrProgramDesc& desc,
     settings.fRTFlipSet = this->gpu()->vkCaps().getFragmentUniformSet();
     settings.fSharpenTextures =
             this->gpu()->getContext()->priv().options().fSharpenMipmappedTextures;
-    settings.fClampDynamicIndices =
-            this->gpu()->getContext()->priv().options().fClampDynamicIndices;
     settings.fRTFlipOffset = fUniformHandler.getRTFlipOffset();
     settings.fUseVulkanPushConstantsForGaneshRTAdjust = usePushConstants;
     if (fFS.fForceHighPrecision) {

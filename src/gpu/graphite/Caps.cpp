@@ -81,7 +81,6 @@ void Caps::finishInitialization(const ContextOptions& options) {
     fRequireOrderedRecordings = options.fRequireOrderedRecordings;
     fSetBackendLabels = options.fSetBackendLabels;
     fAvoidDepthMode = options.fAvoidDepthMode;
-    fClampDynamicIndices = options.fClampDynamicIndices;
 
     // Enable setting this flag from either the private or public context options.
     fDrawListLayer |= options.fUseDrawListLayer;
