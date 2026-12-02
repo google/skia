@@ -873,10 +873,12 @@ private:
     FilterResult resolve(const Context& ctx, LayerSpace<SkIRect> dstBounds,
                          bool preserveDstBounds=false) const;
     // Returns a decal-tiled subset view of this FilterResult, requiring that this has an integer
-    // translation equivalent to 'knownOrigin'. `subsetBounds` will be intersected with the actual
-    // image bounds. This will never render a new image.
+    // translation equivalent to 'knownOrigin'. If 'clampSrcIfDisjoint' is true and the image bounds
+    // do not overlap with dstBounds, the closest edge/corner pixels of the image will be extracted,
+    // assuming it will be tiled with kClamp.
     FilterResult subset(const LayerSpace<SkIPoint>& knownOrigin,
-                        const LayerSpace<SkIRect>& subsetBounds) const;
+                        const LayerSpace<SkIRect>& subsetBounds,
+                        bool clampSrcIfDisjoint=false) const;
     // Convenient version of subset() that insets by N pixels.
     FilterResult insetByPixels(int n) const;
 
