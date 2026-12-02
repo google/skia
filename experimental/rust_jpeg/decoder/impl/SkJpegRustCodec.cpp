@@ -114,7 +114,9 @@ bool GetYUVAInfo(const rust_jpeg::Reader& reader,
 
     std::array<rust_jpeg::RawPlaneInfo, 3> planes = {
             reader.raw_plane_info(0), reader.raw_plane_info(1), reader.raw_plane_info(2)};
-    if (planes[0].component_id != 1 || planes[1].component_id != 2 || planes[2].component_id != 3 ||
+    if (planes[0].component_id == planes[1].component_id ||
+        planes[0].component_id == planes[2].component_id ||
+        planes[1].component_id == planes[2].component_id ||
         planes[1].horizontal_sampling_factor != 1 || planes[1].vertical_sampling_factor != 1 ||
         planes[2].horizontal_sampling_factor != 1 || planes[2].vertical_sampling_factor != 1) {
         return false;

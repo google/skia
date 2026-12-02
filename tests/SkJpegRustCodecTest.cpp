@@ -1812,11 +1812,12 @@ DEF_TEST(RustJpegCodec_RawYUVAParity, r) {
     }
 
     sk_sp<SkData> source = GetResourceAsData("images/orientation/1_444.jpg");
-    REPORTER_ASSERT(r, source);
-    if (source) {
-        auto makeMutatedSOF = [&](size_t componentOffset, uint8_t value) {
-            sk_sp<SkData> mutated = SkData::MakeUninitialized(source->size());
-            memcpy(mutated->writable_data(), source->data(), source->size());
+    sk_sp<SkData> nonInterleaved = GetResourceAsData("images/non_interleaved_420_64x64.jpg");
+    REPORTER_ASSERT(r, source && nonInterleaved);
+    if (source && nonInterleaved) {
+        auto makeMutatedSOF = [](const SkData& src, size_t componentOffset, uint8_t value) {
+            sk_sp<SkData> mutated = SkData::MakeUninitialized(src.size());
+            memcpy(mutated->writable_data(), src.data(), src.size());
             auto* bytes = static_cast<uint8_t*>(mutated->writable_data());
             for (size_t index = 0; index + 16 < mutated->size(); ++index) {
                 if (bytes[index] == 0xFF && bytes[index + 1] == 0xC0) {
@@ -1838,14 +1839,187 @@ DEF_TEST(RustJpegCodec_RawYUVAParity, r) {
             const char* description;
             sk_sp<SkData> data;
         };
-        Mutation mutations[] = {{"component ID", makeMutatedSOF(10, 4)},
-                                {"chroma sampling", makeMutatedSOF(14, 0x21)}};
+        // Use a non-interleaved image for duplicate SOF IDs so the single-component
+        // first SOS parses cleanly and GetYUVAInfo's distinct-ID guard is exercised.
+        Mutation mutations[] = {{"duplicate component ID", makeMutatedSOF(*nonInterleaved, 10, 2)},
+                                {"chroma sampling", makeMutatedSOF(*source, 14, 0x21)}};
         for (Mutation& mutation : mutations) {
             skiatest::ReporterContext context(r, mutation.description);
             std::unique_ptr<SkCodec> codec = decode_rust_jpeg_data(std::move(mutation.data));
             SkYUVAPixmapInfo info;
             REPORTER_ASSERT(r, codec && !codec->queryYUVAInfo(kAllTypes, &info));
         }
+    }
+}
+
+DEF_TEST(RustJpegCodec_RawYUVANonDefaultComponentIds, r) {
+    // Rewrite SOF and every SOS marker's 3 component IDs from {1,2,3} to targetIds,
+    // optionally stripping APP0 JFIF markers.
+    auto rewriteComponentIds = [](const SkData& source,
+                                  std::array<uint8_t, 3> targetIds,
+                                  bool stripJfif) -> sk_sp<SkData> {
+        const uint8_t* src = source.bytes();
+        const size_t size = source.size();
+        if (size < 2 || src[0] != 0xFF || src[1] != 0xD8) {
+            return nullptr;
+        }
+        std::vector<uint8_t> out = {0xFF, 0xD8};
+        out.reserve(size);
+        size_t pos = 2;
+        while (pos + 1 < size) {
+            if (src[pos] != 0xFF) {
+                out.insert(out.end(), src + pos, src + size);
+                break;
+            }
+            while (pos < size && src[pos] == 0xFF) {
+                ++pos;
+            }
+            if (pos >= size) {
+                break;
+            }
+            const uint8_t marker = src[pos++];
+            if (marker == 0xD9) {
+                out.push_back(0xFF);
+                out.push_back(marker);
+                break;
+            }
+            if ((marker >= 0xD0 && marker <= 0xD8) || marker == 0x01) {
+                out.push_back(0xFF);
+                out.push_back(marker);
+                continue;
+            }
+            if (pos + 2 > size) {
+                return nullptr;
+            }
+            const size_t segLen = (static_cast<size_t>(src[pos]) << 8) | src[pos + 1];
+            if (segLen < 2 || pos + segLen > size) {
+                return nullptr;
+            }
+            if (stripJfif && marker == 0xE0) {
+                pos += segLen;
+                continue;
+            }
+            const size_t segStart = out.size();
+            out.push_back(0xFF);
+            out.push_back(marker);
+            out.insert(out.end(), src + pos, src + pos + segLen);
+            if ((marker == 0xC0 || marker == 0xC1 || marker == 0xC2) && segLen >= 8 + 3 * 3 &&
+                out[segStart + 9] == 3) {
+                for (size_t c = 0; c < 3; ++c) {
+                    out[segStart + 10 + c * 3] = targetIds[c];
+                }
+            } else if (marker == 0xDA && segLen >= 5) {
+                const uint8_t ns = out[segStart + 4];
+                if (segLen >= 5 + static_cast<size_t>(ns) * 2) {
+                    for (uint8_t c = 0; c < ns; ++c) {
+                        const uint8_t oldId = out[segStart + 5 + c * 2];
+                        if (oldId >= 1 && oldId <= 3) {
+                            out[segStart + 5 + c * 2] = targetIds[oldId - 1];
+                        }
+                    }
+                }
+            }
+            pos += segLen;
+            if (marker == 0xDA) {
+                // Copy entropy-coded data up to the next non-stuffed, non-RST marker.
+                while (pos < size) {
+                    if (src[pos] == 0xFF && pos + 1 < size) {
+                        const uint8_t next = src[pos + 1];
+                        if (next == 0x00 || (next >= 0xD0 && next <= 0xD7)) {
+                            out.push_back(src[pos]);
+                            out.push_back(src[pos + 1]);
+                            pos += 2;
+                            continue;
+                        }
+                        if (next == 0xFF) {
+                            out.push_back(src[pos++]);
+                            continue;
+                        }
+                        break;
+                    }
+                    out.push_back(src[pos++]);
+                }
+            }
+        }
+        return SkData::MakeWithCopy(out.data(), out.size());
+    };
+
+    constexpr auto kAllTypes = SkYUVAPixmapInfo::SupportedDataTypes::All();
+    for (const char* path :
+         {"images/cropped_mandrill.jpg", "images/four-colors-limited-range-420-8bpc.jpg"}) {
+        skiatest::ReporterContext context(r, path);
+        sk_sp<SkData> origData = GetResourceAsData(path);
+        REPORTER_ASSERT(r, origData);
+        if (!origData) {
+            continue;
+        }
+        sk_sp<SkData> zeroBasedData = rewriteComponentIds(*origData, {0, 1, 2}, /*stripJfif=*/true);
+        REPORTER_ASSERT(r, zeroBasedData);
+        if (!zeroBasedData) {
+            continue;
+        }
+
+        std::unique_ptr<SkCodec> origRust = decode_rust_jpeg_data(origData);
+        std::unique_ptr<SkCodec> zeroRust = decode_rust_jpeg_data(zeroBasedData);
+        std::unique_ptr<SkCodec> zeroJpeg =
+                SkJpegDecoder::Decode(SkMemoryStream::Make(zeroBasedData), nullptr);
+        REPORTER_ASSERT(r, origRust && zeroRust && zeroJpeg);
+        if (!origRust || !zeroRust || !zeroJpeg) {
+            continue;
+        }
+
+        SkYUVAPixmapInfo origInfo, zeroRustInfo, zeroJpegInfo;
+        REPORTER_ASSERT(r, origRust->queryYUVAInfo(kAllTypes, &origInfo));
+        REPORTER_ASSERT(r, zeroRust->queryYUVAInfo(kAllTypes, &zeroRustInfo));
+        REPORTER_ASSERT(r, zeroJpeg->queryYUVAInfo(kAllTypes, &zeroJpegInfo));
+        REPORTER_ASSERT(r, zeroRustInfo.yuvaInfo() == zeroJpegInfo.yuvaInfo());
+        REPORTER_ASSERT(r, zeroRustInfo.yuvaInfo() == origInfo.yuvaInfo());
+
+        SkYUVAPixmaps origPlanes = SkYUVAPixmaps::Allocate(origInfo);
+        SkYUVAPixmaps zeroRustPlanes = SkYUVAPixmaps::Allocate(zeroRustInfo);
+        SkYUVAPixmaps zeroJpegPlanes = SkYUVAPixmaps::Allocate(zeroJpegInfo);
+        REPORTER_ASSERT_SUCCESSFUL_CODEC_RESULT(r, origRust->getYUVAPlanes(origPlanes));
+        REPORTER_ASSERT_SUCCESSFUL_CODEC_RESULT(r, zeroRust->getYUVAPlanes(zeroRustPlanes));
+        REPORTER_ASSERT_SUCCESSFUL_CODEC_RESULT(r, zeroJpeg->getYUVAPlanes(zeroJpegPlanes));
+
+        for (int plane = 0; plane < zeroRustPlanes.numPlanes(); ++plane) {
+            const SkPixmap& actual = zeroRustPlanes.plane(plane);
+            const SkPixmap& expected = origPlanes.plane(plane);
+            const SkPixmap& jpegExpected = zeroJpegPlanes.plane(plane);
+            REPORTER_ASSERT(r, actual.dimensions() == expected.dimensions());
+            REPORTER_ASSERT(r, actual.dimensions() == jpegExpected.dimensions());
+            for (int y = 0; y < actual.height(); ++y) {
+                const auto* actualRow = static_cast<const uint8_t*>(actual.addr(0, y));
+                const auto* jpegRow = static_cast<const uint8_t*>(jpegExpected.addr(0, y));
+                REPORTER_ASSERT(r,
+                                memcmp(actualRow,
+                                       expected.addr(0, y),
+                                       static_cast<size_t>(actual.width())) == 0);
+                for (int x = 0; x < actual.width(); ++x) {
+                    const int deviation =
+                            std::abs(static_cast<int>(actualRow[x]) - static_cast<int>(jpegRow[x]));
+                    REPORTER_ASSERT(r,
+                                    deviation <= 2,
+                                    "%s plane %d sample (%d,%d) deviation %d exceeds 2",
+                                    path,
+                                    plane,
+                                    x,
+                                    y,
+                                    deviation);
+                }
+            }
+        }
+    }
+
+    // ASCII 'R', 'G', 'B' component IDs without JFIF must still be classified as RGB, not YUV.
+    sk_sp<SkData> rgbSource = GetResourceAsData("images/orientation/1_444.jpg");
+    REPORTER_ASSERT(r, rgbSource);
+    if (rgbSource) {
+        sk_sp<SkData> rgbData =
+                rewriteComponentIds(*rgbSource, {'R', 'G', 'B'}, /*stripJfif=*/true);
+        std::unique_ptr<SkCodec> rgbCodec = decode_rust_jpeg_data(rgbData);
+        SkYUVAPixmapInfo info;
+        REPORTER_ASSERT(r, rgbCodec && !rgbCodec->queryYUVAInfo(kAllTypes, &info));
     }
 }
 
