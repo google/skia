@@ -724,8 +724,14 @@ public:
                                    /*transparentCheckBorderPadding=*/0);
     }
 
-    sk_sp<SkSpecialImage> createSourceImage(SkISize size, sk_sp<SkColorSpace> colorSpace) {
-        sk_sp<SkDevice> sourceSurface = fBackend->makeDevice(size, std::move(colorSpace));
+    FilterResult createSourceImage(SkIRect bounds,
+                                   sk_sp<SkColorSpace> colorSpace,
+                                   bool emulateSaveLayer) {
+        SkISize size = bounds.size();
+        if (emulateSaveLayer) {
+            bounds = bounds.makeOutset(skif::kLayerPadding, skif::kLayerPadding);
+        }
+        sk_sp<SkDevice> sourceSurface = fBackend->makeDevice(bounds.size(), std::move(colorSpace));
 
         static constexpr auto colors = std::to_array<SkColor>({
                 SK_ColorMAGENTA,
@@ -739,6 +745,13 @@ public:
                                                        size.height() / 2.f});
 
         SkCanvas canvas{sourceSurface};
+        // Normally FilterResult would translate by the negative of the bounds top left corner
+        // but this skips that to keep the rendered source pattern anchored on `bounds`.
+        if (emulateSaveLayer) {
+            canvas.clear(SK_ColorTRANSPARENT);
+            canvas.translate(skif::kLayerPadding, skif::kLayerPadding);
+            canvas.clipIRect(SkIRect::MakeSize(size));
+        }
         canvas.clear(SK_ColorBLACK);
         canvas.concat(rotation);
 
@@ -756,7 +769,13 @@ public:
             }
         }
 
-        return sourceSurface->snapSpecial(SkIRect::MakeSize(size));
+        // Snap the full image including extra padding
+        sk_sp<SkSpecialImage> image = sourceSurface->snapSpecial(SkIRect::MakeSize(bounds.size()));
+        FilterResult result{std::move(image), LayerSpace<SkIPoint>(bounds.topLeft())};
+        if (emulateSaveLayer) {
+            result = result.insetForSaveLayer();
+        }
+        return result;
     }
 
 private:
@@ -1023,8 +1042,9 @@ public:
             , fSourceBounds(LayerSpace<SkIRect>::Empty())
             , fDesiredOutput(LayerSpace<SkIRect>::Empty()) {}
 
-    TestCase& source(const SkIRect& bounds) {
+    TestCase& source(const SkIRect& bounds, bool emulateSaveLayer=false) {
         fSourceBounds = LayerSpace<SkIRect>(bounds);
+        fEmulateSaveLayer = emulateSaveLayer;
         return *this;
     }
 
@@ -1150,9 +1170,9 @@ public:
         sk_sp<SkColorSpace> colorSpace = SkColorSpace::MakeSRGB();
         FilterResult source;
         if (!fSourceBounds.isEmpty()) {
-            source = FilterResult(fRunner.createSourceImage(SkISize(fSourceBounds.size()),
-                                                            colorSpace),
-                                  fSourceBounds.topLeft());
+            source = fRunner.createSourceImage(SkIRect(fSourceBounds),
+                                               colorSpace,
+                                               fEmulateSaveLayer);
         }
 
         Context baseContext{fRunner.refBackend(),
@@ -1342,6 +1362,9 @@ private:
 
     // Used to construct an SkSpecialImage of the given size/location filled with the known pattern.
     LayerSpace<SkIRect> fSourceBounds;
+    // Whether or not the source image has transparent padding added around it like SkCanvas
+    // automatically does for saveLayer() devices.
+    bool fEmulateSaveLayer = false;
 
     // The intended area to fill with the result, controlled by outside factors (e.g. clip bounds)
     LayerSpace<SkIRect> fDesiredOutput;
@@ -2399,6 +2422,53 @@ DEF_TEST_SUITE(CroppedTransformedTransparencyAffectingColorFilter,
             .run(/*requestedOutput=*/{15, 15, 21, 21});
 }
 
+DEF_TEST_SUITE(ClampBeyondSaveLayer,
+               r,
+               CtsEnforcement::kNextRelease,
+               CtsEnforcement::kNextRelease) {
+    TestCase(r, "Cropping with kClamp containing saveLayer preserves decal")
+            .source({0, 0, 30, 30}, /*emulateSaveLayer=*/true)
+            .applyCrop({-10, -10, 40, 40}, SkTileMode::kClamp,
+                       Expect::kDeferredImage,
+                       /*expectedTileMode=*/SkTileMode::kDecal,
+                       /*expectedBounds=*/SkIRect{0, 0, 30, 30})
+            .run(/*requestedOutput=*/{-20, -20, 50, 50});
+
+    TestCase(r, "Cropping with kClamp overlapping saveLayer avoids resolve")
+            .source({0, 0, 30, 30}, /*emulateSaveLayer=*/true)
+            .applyCrop({3, 4, 40, 40}, SkTileMode::kClamp, Expect::kDeferredImage)
+            .run(/*requestedOutput=*/{-20, -20, 50, 50});
+
+    // With a color filter that does not modify transparent black
+    TestCase(r, "Cropping with kClamp containing saveLayer+CF preserves decal")
+            .source({0, 0, 30, 30}, /*emulateSaveLayer=*/true)
+            .applyColorFilter(alpha_modulate(0.75f), Expect::kDeferredImage)
+            .applyCrop({-10, -10, 40, 40}, SkTileMode::kClamp,
+                       Expect::kDeferredImage,
+                       /*expectedTileMode=*/SkTileMode::kDecal,
+                       /*expectedBounds=*/SkIRect{0, 0, 30, 30})
+            .run(/*requestedOutput=*/{-20, -20, 50, 50});
+
+    TestCase(r, "Cropping with kClamp overlapping saveLayer+CF avoids resolve")
+            .source({0, 0, 30, 30}, /*emulateSaveLayer=*/true)
+            .applyColorFilter(alpha_modulate(0.75f), Expect::kDeferredImage)
+            .applyCrop({3, 4, 40, 40}, SkTileMode::kClamp, Expect::kDeferredImage)
+            .run(/*requestedOutput=*/{-20, -20, 50, 50});
+
+    // With a color filter that affects transparent black
+    TestCase(r, "Cropping with kClamp containing saveLayer+alpha-modifying CF avoids resolve")
+            .source({0, 0, 30, 30}, /*emulateSaveLayer=*/true)
+            .applyColorFilter(affect_transparent(SkColors::kGreen), Expect::kDeferredImage)
+            .applyCrop({-10, -10, 40, 40}, SkTileMode::kClamp, Expect::kDeferredImage)
+            .run(/*requestedOutput=*/{-20, -20, 50, 50});
+
+    TestCase(r, "Cropping with kClamp overlapping saveLayer+alpha-modifying CF avoids resolve")
+            .source({0, 0, 30, 30}, /*emulateSaveLayer=*/true)
+            .applyColorFilter(affect_transparent(SkColors::kGreen), Expect::kDeferredImage)
+            .applyCrop({3, 4, 40, 40}, SkTileMode::kClamp, Expect::kDeferredImage)
+            .run(/*requestedOutput=*/{-20, -20, 50, 50});
+}
+
 DEF_TEST_SUITE(BackdropFilterRotated,
                r,
                CtsEnforcement::kApiLevel_202404,
@@ -2771,10 +2841,11 @@ DEF_TEST_SUITE(MakeFromImage,
                 colorSpace.get(),
                 /*stats=*/nullptr};
 
-    sk_sp<SkSpecialImage> source = r.createSourceImage(kSrcSize, colorSpace);
-    SkASSERT(source->subset() == kIdentitySrc);
-    sk_sp<SkImage> sourceImage = source->asImage();
-
+    FilterResult source = r.createSourceImage(SkIRect::MakeSize(kSrcSize),
+                                              colorSpace,
+                                              /*emulateSaveLayer=*/false);
+    SkASSERT(source.image()->subset() == kIdentitySrc);
+    sk_sp<SkImage> sourceImage = source.image()->asImage();
 
     auto makeImage = [&](SkIRect src, SkIRect dst) {
         ParameterSpace<SkRect> dstRect{SkRect::Make(dst)};
