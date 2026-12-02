@@ -39,7 +39,10 @@ public:
     }
 
     SkLocalMatrixShader(sk_sp<SkShader> wrapped, const SkMatrix& localMatrix)
-            : fLocalMatrix(localMatrix), fWrappedShader(std::move(wrapped)) {}
+            : fLocalMatrix(localMatrix), fWrappedShader(std::move(wrapped)) {
+        // Precache so concurrent reads are threadsafe.
+        (void)fLocalMatrix.getType();
+    }
 
     bool isOpaque() const override { return as_SB(fWrappedShader)->isOpaque(); }
 

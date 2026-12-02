@@ -35,6 +35,7 @@
 
 #include <array>
 #include <cmath>
+#include <thread>
 #include <vector>
 
 #if defined(SK_GANESH) || defined(SK_GRAPHITE)
@@ -181,6 +182,47 @@ DEF_TEST(ShaderTestNestedBlendsCpu, reporter) {
                                        SkAlphaType::kPremul_SkAlphaType);
     sk_sp<SkSurface> surface = SkSurfaces::Raster(ii);
     test_nested_blends(reporter, surface.get());
+}
+
+DEF_TEST(LocalMatrixShaderThreaded, reporter) {
+    auto [effect, error] = SkRuntimeEffect::MakeForShader(SkString(R"(
+        half4 main(float2 coord) {
+            return half4(coord.x, coord.y, 0, 1);
+        }
+    )"));
+    REPORTER_ASSERT(reporter, effect, "%s", error.c_str());
+    if (!effect) {
+        return;
+    }
+
+    // Concatenating a rotation leaves SkMatrix's cached type mask unknown;
+    // SkLocalMatrixShader must precache it so concurrent draws do not race.
+    const SkMatrix localMatrix =
+            SkMatrix::Translate(1, 2) * SkMatrix::RotateDeg(45) * SkMatrix::Scale(2, 2);
+    sk_sp<SkShader> shader = effect->makeShader(/*uniforms=*/nullptr, /*children=*/{},
+                                                &localMatrix);
+    REPORTER_ASSERT(reporter, shader);
+    if (!shader) {
+        return;
+    }
+
+    std::thread threads[8];
+    for (std::thread& thread : threads) {
+        thread = std::thread([reporter, shader]() {
+            sk_sp<SkSurface> surface =
+                    SkSurfaces::Raster(SkImageInfo::MakeN32Premul(4, 4));
+            REPORTER_ASSERT(reporter, surface);
+            if (!surface) {
+                return;
+            }
+            SkPaint paint;
+            paint.setShader(shader);
+            surface->getCanvas()->drawPaint(paint);
+        });
+    }
+    for (std::thread& thread : threads) {
+        thread.join();
+    }
 }
 
 #if defined(SK_GANESH)

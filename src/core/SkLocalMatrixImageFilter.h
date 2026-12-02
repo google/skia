@@ -42,7 +42,11 @@ private:
                              sk_sp<SkImageFilter> const* input)
             : SkImageFilter_Base(input, 1)
             , fLocalMatrix{localMatrix}
-            , fInvLocalMatrix{invLocalMatrix} {}
+            , fInvLocalMatrix{invLocalMatrix} {
+        // Precache so concurrent reads are threadsafe.
+        (void)fLocalMatrix.getType();
+        (void)fInvLocalMatrix.getType();
+    }
 
     MatrixCapability onGetCTMCapability() const override { return MatrixCapability::kComplex; }
 

@@ -70,7 +70,10 @@ bool SkLocalMatrixShader::appendStages(const SkStageRec& rec,
 ////////////////////////////////////////////////////////////////////
 
 SkCTMShader::SkCTMShader(sk_sp<SkShader> proxy, const SkMatrix& ctm)
-        : fProxyShader(std::move(proxy)), fCTM(ctm) {}
+        : fProxyShader(std::move(proxy)), fCTM(ctm) {
+    // Precache so concurrent reads are threadsafe.
+    (void)fCTM.getType();
+}
 
 bool SkCTMShader::isConstant(SkColor4f* color) const {
     return as_SB(fProxyShader)->isConstant(color);
