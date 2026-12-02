@@ -183,9 +183,16 @@ bool GrDirectContext::abandoned() {
         return true;
     }
 
-    if (fGpu && fGpu->isDeviceLost()) {
-        this->abandonContextInternal(GrContextAbandonReason::kDeviceLost);
-        return true;
+    if (fGpu) {
+        if (fGpu->isDeviceLost()) {
+            this->abandonContextInternal(GrContextAbandonReason::kDeviceLost);
+            return true;
+        } else if (fGpu->isOOMed()) {
+            // The OOM state is not reset here since abandoned() is called internally, so resetting
+            // it would prevent GrDirectContext::oomed() from ever reporting the OOM.
+            this->abandonContextInternal(GrContextAbandonReason::kOutOfMemory);
+            return true;
+        }
     }
     return false;
 }
@@ -200,7 +207,15 @@ bool GrDirectContext::isDeviceLost() {
     return false;
 }
 
-bool GrDirectContext::oomed() { return fGpu ? fGpu->checkAndResetOOMed() : false; }
+bool GrDirectContext::oomed() {
+    if (fGpu && fGpu->checkAndResetOOMed()) {
+        if (!GrRecordingContext::abandoned()) {
+            this->abandonContextInternal(GrContextAbandonReason::kOutOfMemory);
+        }
+        return true;
+    }
+    return false;
+}
 
 void GrDirectContext::releaseResourcesAndAbandonContext() {
     this->releaseResourcesAndAbandonContextInternal(GrContextAbandonReason::kClientRequested);

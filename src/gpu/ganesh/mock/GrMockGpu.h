@@ -85,6 +85,7 @@ public:
 #if defined(GPU_TEST_UTILS)
     bool isDeviceLost() const override { return fDeviceIsLost; }
     void testingOnly_setDeviceLost() { fDeviceIsLost = true; }
+    void testingOnly_setOOMed() { this->setOOMed(); }
     void testingOnly_setFailNextSubmit(bool loseDevice) {
         fFailNextSubmit = true;
         fLoseDeviceOnNextSubmit = loseDevice;

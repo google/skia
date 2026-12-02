@@ -408,6 +408,62 @@ DEF_GANESH_TEST(GrContext_abandonCallbackDeviceLostAndSubmit,
     }
 }
 
+DEF_GANESH_TEST(GrContext_abandonCallbackOOM,
+                reporter,
+                /* options */,
+                CtsEnforcement::kNever) {
+    auto makeMockContext = [](AbandonState* state) {
+        GrMockOptions mockOptions;
+        GrContextOptions ctxOptions;
+        ctxOptions.fContextWillAbandonContext = state;
+        ctxOptions.fContextWillAbandonProc = record_abandon;
+        sk_sp<GrDirectContext> dContext = GrDirectContext::MakeMock(&mockOptions, ctxOptions);
+        if (dContext) {
+            state->fContext = dContext.get();
+        }
+        return dContext;
+    };
+
+    // 1. OOM detected via abandoned().
+    {
+        AbandonState state;
+        sk_sp<GrDirectContext> dContext = makeMockContext(&state);
+        REPORTER_ASSERT(reporter, dContext);
+        if (dContext) {
+            auto* mockGpu = static_cast<GrMockGpu*>(dContext->priv().getGpu());
+            mockGpu->testingOnly_setOOMed();
+            REPORTER_ASSERT(reporter, dContext->abandoned());
+            REPORTER_ASSERT(reporter, state.fCallCount == 1);
+            REPORTER_ASSERT(reporter, state.fReason == GrContextAbandonReason::kOutOfMemory);
+            REPORTER_ASSERT(reporter, state.fWasAbandonedInCallback);
+            // abandoned() must not reset the OOM flag so oomed() still reports it once.
+            REPORTER_ASSERT(reporter, dContext->oomed());
+            REPORTER_ASSERT(reporter, !dContext->oomed());
+            // Subsequent abandon calls must not fire the callback again.
+            dContext->abandonContext();
+            REPORTER_ASSERT(reporter, state.fCallCount == 1);
+        }
+    }
+
+    // 2. OOM detected via oomed().
+    {
+        AbandonState state;
+        sk_sp<GrDirectContext> dContext = makeMockContext(&state);
+        REPORTER_ASSERT(reporter, dContext);
+        if (dContext) {
+            auto* mockGpu = static_cast<GrMockGpu*>(dContext->priv().getGpu());
+            mockGpu->testingOnly_setOOMed();
+            REPORTER_ASSERT(reporter, dContext->oomed());
+            REPORTER_ASSERT(reporter, dContext->abandoned());
+            REPORTER_ASSERT(reporter, state.fCallCount == 1);
+            REPORTER_ASSERT(reporter, state.fReason == GrContextAbandonReason::kOutOfMemory);
+            REPORTER_ASSERT(reporter, state.fWasAbandonedInCallback);
+            REPORTER_ASSERT(reporter, !dContext->oomed());
+            REPORTER_ASSERT(reporter, state.fCallCount == 1);
+        }
+    }
+}
+
 DEF_GANESH_TEST(GrContext_abandonCallbackNotCalledOnDestruction,
                 reporter,
                 /* options */,

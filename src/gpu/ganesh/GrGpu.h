@@ -456,6 +456,12 @@ public:
     bool checkAndResetOOMed();
 
     /**
+     * Returns true if we detected an OOM from the underlying 3D API that has not yet been reset by
+     * checkAndResetOOMed(). This does not modify the OOM state.
+     */
+    bool isOOMed() const { return fOOMed; }
+
+    /**
      *  Put this texture in a safe and known state for use across multiple contexts. Depending on
      *  the backend, this may return a GrSemaphore. If so, other contexts should wait on that
      *  semaphore before using this texture.

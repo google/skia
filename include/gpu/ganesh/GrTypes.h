@@ -128,6 +128,11 @@ enum class GrContextAbandonReason {
      * (e.g., VK_ERROR_DEVICE_LOST).
      */
     kDeviceLost,
+    /**
+     * The underlying GPU device encountered a host/device out-of-memory
+     * (e.g., VK_ERROR_OUT_OF_DEVICE_MEMORY, VK_ERROR_OUT_OF_HOST_MEMORY).
+     */
+    kOutOfMemory,
 };
 
 typedef void* GrDirectContextWillAbandonContext;
