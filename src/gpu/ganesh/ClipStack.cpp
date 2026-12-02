@@ -227,16 +227,16 @@ GrClipEdgeType get_clip_edge_type(SkClipOp op, GrAA aa) {
     }
 }
 
-static uint32_t kInvalidGenID  = 0;
-static uint32_t kEmptyGenID    = 1;
-static uint32_t kWideOpenGenID = 2;
+static constexpr uint64_t kInvalidGenID  = 0;
+static constexpr uint64_t kEmptyGenID    = 1;
+static constexpr uint64_t kWideOpenGenID = 2;
 
-uint32_t next_gen_id() {
+uint64_t next_gen_id() {
     // 0-2 are reserved for invalid, empty & wide-open
-    static const uint32_t kFirstUnreservedGenID = 3;
-    static std::atomic<uint32_t> nextID{kFirstUnreservedGenID};
+    static constexpr uint64_t kFirstUnreservedGenID = 3;
+    static std::atomic<uint64_t> nextID{kFirstUnreservedGenID};
 
-    uint32_t id;
+    uint64_t id;
     do {
         id = nextID.fetch_add(1, std::memory_order_relaxed);
     } while (id < kFirstUnreservedGenID);
@@ -419,7 +419,7 @@ GrSurfaceProxyView render_sw_mask(GrRecordingContext* context,
 
 void render_stencil_mask(GrRecordingContext* rContext,
                          skgpu::ganesh::SurfaceDrawContext* sdc,
-                         uint32_t genID,
+                         uint64_t genID,
                          const SkIRect& bounds,
                          const skgpu::ganesh::ClipStack::Element** elements,
                          int count,
@@ -803,12 +803,13 @@ ClipStack::Mask::Mask(const SaveRecord& current, const SkIRect& drawBounds)
     // The gen ID should not be invalid, empty, or wide open, since those do not require masks
     SkASSERT(fGenID != kInvalidGenID && fGenID != kEmptyGenID && fGenID != kWideOpenGenID);
 
-    UniqueKey::Builder builder(&fKey, kDomain, 5, "clip_mask");
-    builder[0] = fGenID;
-    builder[1] = drawBounds.fLeft;
-    builder[2] = drawBounds.fRight;
-    builder[3] = drawBounds.fTop;
-    builder[4] = drawBounds.fBottom;
+    UniqueKey::Builder builder(&fKey, kDomain, 6, "clip_mask");
+    builder[0] = static_cast<uint32_t>(fGenID);
+    builder[1] = static_cast<uint32_t>(fGenID >> 32);
+    builder[2] = drawBounds.fLeft;
+    builder[3] = drawBounds.fRight;
+    builder[4] = drawBounds.fTop;
+    builder[5] = drawBounds.fBottom;
     SkASSERT(fKey.isValid());
 
     SkDEBUGCODE(fOwner = &current;)
@@ -864,7 +865,7 @@ ClipStack::SaveRecord::SaveRecord(const SaveRecord& prior,
     SkASSERT(startingElementIndex >= prior.fStartingElementIndex);
 }
 
-uint32_t ClipStack::SaveRecord::genID() const {
+uint64_t ClipStack::SaveRecord::genID() const {
     if (fState == ClipState::kEmpty) {
         return kEmptyGenID;
     } else if (fState == ClipState::kWideOpen) {
@@ -1622,7 +1623,7 @@ void ClipStack::clip(RawElement&& element) {
 
     bool wasDeferred;
     SaveRecord& save = this->writableSaveRecord(&wasDeferred);
-    SkDEBUGCODE(uint32_t oldGenID = save.genID();)
+    SkDEBUGCODE(uint64_t oldGenID = save.genID();)
     SkDEBUGCODE(int elementCount = fElements.count();)
     if (!save.addElement(std::move(element), &fElements)) {
         if (wasDeferred) {
