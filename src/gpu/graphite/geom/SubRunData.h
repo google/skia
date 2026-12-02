@@ -14,6 +14,7 @@
 #include "include/core/SkSurfaceProps.h"
 #include "src/gpu/graphite/geom/Rect.h"
 #include "src/gpu/graphite/text/GlyphData.h"
+#include "src/partition_alloc/raw_ptr_exclusion.h"
 #include "src/text/gpu/SubRunContainer.h"
 
 #include <utility>
@@ -92,7 +93,8 @@ private:
     // Keep the TextBlob or Slug alive until we're done with the Geometry (declared before fSubRun
     // so it outlives fSubRun on destruction).
     sk_sp<SkRefCnt>                 fSupportDataKeepAlive;
-    const sktext::gpu::AtlasSubRun* fSubRun;
+    // RAW_PTR_EXCLUSION: Performance: +10-21% on text-heavy SKPs on NUC9 Vulkan.
+    RAW_PTR_EXCLUSION const sktext::gpu::AtlasSubRun* fSubRun;
 
     Rect fBounds;  // bounds of the data stored in the SubRun
     SkM44 fMaskToDevice;
@@ -101,7 +103,9 @@ private:
     SkColor fLuminanceColor;            // only used by SDFTextRenderStep
     bool fUseGammaCorrectDistanceTable; // only used by SDFTextRenderStep
     SkPixelGeometry fPixelGeometry;     // only used by SDFTextLCDRenderStep
-    Recorder* fRecorder; // this SubRun can only be associated with this Recorder's atlas
+    // This SubRun can only be associated with this Recorder's atlas.
+    // RAW_PTR_EXCLUSION: Performance: +10-21% on text-heavy SKPs on NUC9 Vulkan.
+    RAW_PTR_EXCLUSION Recorder* fRecorder;
 };
 
 } // namespace skgpu::graphite

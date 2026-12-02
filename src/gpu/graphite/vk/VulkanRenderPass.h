@@ -13,6 +13,7 @@
 #include "include/gpu/vk/VulkanTypes.h"
 #include "include/private/SkTArray.h"
 #include "src/gpu/graphite/RenderPassDesc.h"
+#include "src/partition_alloc/raw_ptr.h"
 
 namespace skgpu::graphite {
 
@@ -53,7 +54,7 @@ private:
 
     VulkanRenderPass(const VulkanSharedContext*, VkRenderPass, VkExtent2D granularity);
 
-    const VulkanSharedContext* fSharedContext;
+    raw_ptr<const VulkanSharedContext> fSharedContext;
     VkRenderPass fRenderPass;
     VkExtent2D fGranularity;
 };

@@ -303,6 +303,7 @@ bool DawnBuffer::isUnmappable() const {
 }
 
 void DawnBuffer::freeGpuData() {
+    fMapPtr = nullptr;
     if (fBuffer) {
         // Explicitly destroy the buffer since it might be ref'd by cached bind groups which are
         // not immediately cleaned up. Graphite should already guarantee that all command buffers

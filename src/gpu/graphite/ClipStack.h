@@ -21,6 +21,7 @@
 #include "src/gpu/graphite/geom/Rect.h"
 #include "src/gpu/graphite/geom/Shape.h"
 #include "src/gpu/graphite/geom/Transform.h"
+#include "src/partition_alloc/raw_ptr.h"
 #include "src/partition_alloc/raw_ptr_exclusion.h"
 
 #include <cstdint>
@@ -386,7 +387,7 @@ private:
     RawElement::Stack fElements;
     SaveRecord::Stack fSaves; // always has one wide open record at the top
 
-    Device* fDevice; // the device this clip stack is coupled with
+    raw_ptr<Device> fDevice; // the device this clip stack is coupled with
 };
 
 // Clip element iteration
