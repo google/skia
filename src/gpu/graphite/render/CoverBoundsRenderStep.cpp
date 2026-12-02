@@ -7,7 +7,7 @@
 
 #include "src/gpu/graphite/render/CoverBoundsRenderStep.h"
 
-#include "include/core/SkM44.h"
+#include "include/core/SkMatrix.h"
 #include "include/private/SkDebug.h"
 #include "include/private/SkEnumBitMask.h"
 #include "src/core/SkSLTypeShared.h"
@@ -24,6 +24,8 @@
 #include "src/gpu/graphite/layout/Attribute.h"
 #include "src/gpu/graphite/layout/PipelineData.h"
 #include "src/gpu/graphite/render/CommonDepthStencilSettings.h"
+
+#include <optional>
 
 namespace skgpu::graphite {
 
@@ -65,10 +67,22 @@ std::unique_ptr<CoverBoundsRenderStep> CoverBoundsRenderStep::StencilCover(
 std::string CoverBoundsRenderStep::vertexSkSL(const RootNodesInfo&) const {
     // Returns the body of a vertex function, which must define a float4 devPosition variable and
     // must write to an already-defined float2 stepLocalCoords variable.
+#if defined(SK_USE_SHADER_FOR_INVERSE_M33_GRAPHITE)
+    // The instance matrix is always local-to-device, so inverse fills invert it in the shader.
+    return "float3x3 matrix = float3x3(mat0, mat1, mat2);"
+           "if (!all(lessThanEqual(bounds.xy, bounds.zw))) {"
+               "matrix = inverse(matrix);"
+           "}"
+           "float4 devPosition = cover_bounds_vertex_fn("
+                                         "float2(sk_VertexID / 2, sk_VertexID % 2), "
+                                         "bounds, depth, matrix, "
+                                         "stepLocalCoords);\n";
+#else
     return "float4 devPosition = cover_bounds_vertex_fn("
                                          "float2(sk_VertexID / 2, sk_VertexID % 2), "
                                          "bounds, depth, float3x3(mat0, mat1, mat2), "
                                          "stepLocalCoords);\n";
+#endif
 }
 
 void CoverBoundsRenderStep::writeVertices(DrawWriter* writer,
@@ -80,6 +94,7 @@ void CoverBoundsRenderStep::writeVertices(DrawWriter* writer,
     DrawWriter::Instances instances{*writer, {}, {}, 4};
 
     skvx::float4 bounds;
+    SkMatrix m;
     if (params.geometry().isShape() && params.geometry().shape().inverted()) {
         // Normally all bounding boxes are sorted such that l<r and t<b. We upload an inverted
         // rectangle [r,b,l,t] when it's an inverse fill to encode that the bounds are already in
@@ -87,6 +102,11 @@ void CoverBoundsRenderStep::writeVertices(DrawWriter* writer,
         // coordinates.
         bounds = skvx::shuffle</*R*/2, /*B*/3, /*L*/0, /*T*/1>(
                 skvx::cast<float>(skvx::int4::Load(&params.scissor())));
+#if defined(SK_USE_SHADER_FOR_INVERSE_M33_GRAPHITE)
+        m = params.transform().matrix().asM33();
+#else
+        m = params.transform().inverseM33().value_or(SkMatrix::I());
+#endif
     } else {
         // If there's a stroke style, the bounding box needs to increase by the stroke radius.
         // This is not necessary for inverted fills since that maximally covers the clip.
@@ -94,14 +114,13 @@ void CoverBoundsRenderStep::writeVertices(DrawWriter* writer,
         // (not this branch) or stroke-and-fills (which don't have hairlines).
         SkASSERT(!params.isStroke() || params.strokeStyle().halfWidth() > 0.f);
         bounds = params.styledBounds().ltrb();
+        m = params.transform();
     }
 
-    // Since the local coords always have Z=0, we can discard the 3rd row and column of the matrix.
-    const SkM44& m = params.transform().matrix();
     instances.append(1) << bounds << params.order().depthAsFloat() << ssboIndex
-                        << m.rc(0,0) << m.rc(1,0) << m.rc(3,0)
-                        << m.rc(0,1) << m.rc(1,1) << m.rc(3,1)
-                        << m.rc(0,3) << m.rc(1,3) << m.rc(3,3);
+                        << m.rc(0,0) << m.rc(1,0) << m.rc(2,0)
+                        << m.rc(0,1) << m.rc(1,1) << m.rc(2,1)
+                        << m.rc(0,2) << m.rc(1,2) << m.rc(2,2);
 }
 
 void CoverBoundsRenderStep::writeUniformsAndTextures(const DrawParams&,
