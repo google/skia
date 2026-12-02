@@ -523,13 +523,13 @@ public:
 
     // called to note the last clip drawn to the stencil buffer.
     // TODO: remove after clipping overhaul.
-    void setLastClip(uint32_t clipStackGenID,
+    void setLastClip(uint64_t clipStackGenID,
                      const SkIRect& devClipBounds,
                      int numClipAnalyticElements);
 
     // called to determine if we have to render the clip into SB.
     // TODO: remove after clipping overhaul.
-    bool mustRenderClip(uint32_t clipStackGenID,
+    bool mustRenderClip(uint64_t clipStackGenID,
                         const SkIRect& devClipBounds,
                         int numClipAnalyticElements);
 
