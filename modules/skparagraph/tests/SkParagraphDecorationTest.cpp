@@ -4,21 +4,33 @@
  * Use of this source code is governed by a BSD-style license that can be
  * found in the LICENSE file.
  */
+#include "include/core/SkBitmap.h"
+#include "include/core/SkBlendMode.h"
+#include "include/core/SkBlurTypes.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColor.h"
+#include "include/core/SkColorFilter.h"
 #include "include/core/SkFontMgr.h"
 #include "include/core/SkFontStyle.h"
+#include "include/core/SkImageFilter.h"
+#include "include/core/SkMaskFilter.h"
+#include "include/core/SkMatrix.h"
 #include "include/core/SkPaint.h"
 #include "include/core/SkPath.h"
 #include "include/core/SkPoint.h"
 #include "include/core/SkRect.h"
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkScalar.h"
+#include "include/core/SkShader.h"
 #include "include/core/SkSpan.h"
 #include "include/core/SkString.h"
 #include "include/core/SkTypes.h"
+#include "include/effects/SkDiscretePathEffect.h"
+#include "include/effects/SkGradient.h"
+#include "include/effects/SkImageFilters.h"
 #include "modules/skparagraph/include/DartTypes.h"
 #include "modules/skparagraph/include/FontCollection.h"
+#include "modules/skparagraph/include/Metrics.h"
 #include "modules/skparagraph/include/Paragraph.h"
 #include "modules/skparagraph/include/ParagraphPainter.h"
 #include "modules/skparagraph/include/ParagraphStyle.h"
@@ -33,7 +45,10 @@
 #include "tools/fonts/FontToolUtils.h"
 
 #include <string.h>
+#include <cstdlib>
+#include <functional>
 #include <memory>
+#include <utility>
 #include <vector>
 
 using namespace skia::textlayout;
@@ -381,7 +396,8 @@ UNIX_ONLY_TEST(SkParagraph_DecorationsParagraph, reporter) {
 
 namespace {
 // Records glyphs and decoration paths in absolute coordinates so the test can check where
-// the drawn underline is interrupted against where the drawn glyphs actually are
+// the drawn underline is interrupted against where the drawn glyphs actually are. Also records
+// the paint of every decoration, with the translation of the painter it is drawn under
 class GapsRecordingPainter final : public ParagraphPainter {
 public:
     struct Blob {
@@ -393,9 +409,14 @@ public:
         SkPoint fOrigin;
         SkPaint fPaint;
     };
+    struct Decoration {
+        SkPaint fPaint;
+        SkPoint fOrigin;
+    };
     std::vector<Blob> fBlobs;
     std::vector<Path> fPaths;
     std::vector<SkRect> fFilledRects;
+    std::vector<Decoration> fDecorations;
 
     void drawTextBlob(const sk_sp<SkTextBlob>& blob,
                       SkScalar x,
@@ -405,13 +426,18 @@ public:
     }
     void drawTextShadow(const sk_sp<SkTextBlob>&, SkScalar, SkScalar, SkColor, SkScalar) override {}
     void drawRect(const SkRect&, const SkPaintOrID&) override {}
-    void drawFilledRect(const SkRect& rect, const DecorationStyle&) override {
+    void drawFilledRect(const SkRect& rect, const DecorationStyle& decorStyle) override {
         fFilledRects.push_back(rect.makeOffset(fOrigin));
+        fDecorations.push_back({decorStyle.skPaint(), fOrigin});
     }
     void drawPath(const SkPath& path, const DecorationStyle& decorStyle) override {
         fPaths.push_back({path, fOrigin, decorStyle.skPaint()});
+        fDecorations.push_back({decorStyle.skPaint(), fOrigin});
     }
-    void drawLine(SkScalar, SkScalar, SkScalar, SkScalar, const DecorationStyle&) override {}
+    void drawLine(
+            SkScalar, SkScalar, SkScalar, SkScalar, const DecorationStyle& decorStyle) override {
+        fDecorations.push_back({decorStyle.skPaint(), fOrigin});
+    }
     void clipRect(const SkRect&) override {}
     void translate(SkScalar dx, SkScalar dy) override { fOrigin += SkPoint::Make(dx, dy); }
     void save() override { fStack.push_back(fOrigin); }
@@ -826,5 +852,565 @@ UNIX_ONLY_TEST(SkParagraph_ComplexShadow, reporter) {
                             }
                             return true;
                         });
+    }
+}
+
+namespace {
+// The color a recorded decoration paints at a point of the canvas the paragraph is painted on
+SkColor color_at(const GapsRecordingPainter::Decoration& decoration, SkPoint point) {
+    SkBitmap bitmap;
+    bitmap.allocN32Pixels(1, 1);
+    bitmap.eraseColor(SK_ColorTRANSPARENT);
+    SkCanvas canvas(bitmap);
+    canvas.translate(decoration.fOrigin.fX - point.fX, decoration.fOrigin.fY - point.fY);
+    canvas.drawPaint(decoration.fPaint);
+    return bitmap.getColor(0, 0);
+}
+}  // namespace
+
+// Without a decoration color, decorations must be painted with the shader of the text, lined up
+// with the text wherever the paragraph is painted
+DEF_TEST(SkParagraph_DecorationsUseForegroundShader, reporter) {
+    sk_sp<ResourceFontCollection> fontCollection = sk_make_sp<ResourceFontCollection>();
+    SKIP_IF_FONTS_NOT_FOUND(reporter, fontCollection)
+    const char* text = "Hello";
+    const size_t len = strlen(text);
+
+    // One color left of kStopX and another right of it, in the coordinates of the canvas
+    constexpr SkScalar kStopX = 100;
+    auto makeForeground = [&](SkColor4f left, SkColor4f right, U8CPU alpha = 0xFF) {
+        const SkColor4f colors[] = {left, left, right, right};
+        const float positions[] = {0, 0.5f, 0.5f, 1};
+        const SkPoint points[] = {{0, 0}, {2 * kStopX, 0}};
+        SkPaint foreground;
+        foreground.setShader(SkShaders::LinearGradient(
+                points, SkGradient(SkGradient::Colors(colors, positions, SkTileMode::kClamp), {})));
+        foreground.setAlpha(alpha);
+        return foreground;
+    };
+
+    auto build = [&](SkColor decorationColor) {
+        ParagraphStyle paragraphStyle;
+        TextStyle textStyle;
+        textStyle.setFontFamilies({SkString("Roboto")});
+        textStyle.setFontSize(50.0f);
+        textStyle.setForegroundPaint(makeForeground(SkColors::kRed, SkColors::kGreen));
+        textStyle.setDecoration(TextDecoration::kUnderline);
+        textStyle.setDecorationStyle(TextDecorationStyle::kSolid);
+        textStyle.setDecorationMode(TextDecorationMode::kThrough);
+        textStyle.setDecorationColor(decorationColor);
+
+        ParagraphBuilderImpl builder(paragraphStyle, fontCollection, get_unicode());
+        builder.pushStyle(textStyle);
+        builder.addText(text, len);
+        builder.pop();
+        auto paragraph = builder.Build();
+        paragraph->layout(TestCanvasWidth);
+        REPORTER_ASSERT(reporter, paragraph->unresolvedGlyphs() == 0);
+        return paragraph;
+    };
+
+    // The paragraph is painted away from the origin, so that the shader lines up with the text
+    // only if the decoration undoes the translation of the painter
+    auto check = [&](Paragraph* paragraph, SkColor expectedLeft, SkColor expectedRight) {
+        GapsRecordingPainter painter;
+        paragraph->paint(&painter, 30, 20);
+        REPORTER_ASSERT(reporter, painter.fDecorations.size() == 1);
+        if (painter.fDecorations.size() != 1) {
+            return;
+        }
+        for (auto [x, expected] :
+             {std::pair{kStopX - 8, expectedLeft}, std::pair{kStopX + 8, expectedRight}}) {
+            SkColor color = color_at(painter.fDecorations[0], {x, 0});
+            REPORTER_ASSERT(
+                    reporter, color == expected, "x=%g expected=%08x got=%08x", x, expected, color);
+        }
+    };
+
+    auto shaded = build(SK_ColorTRANSPARENT);
+    check(shaded.get(), SK_ColorRED, SK_ColorGREEN);
+
+    // Updating the foreground updates the decorations too
+    shaded->updateForegroundPaint(0, len, makeForeground(SkColors::kBlue, SkColors::kYellow));
+    shaded->markDirty();
+    shaded->layout(TestCanvasWidth);
+    check(shaded.get(), SK_ColorBLUE, SK_ColorYELLOW);
+
+    // The alpha of the foreground applies to the decorations, as it does to the text
+    shaded->updateForegroundPaint(0, len, makeForeground(SkColors::kRed, SkColors::kGreen, 0x80));
+    shaded->markDirty();
+    shaded->layout(TestCanvasWidth);
+    check(shaded.get(), SkColorSetA(SK_ColorRED, 0x80), SkColorSetA(SK_ColorGREEN, 0x80));
+
+    // A decoration color wins over the shader
+    auto colored = build(SK_ColorBLUE);
+    check(colored.get(), SK_ColorBLUE, SK_ColorBLUE);
+}
+
+// Without a decoration color, decorations must be painted with the color of a foreground paint
+// without a shader too, but with the color of the style when the foreground is a paint ID
+DEF_TEST(SkParagraph_DecorationsUseForegroundColor, reporter) {
+    sk_sp<ResourceFontCollection> fontCollection = sk_make_sp<ResourceFontCollection>();
+    SKIP_IF_FONTS_NOT_FOUND(reporter, fontCollection)
+
+    auto check = [&](const std::function<void(TextStyle&)>& setForeground, SkColor expected) {
+        ParagraphStyle paragraphStyle;
+        TextStyle textStyle;
+        textStyle.setFontFamilies({SkString("Roboto")});
+        textStyle.setFontSize(50.0f);
+        textStyle.setDecoration(TextDecoration::kUnderline);
+        textStyle.setDecorationStyle(TextDecorationStyle::kSolid);
+        textStyle.setDecorationMode(TextDecorationMode::kThrough);
+        setForeground(textStyle);
+
+        ParagraphBuilderImpl builder(paragraphStyle, fontCollection, get_unicode());
+        builder.pushStyle(textStyle);
+        builder.addText("Hello");
+        builder.pop();
+        auto paragraph = builder.Build();
+        paragraph->layout(TestCanvasWidth);
+        REPORTER_ASSERT(reporter, paragraph->unresolvedGlyphs() == 0);
+
+        GapsRecordingPainter painter;
+        paragraph->paint(&painter, 0, 0);
+        REPORTER_ASSERT(reporter, painter.fDecorations.size() == 1);
+        if (painter.fDecorations.size() != 1) {
+            return;
+        }
+        REPORTER_ASSERT(reporter, painter.fDecorations[0].fPaint.getShader() == nullptr);
+        SkColor color = color_at(painter.fDecorations[0], {0, 0});
+        REPORTER_ASSERT(reporter, color == expected, "expected=%08x got=%08x", expected, color);
+    };
+
+    auto setForegroundColor = [](TextStyle& style, SkColor color) {
+        SkPaint foreground;
+        foreground.setColor(color);
+        style.setForegroundPaint(foreground);
+    };
+
+    // The color of the style is ignored, as it is for the text
+    check(
+            [&](TextStyle& style) {
+                style.setColor(SK_ColorGREEN);
+                setForegroundColor(style, SK_ColorRED);
+            },
+            SK_ColorRED);
+
+    // The alpha of the foreground applies too
+    check([&](TextStyle& style) { setForegroundColor(style, SkColorSetA(SK_ColorRED, 0x80)); },
+          SkColorSetA(SK_ColorRED, 0x80));
+
+    // A decoration color wins over the foreground paint
+    check(
+            [&](TextStyle& style) {
+                setForegroundColor(style, SK_ColorRED);
+                style.setDecorationColor(SK_ColorBLUE);
+            },
+            SK_ColorBLUE);
+
+    // Only the painter can resolve a paint ID
+    check(
+            [](TextStyle& style) {
+                style.setColor(SK_ColorGREEN);
+                style.setForegroundPaintID(0);
+            },
+            SK_ColorGREEN);
+}
+
+// Without a decoration color, decorations must be painted with everything in the foreground paint
+// but its style, stroke and path effect, which only fit the glyphs
+DEF_TEST(SkParagraph_DecorationsUseForegroundEffects, reporter) {
+    sk_sp<ResourceFontCollection> fontCollection = sk_make_sp<ResourceFontCollection>();
+    SKIP_IF_FONTS_NOT_FOUND(reporter, fontCollection)
+
+    SkPaint foreground;
+    foreground.setColor(SK_ColorRED);
+    foreground.setColorFilter(SkColorFilters::Blend(SK_ColorGREEN, SkBlendMode::kSrcIn));
+    foreground.setBlendMode(SkBlendMode::kMultiply);
+    foreground.setMaskFilter(SkMaskFilter::MakeBlur(kNormal_SkBlurStyle, 2.0f));
+    foreground.setImageFilter(SkImageFilters::Offset(3, 4, nullptr));
+    foreground.setDither(true);
+    foreground.setStyle(SkPaint::kStroke_Style);
+    foreground.setStrokeWidth(10.0f);
+    foreground.setStrokeCap(SkPaint::kRound_Cap);
+    foreground.setStrokeJoin(SkPaint::kRound_Join);
+    foreground.setPathEffect(SkDiscretePathEffect::Make(5.0f, 2.0f));
+
+    ParagraphStyle paragraphStyle;
+    TextStyle textStyle;
+    textStyle.setFontFamilies({SkString("Roboto")});
+    textStyle.setFontSize(50.0f);
+    textStyle.setForegroundPaint(foreground);
+    textStyle.setDecoration(TextDecoration::kUnderline);
+    textStyle.setDecorationStyle(TextDecorationStyle::kSolid);
+    textStyle.setDecorationMode(TextDecorationMode::kThrough);
+
+    ParagraphBuilderImpl builder(paragraphStyle, fontCollection, get_unicode());
+    builder.pushStyle(textStyle);
+    builder.addText("Hello");
+    builder.pop();
+    auto paragraph = builder.Build();
+    paragraph->layout(TestCanvasWidth);
+    REPORTER_ASSERT(reporter, paragraph->unresolvedGlyphs() == 0);
+
+    GapsRecordingPainter painter;
+    paragraph->paint(&painter, 0, 0);
+    REPORTER_ASSERT(reporter, painter.fDecorations.size() == 1);
+    if (painter.fDecorations.size() != 1) {
+        return;
+    }
+    const SkPaint& paint = painter.fDecorations[0].fPaint;
+    REPORTER_ASSERT(reporter, paint.getColor() == SK_ColorRED);
+    REPORTER_ASSERT(reporter, paint.getColorFilter() == foreground.getColorFilter());
+    REPORTER_ASSERT(reporter, paint.asBlendMode() == SkBlendMode::kMultiply);
+    REPORTER_ASSERT(reporter, paint.getMaskFilter() == foreground.getMaskFilter());
+    // Moved to line up with the text
+    REPORTER_ASSERT(reporter, paint.getImageFilter() != nullptr);
+    REPORTER_ASSERT(reporter, paint.isDither());
+
+    // The decoration's own
+    REPORTER_ASSERT(reporter, paint.getStyle() == SkPaint::kStroke_Style);
+    REPORTER_ASSERT(reporter, paint.getStrokeWidth() != foreground.getStrokeWidth());
+    REPORTER_ASSERT(reporter, paint.getStrokeCap() == SkPaint::kDefault_Cap);
+    REPORTER_ASSERT(reporter, paint.getStrokeJoin() == SkPaint::kDefault_Join);
+    REPORTER_ASSERT(reporter, paint.getPathEffect() == nullptr);
+    REPORTER_ASSERT(reporter, paint.isAntiAlias());
+}
+
+// An image filter of the foreground must apply to the decorations in the coordinates it applies to
+// the text in, wherever the paragraph is painted
+DEF_TEST(SkParagraph_DecorationsLineUpWithTheForegroundImageFilter, reporter) {
+    sk_sp<ResourceFontCollection> fontCollection = sk_make_sp<ResourceFontCollection>();
+    SKIP_IF_FONTS_NOT_FOUND(reporter, fontCollection)
+
+    // Crops everything right of kCropX, in the coordinates of the canvas
+    constexpr int kCropX = 100;
+    SkPaint foreground;
+    foreground.setColor(SK_ColorRED);
+    foreground.setImageFilter(
+            SkImageFilters::Offset(0, 0, nullptr, SkRect::MakeLTRB(0, 0, kCropX, 1000)));
+
+    ParagraphStyle paragraphStyle;
+    TextStyle textStyle;
+    textStyle.setFontFamilies({SkString("Roboto")});
+    textStyle.setFontSize(50.0f);
+    textStyle.setForegroundPaint(foreground);
+    textStyle.setDecoration(TextDecoration::kUnderline);
+    textStyle.setDecorationStyle(TextDecorationStyle::kSolid);
+    textStyle.setDecorationMode(TextDecorationMode::kThrough);
+    textStyle.setDecorationThicknessMultiplier(3.0f);
+
+    ParagraphBuilderImpl builder(paragraphStyle, fontCollection, get_unicode());
+    builder.pushStyle(textStyle);
+    // No descenders, so only the underline is painted below the baseline
+    builder.addText("Hello");
+    builder.pop();
+    auto paragraph = builder.Build();
+    paragraph->layout(TestCanvasWidth);
+    REPORTER_ASSERT(reporter, paragraph->unresolvedGlyphs() == 0);
+    REPORTER_ASSERT(reporter, paragraph->getMaxIntrinsicWidth() > kCropX);
+    std::vector<LineMetrics> metrics;
+    paragraph->getLineMetrics(metrics);
+    REPORTER_ASSERT(reporter, metrics.size() == 1);
+    if (metrics.size() != 1) {
+        return;
+    }
+
+    // Painted away from the origin, so that the crop lines up with the text only if the
+    // decorations undo the translation of the painter
+    constexpr SkPoint kOrigin = {30, 20};
+    SkBitmap bitmap;
+    bitmap.allocN32Pixels(300, 150);
+    bitmap.eraseColor(SK_ColorTRANSPARENT);
+    SkCanvas canvas(bitmap);
+    paragraph->paint(&canvas, kOrigin.fX, kOrigin.fY);
+
+    auto paintedBelowBaseline = [&](int x) {
+        int top = SkScalarCeilToInt(kOrigin.fY + metrics[0].fBaseline) + 2;
+        for (int y = top; y < bitmap.height(); ++y) {
+            if (SkColorGetA(bitmap.getColor(x, y)) != 0) {
+                return true;
+            }
+        }
+        return false;
+    };
+    REPORTER_ASSERT(reporter, paintedBelowBaseline(kCropX - 8));
+    REPORTER_ASSERT(reporter, !paintedBelowBaseline(kCropX + 8));
+}
+
+// Adjacent spans that differ only in how the text is painted must each paint their decorations
+// like their own text, even though their decorations are otherwise the same
+DEF_TEST(SkParagraph_DecorationsOfAdjacentSpansUseTheirOwnForeground, reporter) {
+    sk_sp<ResourceFontCollection> fontCollection = sk_make_sp<ResourceFontCollection>();
+    SKIP_IF_FONTS_NOT_FOUND(reporter, fontCollection)
+
+    auto shaderForeground = [](SkColor4f color) {
+        const SkColor4f colors[] = {color, color};
+        const SkPoint points[] = {{0, 0}, {100, 0}};
+        SkPaint foreground;
+        foreground.setShader(SkShaders::LinearGradient(
+                points, SkGradient(SkGradient::Colors(colors, SkTileMode::kClamp), {})));
+        return foreground;
+    };
+
+    auto check = [&](const std::function<void(TextStyle&, bool second)>& setForeground,
+                     SkColor expectedFirst,
+                     SkColor expectedSecond) {
+        ParagraphStyle paragraphStyle;
+        ParagraphBuilderImpl builder(paragraphStyle, fontCollection, get_unicode());
+        for (bool second : {false, true}) {
+            TextStyle textStyle;
+            textStyle.setFontFamilies({SkString("Roboto")});
+            textStyle.setFontSize(50.0f);
+            textStyle.setDecoration(TextDecoration::kUnderline);
+            textStyle.setDecorationStyle(TextDecorationStyle::kSolid);
+            textStyle.setDecorationMode(TextDecorationMode::kThrough);
+            setForeground(textStyle, second);
+            builder.pushStyle(textStyle);
+            builder.addText(second ? "World" : "Hello");
+            builder.pop();
+        }
+        auto paragraph = builder.Build();
+        paragraph->layout(TestCanvasWidth);
+        REPORTER_ASSERT(reporter, paragraph->unresolvedGlyphs() == 0);
+
+        GapsRecordingPainter painter;
+        paragraph->paint(&painter, 0, 0);
+        REPORTER_ASSERT(reporter, painter.fDecorations.size() == 2);
+        if (painter.fDecorations.size() != 2) {
+            return;
+        }
+        SkColor first = color_at(painter.fDecorations[0], {0, 0});
+        SkColor second = color_at(painter.fDecorations[1], {0, 0});
+        REPORTER_ASSERT(
+                reporter, first == expectedFirst, "expected=%08x got=%08x", expectedFirst, first);
+        REPORTER_ASSERT(reporter,
+                        second == expectedSecond,
+                        "expected=%08x got=%08x",
+                        expectedSecond,
+                        second);
+    };
+
+    // Foreground paints with different shaders
+    check(
+            [&](TextStyle& style, bool second) {
+                style.setForegroundPaint(
+                        shaderForeground(second ? SkColors::kGreen : SkColors::kRed));
+            },
+            SK_ColorRED,
+            SK_ColorGREEN);
+
+    // Different colors and no foreground paint
+    check([](TextStyle& style,
+             bool second) { style.setColor(second ? SK_ColorGREEN : SK_ColorRED); },
+          SK_ColorRED,
+          SK_ColorGREEN);
+
+    // Foreground paints with different colors and no shader
+    check(
+            [](TextStyle& style, bool second) {
+                SkPaint foreground;
+                foreground.setColor(second ? SK_ColorGREEN : SK_ColorRED);
+                style.setForegroundPaint(foreground);
+            },
+            SK_ColorRED,
+            SK_ColorGREEN);
+
+    // Different colors and the same paint ID, which decorations are not painted with
+    check(
+            [](TextStyle& style, bool second) {
+                style.setColor(second ? SK_ColorGREEN : SK_ColorRED);
+                style.setForegroundPaintID(0);
+            },
+            SK_ColorRED,
+            SK_ColorGREEN);
+}
+
+// Style blocks are merged for painting decorations when their decorations would be painted the
+// same, which depends on the foreground only when the decorations have no color of their own
+DEF_TEST(SkParagraph_DecorationsMergedOnlyWhenPaintedTheSame, reporter) {
+    auto style = [](TextDecoration decoration, SkColor decorationColor, SkColor color) {
+        TextStyle textStyle;
+        textStyle.setColor(color);
+        textStyle.setDecoration(decoration);
+        textStyle.setDecorationColor(decorationColor);
+        return textStyle;
+    };
+    auto match = [](const TextStyle& a, const TextStyle& b) {
+        return a.matchOneAttribute(StyleType::kDecorations, b);
+    };
+
+    // Nothing to paint, so the foregrounds don't matter
+    REPORTER_ASSERT(
+            reporter,
+            match(style(TextDecoration::kNoDecoration, SK_ColorTRANSPARENT, SK_ColorRED),
+                  style(TextDecoration::kNoDecoration, SK_ColorTRANSPARENT, SK_ColorGREEN)));
+
+    // Painted like the text, which differs
+    REPORTER_ASSERT(reporter,
+                    !match(style(TextDecoration::kUnderline, SK_ColorTRANSPARENT, SK_ColorRED),
+                           style(TextDecoration::kUnderline, SK_ColorTRANSPARENT, SK_ColorGREEN)));
+
+    // Painted like the text, which is the same
+    REPORTER_ASSERT(reporter,
+                    match(style(TextDecoration::kUnderline, SK_ColorTRANSPARENT, SK_ColorRED),
+                          style(TextDecoration::kUnderline, SK_ColorTRANSPARENT, SK_ColorRED)));
+
+    // Painted with their own color, so the foregrounds don't matter
+    REPORTER_ASSERT(reporter,
+                    match(style(TextDecoration::kUnderline, SK_ColorBLUE, SK_ColorRED),
+                          style(TextDecoration::kUnderline, SK_ColorBLUE, SK_ColorGREEN)));
+
+    // Different decorations
+    REPORTER_ASSERT(reporter,
+                    !match(style(TextDecoration::kUnderline, SK_ColorBLUE, SK_ColorRED),
+                           style(TextDecoration::kLineThrough, SK_ColorBLUE, SK_ColorRED)));
+
+    auto withForegroundPaint = [](TextStyle textStyle, SkColor color) {
+        SkPaint foreground;
+        foreground.setColor(color);
+        textStyle.setForegroundPaint(foreground);
+        return textStyle;
+    };
+    auto withForegroundPaintID = [](TextStyle textStyle, ParagraphPainter::PaintID paintID) {
+        textStyle.setForegroundPaintID(paintID);
+        return textStyle;
+    };
+    const TextStyle red = style(TextDecoration::kUnderline, SK_ColorTRANSPARENT, SK_ColorRED);
+    const TextStyle green = style(TextDecoration::kUnderline, SK_ColorTRANSPARENT, SK_ColorGREEN);
+
+    // Painted like the text, whose foreground paints differ
+    REPORTER_ASSERT(
+            reporter,
+            !match(withForegroundPaint(red, SK_ColorRED), withForegroundPaint(red, SK_ColorGREEN)));
+
+    // Painted like the text, whose foreground paints are the same, whatever the colors
+    REPORTER_ASSERT(reporter,
+                    match(withForegroundPaint(red, SK_ColorBLUE),
+                          withForegroundPaint(green, SK_ColorBLUE)));
+
+    // Painted with the foreground paint, and with the color
+    REPORTER_ASSERT(reporter, !match(withForegroundPaint(red, SK_ColorRED), red));
+
+    // Painted with the color whatever the paint IDs
+    REPORTER_ASSERT(reporter, match(withForegroundPaintID(red, 0), withForegroundPaintID(red, 1)));
+    REPORTER_ASSERT(reporter, match(withForegroundPaintID(red, 0), red));
+    REPORTER_ASSERT(reporter,
+                    !match(withForegroundPaintID(red, 0), withForegroundPaintID(green, 0)));
+}
+
+// Decorations must line up with the shader of the text whatever their type, style and mode, on
+// every line, with a baseline shift, under a transformed canvas, and with a shader that has a local
+// matrix of its own
+DEF_TEST(SkParagraph_DecorationsLineUpWithTheForegroundShader, reporter) {
+    sk_sp<ResourceFontCollection> fontCollection = sk_make_sp<ResourceFontCollection>();
+    SKIP_IF_FONTS_NOT_FOUND(reporter, fontCollection)
+
+    // Changes color quickly in both directions, so that any misalignment changes the color
+    SkPaint foreground;
+    {
+        const SkColor4f colors[] = {SkColors::kRed, SkColors::kBlue};
+        const SkPoint points[] = {{0, 0}, {40, 40}};
+        SkMatrix localMatrix = SkMatrix::RotateDeg(30, {50, 20});
+        localMatrix.postTranslate(7, 11);
+        foreground.setShader(SkShaders::LinearGradient(
+                points,
+                SkGradient(SkGradient::Colors(colors, SkTileMode::kMirror), {}),
+                &localMatrix));
+    }
+
+    for (TextDecoration type :
+         {TextDecoration::kUnderline, TextDecoration::kOverline, TextDecoration::kLineThrough}) {
+        for (TextDecorationStyle style : {TextDecorationStyle::kSolid,
+                                          TextDecorationStyle::kDouble,
+                                          TextDecorationStyle::kDotted,
+                                          TextDecorationStyle::kDashed,
+                                          TextDecorationStyle::kWavy}) {
+            for (TextDecorationMode mode :
+                 {TextDecorationMode::kGaps, TextDecorationMode::kThrough}) {
+                for (bool transformCanvas : {false, true}) {
+                    ParagraphStyle paragraphStyle;
+                    ParagraphBuilderImpl builder(paragraphStyle, fontCollection, get_unicode());
+                    // Wraps, so that later lines don't start at the start of their run
+                    for (auto [spanText, baselineShift] :
+                         {std::pair{"Hello World jumpy ", 0.0f},
+                          std::pair{"Quick brown fox jumps over gypsy", 6.0f}}) {
+                        TextStyle textStyle;
+                        textStyle.setFontFamilies({SkString("Roboto")});
+                        textStyle.setFontSize(30.0f);
+                        textStyle.setForegroundPaint(foreground);
+                        textStyle.setDecoration(type);
+                        textStyle.setDecorationStyle(style);
+                        textStyle.setDecorationMode(mode);
+                        textStyle.setDecorationThicknessMultiplier(2.0f);
+                        textStyle.setBaselineShift(baselineShift);
+                        builder.pushStyle(textStyle);
+                        builder.addText(spanText);
+                        builder.pop();
+                    }
+                    auto paragraph = builder.Build();
+                    paragraph->layout(260.0f);
+                    REPORTER_ASSERT(reporter, paragraph->unresolvedGlyphs() == 0);
+                    REPORTER_ASSERT(reporter, paragraph->lineNumber() > 1);
+
+                    auto prepare = [&](SkCanvas& canvas) {
+                        if (transformCanvas) {
+                            canvas.translate(5, 3);
+                            canvas.scale(1.25f, 1.25f);
+                        }
+                    };
+                    SkBitmap bitmap;
+                    bitmap.allocN32Pixels(420, 320);
+                    bitmap.eraseColor(SK_ColorTRANSPARENT);
+                    // What the shader paints at every pixel
+                    SkBitmap expected;
+                    expected.allocN32Pixels(420, 320);
+                    {
+                        SkCanvas canvas(bitmap);
+                        prepare(canvas);
+                        paragraph->paint(&canvas, 17, 23);
+                        SkCanvas expectedCanvas(expected);
+                        prepare(expectedCanvas);
+                        expectedCanvas.drawPaint(foreground);
+                    }
+
+                    // Glyphs and decorations alike. Antialiased edges are skipped, because
+                    // unpremultiplying them is imprecise
+                    int painted = 0;
+                    int mismatched = 0;
+                    SkIPoint firstMismatch = {-1, -1};
+                    for (int y = 0; y < bitmap.height(); ++y) {
+                        for (int x = 0; x < bitmap.width(); ++x) {
+                            SkColor color = bitmap.getColor(x, y);
+                            if (SkColorGetA(color) < 0xA0) {
+                                continue;
+                            }
+                            ++painted;
+                            SkColor expectedColor = expected.getColor(x, y);
+                            int difference = std::abs((int)SkColorGetR(color) -
+                                                      (int)SkColorGetR(expectedColor)) +
+                                             std::abs((int)SkColorGetB(color) -
+                                                      (int)SkColorGetB(expectedColor));
+                            if (difference > 12 && mismatched++ == 0) {
+                                firstMismatch = {x, y};
+                            }
+                        }
+                    }
+                    REPORTER_ASSERT(reporter, painted > 0);
+                    REPORTER_ASSERT(reporter,
+                                    mismatched == 0,
+                                    "type=%d style=%d mode=%d transformed=%d: %d of %d pixels "
+                                    "mismatched, the first at (%d, %d)",
+                                    (int)type,
+                                    (int)style,
+                                    (int)mode,
+                                    transformCanvas,
+                                    mismatched,
+                                    painted,
+                                    firstMismatch.fX,
+                                    firstMismatch.fY);
+                }
+            }
+        }
     }
 }

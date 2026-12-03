@@ -17,14 +17,27 @@ ParagraphPainter::DashPathEffect::DashPathEffect(SkScalar onLength, SkScalar off
 ParagraphPainter::DecorationStyle::DecorationStyle()
     : ParagraphPainter::DecorationStyle(SK_ColorTRANSPARENT, 0, std::nullopt) {}
 
-ParagraphPainter::DecorationStyle::DecorationStyle(
-    SkColor color, SkScalar strokeWidth,
-    std::optional<DashPathEffect> dashPathEffect)
-    : fColor(color), fStrokeWidth(strokeWidth), fDashPathEffect(dashPathEffect) {
+ParagraphPainter::DecorationStyle::DecorationStyle(SkColor color,
+                                                   SkScalar strokeWidth,
+                                                   std::optional<DashPathEffect> dashPathEffect)
+        : ParagraphPainter::DecorationStyle(
+                  SkPaint(SkColor4f::FromColor(color)), strokeWidth, dashPathEffect) {}
+
+ParagraphPainter::DecorationStyle::DecorationStyle(SkPaint paint,
+                                                   SkScalar strokeWidth,
+                                                   std::optional<DashPathEffect> dashPathEffect)
+        : fColor(paint.getColor())
+        , fStrokeWidth(strokeWidth)
+        , fDashPathEffect(dashPathEffect)
+        , fPaint(std::move(paint)) {
+    const SkPaint defaults;
     fPaint.setStyle(SkPaint::kStroke_Style);
     fPaint.setAntiAlias(true);
-    fPaint.setColor(fColor);
     fPaint.setStrokeWidth(fStrokeWidth);
+    fPaint.setStrokeCap(defaults.getStrokeCap());
+    fPaint.setStrokeJoin(defaults.getStrokeJoin());
+    fPaint.setStrokeMiter(defaults.getStrokeMiter());
+    fPaint.setPathEffect(nullptr);
 
     if (fDashPathEffect) {
         const std::array<SkScalar, 4> intervals =

@@ -149,8 +149,23 @@ bool TextStyle::matchOneAttribute(StyleType styleType, const TextStyle& other) c
             }
             return true;
 
-        case kDecorations:
-            return this->fDecoration == other.fDecoration;
+        case kDecorations: {
+            if (!(fDecoration == other.fDecoration)) {
+                return false;
+            }
+            if (fDecoration.fType == kNoDecoration || fDecoration.fColor != SK_ColorTRANSPARENT) {
+                return true;
+            }
+            // Without a color of their own, decorations are painted with the foreground paint,
+            // or with the color when there's no foreground paint or only a paint ID
+            const SkPaint* paint = fHasForeground ? std::get_if<SkPaint>(&fForeground) : nullptr;
+            const SkPaint* otherPaint =
+                    other.fHasForeground ? std::get_if<SkPaint>(&other.fForeground) : nullptr;
+            if (paint && otherPaint) {
+                return *paint == *otherPaint;
+            }
+            return paint == nullptr && otherPaint == nullptr && fColor == other.fColor;
+        }
 
         case kLetterSpacing:
             return fLetterSpacing == other.fLetterSpacing;

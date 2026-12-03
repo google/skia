@@ -28,6 +28,12 @@ public:
         DecorationStyle();
         DecorationStyle(SkColor color, SkScalar strokeWidth,
                         std::optional<DashPathEffect> dashPathEffect);
+        // The decorations are painted with paint, except for its style, stroke and path effect,
+        // which are the decoration's own. Its shader and filters are in the coordinates of the
+        // painter at the time the decoration is drawn
+        DecorationStyle(SkPaint paint,
+                        SkScalar strokeWidth,
+                        std::optional<DashPathEffect> dashPathEffect);
 
         SkColor getColor() const { return fColor; }
         SkScalar getStrokeWidth() const { return fStrokeWidth; }

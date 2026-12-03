@@ -504,14 +504,16 @@ void TextLine::paintShadow(ParagraphPainter* painter,
 
 void TextLine::paintDecorations(ParagraphPainter* painter, SkScalar x, SkScalar y, TextRange textRange, const TextStyle& style, const ClipContext& context) const {
     ParagraphPainterAutoRestore ppar(painter);
-    painter->translate(x + this->offset().fX, y + this->offset().fY + style.getBaselineShift());
+    const SkVector origin = {x + this->offset().fX,
+                             y + this->offset().fY + style.getBaselineShift()};
+    painter->translate(origin.fX, origin.fY);
     Decorations decorations;
     // Gaps are cut where glyphs cross the decoration, so they must be measured against the
     // baseline buildTextBlob() draws the text at, relative to the already shifted origin
-    SkScalar correctedBaseline =
+    const SkScalar correctedBaseline =
             SkScalarFloorToScalar(this->baseline() + style.getBaselineShift() + 0.5) -
             style.getBaselineShift();
-    decorations.paint(painter, style, context, correctedBaseline);
+    decorations.paint(painter, style, context, correctedBaseline, origin);
 }
 
 void TextLine::justify(SkScalar maxWidth) {
