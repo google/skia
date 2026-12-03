@@ -32,7 +32,11 @@
 #include "src/gpu/graphite/RecorderPriv.h"
 #include "src/gpu/graphite/Surface_Graphite.h"
 #include "src/shaders/SkImageShader.h"
+#include "tests/NearestDecalSubsetTestCases.h"
 #include "tools/ToolUtils.h"
+
+#include <memory>
+#include <utility>
 
 namespace skgpu::graphite {
 
@@ -67,8 +71,8 @@ void test_draw(skiatest::Reporter* reporter,
                        0);
     bitmap.eraseColor(kRectColor);
     bitmap.setImmutable();
-    sk_sp<SkImage> image = SkImages::TextureFromImage(recorder.get(), bitmap.asImage(),
-                                                      {/*fMipmapped=*/false});
+    sk_sp<SkImage> image =
+            SkImages::TextureFromImage(recorder.get(), bitmap.asImage(), {/*fMipmapped=*/false});
 
     SkPaint p;
     SkMatrix srcToDst = SkMatrix::RectToRectOrIdentity(srcRect, dstRect);
@@ -94,15 +98,24 @@ void test_draw(skiatest::Reporter* reporter,
                         "At position {%.1f, %.1f}, "
                         "expected {%.1f, %.1f, %.1f, %.1f}, "
                         "found {%.1f, %.1f, %.1f, %.1f}",
-                        e.pos.fX, e.pos.fY,
-                        a.fR, a.fG, a.fB, a.fA,
-                        b.fR, b.fG, b.fB, b.fA);
+                        e.pos.fX,
+                        e.pos.fY,
+                        a.fR,
+                        a.fG,
+                        a.fB,
+                        a.fA,
+                        b.fR,
+                        b.fG,
+                        b.fB,
+                        b.fA);
     }
 }
 
 }  // anonymous namespace
 
-DEF_GRAPHITE_TEST_FOR_RENDERING_CONTEXTS(ImageShaderTest, reporter, context,
+DEF_GRAPHITE_TEST_FOR_RENDERING_CONTEXTS(ImageShaderTest,
+                                         reporter,
+                                         context,
                                          CtsEnforcement::kApiLevel_202404) {
     // Test that a subset bound covering less than half of a pixel causes that pixel not to be
     // drawn when using decal tiling and nearest-neighbor filtering. In this case we have a subset
@@ -293,6 +306,37 @@ DEF_GRAPHITE_TEST_FOR_RENDERING_CONTEXTS(ImageShader_LargeTranslationSubset,
         REPORTER_ASSERT(reporter,
                         SkToBool(innerCtx.flags() & KeyGenFlags::kDisableSamplingOptimization));
     }
+}
+
+// Runs the nearest-filtered decal subset cases shared with Ganesh's
+// GrTextureEffect_NearestDecalSubset (see tests/NearestDecalSubsetTestCases.h). Graphite render
+// targets are always top-left origin, so unlike Ganesh this does not iterate over source surface
+// origins.
+DEF_GRAPHITE_TEST_FOR_RENDERING_CONTEXTS(ImageShader_NearestDecalSubset,
+                                         reporter,
+                                         context,
+                                         CtsEnforcement::kNever) {
+    if (context->supportsProtectedContent()) {
+        return;
+    }
+    std::unique_ptr<Recorder> recorder = context->makeRecorder();
+    REPORTER_ASSERT(reporter, recorder);
+    if (!recorder) {
+        return;
+    }
+
+    auto makeSurface = [r = recorder.get()](const SkImageInfo& info) {
+        return SkSurfaces::RenderTarget(r, info);
+    };
+    skiatest::NearestDecalSubset::Factories factories;
+    factories.makeSourceSurface = makeSurface;
+    factories.makeTargetSurface = makeSurface;
+    // AsImage shares the surface's backing texture; this is safe because the shared cases never
+    // draw to a source surface again after making its image.
+    factories.makeImage = [](sk_sp<SkSurface> surface) {
+        return SkSurfaces::AsImage(std::move(surface));
+    };
+    skiatest::NearestDecalSubset::Run(reporter, factories);
 }
 
 }  // namespace skgpu::graphite
