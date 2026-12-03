@@ -20,7 +20,7 @@ vars = {
   'googlefonts_testdata_version': 'version:20230913',
 
   # Pre-built task drivers from this repo, used for CI.
-  'task_drivers_revision': 'git_revision:8ce3c4d1884ff8767373d7b115860656382de6d6',
+  'task_drivers_revision': 'git_revision:b56e14ec041aad3d1829a378d158acc4c75424f0',
 
   'checkout_agents_internal': False,
 }
