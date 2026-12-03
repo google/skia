@@ -1031,12 +1031,6 @@
     "name": "Perf-Android-Clang-Pixel9-GPU-MaliG715-arm64-Release-All-Android_Vulkan"
   },
   {
-    "name": "Perf-Android12-Clang-Pixel5-GPU-Adreno620-arm64-Release-All-Android"
-  },
-  {
-    "name": "Perf-Android12-Clang-Pixel5-GPU-Adreno620-arm64-Release-All-Android_Vulkan"
-  },
-  {
     "name": "Perf-ChromeOS-Clang-Cherry-GPU-MaliG57-arm64-Release-All"
   },
   {
@@ -1557,22 +1551,13 @@
     }
   },
   {
-    "name": "Test-Android12-Clang-Pixel5-GPU-Adreno620-arm64-Debug-All-Android"
-  },
-  {
     "name": "Test-Android12-Clang-Pixel5-GPU-Adreno620-arm64-Debug-All-Android_FrameworkWorkarounds"
   },
   {
     "name": "Test-Android12-Clang-Pixel5-GPU-Adreno620-arm64-Debug-All-Android_Graphite_Native_Vulkan"
   },
   {
-    "name": "Test-Android12-Clang-Pixel5-GPU-Adreno620-arm64-Release-All-Android"
-  },
-  {
     "name": "Test-Android12-Clang-Pixel5-GPU-Adreno620-arm64-Release-All-Android_Graphite_Native_Vulkan"
-  },
-  {
-    "name": "Test-Android12-Clang-Pixel5-GPU-Adreno620-arm64-Release-All-Android_Vulkan"
   },
   {
     "name": "Test-ChromeOS-Clang-Cherry-GPU-MaliG57-arm64-Debug-All"
