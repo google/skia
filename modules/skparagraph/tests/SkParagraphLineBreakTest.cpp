@@ -621,3 +621,39 @@ DEF_TEST(SkParagraph_RTLHardBreakHasNoWidth, reporter) {
     auto ltrBroken = build("aaa bbb.\n", TextDirection::kLtr);
     sameBoxes("ltr", ltr.get(), ltrBroken.get(), 0, 8);
 }
+
+// In an LTR paragraph, a hit right of a line that ends in a hard break maps to the index before
+// the hard break, as in RTL
+DEF_TEST(SkParagraph_LTRHardBreakHitStaysBeforeBreak, reporter) {
+    sk_sp<ResourceFontCollection> fontCollection = sk_make_sp<ResourceFontCollection>();
+    SKIP_IF_FONTS_NOT_FOUND(reporter, fontCollection)
+
+    struct Case {
+        const char* label;
+        const char* text;
+        int expected;
+    };
+    for (auto [label, text, expected] : {Case{"space LF", "abc \n", 4}, Case{"LF", "abc\n", 3}}) {
+        ParagraphStyle paragraphStyle;
+        paragraphStyle.setTextDirection(TextDirection::kLtr);
+        TextStyle textStyle;
+        textStyle.setFontFamilies({SkString("Ahem")});
+        textStyle.setFontSize(14);
+        paragraphStyle.setTextStyle(textStyle);
+        ParagraphBuilderImpl builder(paragraphStyle, fontCollection, get_unicode());
+        builder.addText(text);
+        auto paragraph = builder.Build();
+        paragraph->layout(300);
+
+        for (SkScalar dx : {100.0f, 299.0f, 310.0f}) {
+            auto position = paragraph->getGlyphPositionAtCoordinate(dx, 7).position;
+            REPORTER_ASSERT(reporter,
+                            position == expected,
+                            "%s @%g: %d != %d",
+                            label,
+                            dx,
+                            position,
+                            expected);
+        }
+    }
+}

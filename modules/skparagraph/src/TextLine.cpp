@@ -44,6 +44,14 @@ namespace textlayout {
 
 namespace {
 
+// UAX#9 L1: the trailing whitespace of a line goes to the visual end of the line in the
+// paragraph direction. SK_IGNORE_TRAILING_SPACES_AT_VISUAL_END keeps the old placement
+#ifdef SK_IGNORE_TRAILING_SPACES_AT_VISUAL_END
+constexpr bool kSpacesAtVisualEnd = false;
+#else
+constexpr bool kSpacesAtVisualEnd = true;
+#endif
+
 // Whether `text` resolves to a single bidi run when its base direction is `dir`.
 bool isSingleBidiRun(SkUnicode* unicode, const SkString& text, SkUnicode::TextDirection dir) {
     std::vector<SkUnicode::BidiRegion> regions;
@@ -1175,10 +1183,12 @@ TextLine::ClipContext TextLine::measureTextInsideOneRun(TextRange textRange,
         // The most important one: we measure the text with spaces at the end (or at the beginning in RTL)
         // and we should ignore these spaces
         if (fOwner->paragraphStyle().getTextDirection() == TextDirection::kLtr) {
-            // We only use this member for LTR
-            result.fExcludedTrailingSpaces = std::max(result.clip.fRight - fAdvance.fX, 0.0f);
+            // Clamp only down to clip.fLeft when the entire slice starts at or past fAdvance.fX
+            SkScalar clampedRight =
+                    kSpacesAtVisualEnd ? std::max(fAdvance.fX, result.clip.fLeft) : fAdvance.fX;
+            result.fExcludedTrailingSpaces = std::max(result.clip.fRight - clampedRight, 0.0f);
             result.clippingNeeded = true;
-            result.clip.fRight = fAdvance.fX;
+            result.clip.fRight = clampedRight;
         }
     }
 
@@ -1266,10 +1276,15 @@ SkScalar TextLine::iterateThroughSingleRunByStyles(TextAdjustment textAdjustment
 
     if (styleType == StyleType::kNone) {
         ClipContext clipContext = correctContext(textRange, 0.0f);
+        // Include fExcludedTrailingSpaces when advancing across trailing-space slices in LTR
+        SkScalar fullWidth = clipContext.clip.width() +
+                             (kSpacesAtVisualEnd && textRange.end > fTextExcludingSpaces.end
+                                      ? clipContext.fExcludedTrailingSpaces
+                                      : 0.0f);
         // The placehoder can have height=0 or (exclusively) width=0 and still be a thing
-        if (clipContext.clip.height() > 0.0f || clipContext.clip.width() > 0.0f) {
+        if (clipContext.clip.height() > 0.0f || fullWidth > 0.0f) {
             visitor(textRange, TextStyle(), clipContext);
-            return clipContext.clip.width();
+            return fullWidth;
         } else {
             return 0;
         }
@@ -1366,23 +1381,87 @@ void TextLine::iterateThroughVisualRuns(bool includingGhostSpaces, const RunVisi
         }
     }
 
+    // The trailing whitespace of the line goes to its visual end in the paragraph direction
+    // (UAX#9 L1). Strip it from all runs during the main pass and visit it at the visual line
+    // end in paragraph progression order so multi-run and opposite-direction spaces stay ordered
+    const bool ltrParagraph = fOwner->paragraphStyle().getTextDirection() == TextDirection::kLtr;
+    const bool moveSpaces = kSpacesAtVisualEnd && includingGhostSpaces &&
+                            this->ellipsis() == nullptr && this->hyphen() == nullptr &&
+                            fTextExcludingSpaces.end < fText.end &&
+                            fGhostClusterRange.end > fClusterRange.end;
+    auto forEachSpaceSlice = [&](auto&& cb) {
+        ClusterIndex c = ltrParagraph ? fClusterRange.end : fGhostClusterRange.end;
+        while (ltrParagraph ? (c < fGhostClusterRange.end) : (c > fClusterRange.end)) {
+            ClusterIndex idx = ltrParagraph ? c : (c - 1);
+            const Cluster& cluster = fOwner->cluster(idx);
+            const Run* run = &cluster.run(fOwner);
+            TextRange slice = cluster.textRange();
+            if (ltrParagraph) {
+                ++c;
+                if (run->leftToRight() == ltrParagraph) {
+                    while (c < fGhostClusterRange.end && &fOwner->cluster(c).run(fOwner) == run) {
+                        slice.end = fOwner->cluster(c).textRange().end;
+                        ++c;
+                    }
+                }
+            } else {
+                --c;
+                if (run->leftToRight() == ltrParagraph) {
+                    while (c > fClusterRange.end && &fOwner->cluster(c - 1).run(fOwner) == run) {
+                        slice.start = fOwner->cluster(c - 1).textRange().start;
+                        --c;
+                    }
+                }
+            }
+            if (!run->isPlaceholder() && slice.width() > 0 && !cb(run, slice)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    auto visitSpacesAtLineEnd = [&](SkScalar offset) {
+        return forEachSpaceSlice([&](const Run* run, TextRange spaces) {
+            SkScalar spacesWidth = 0;
+            if (!visitor(run, offset, spaces, &spacesWidth)) {
+                return false;
+            }
+            offset += spacesWidth;
+            return true;
+        });
+    };
+
+    if (moveSpaces && !ltrParagraph) {
+        SkScalar movedWidth = 0;
+        forEachSpaceSlice([&](const Run* run, TextRange spaces) {
+            movedWidth += measureTextInsideOneRun(
+                                  spaces, run, 0, 0, true, TextAdjustment::GraphemeGluster)
+                                  .clip.width();
+            return true;
+        });
+        if (!visitSpacesAtLineEnd(-movedWidth)) {
+            return;
+        }
+    }
+
+    const TextRange mainTextRange = moveSpaces ? fTextExcludingSpaces : textRange;
     for (auto& runIndex : fRunsInVisualOrder) {
 
         const auto run = &this->fOwner->run(runIndex);
-        auto lineIntersection = intersected(run->textRange(), textRange);
-        if (lineIntersection.width() == 0 && this->width() != 0) {
+        auto lineIntersection = intersected(run->textRange(), mainTextRange);
+        if (lineIntersection.width() == 0 && (moveSpaces || this->width() != 0)) {
             // TODO: deal with empty runs in a better way
             continue;
         }
-        if (!run->leftToRight() && runOffset == 0 && includingGhostSpaces) {
-            // runOffset does not take in account a possibility
-            // that RTL run could start before the line (trailing spaces)
-            // so we need to do runOffset -= "trailing whitespaces length"
-            TextRange whitespaces = intersected(
-                    TextRange(fTextExcludingSpaces.end, fTextIncludingNewlines.end), run->fTextRange);
+        if (!kSpacesAtVisualEnd && !run->leftToRight() && runOffset == 0 && includingGhostSpaces) {
+            // An RTL run can start before the line (its trailing spaces)
+            TextRange whitespaces =
+                    intersected(TextRange(fTextExcludingSpaces.end, fTextIncludingNewlines.end),
+                                run->fTextRange);
             if (whitespaces.width() > 0) {
-                auto whitespacesLen = measureTextInsideOneRun(whitespaces, run, runOffset, 0, true, TextAdjustment::GlyphCluster).clip.width();
-                runOffset -= whitespacesLen;
+                runOffset -=
+                        measureTextInsideOneRun(
+                                whitespaces, run, runOffset, 0, true, TextAdjustment::GlyphCluster)
+                                .clip.width();
             }
         }
         runOffset += width;
@@ -1394,6 +1473,10 @@ void TextLine::iterateThroughVisualRuns(bool includingGhostSpaces, const RunVisi
 
     runOffset += width;
     totalWidth += width;
+
+    if (moveSpaces && ltrParagraph && !visitSpacesAtLineEnd(runOffset)) {
+        return;
+    }
 
     if (this->ellipsis() != nullptr && fOwner->paragraphStyle().getTextDirection() == TextDirection::kLtr) {
         if (visitor(ellipsis(), runOffset, ellipsis()->textRange(), &width)) {
@@ -1489,15 +1572,36 @@ void TextLine::getRectsForRange(TextRange textRange0,
 {
     const Run* lastRun = nullptr;
     auto startBox = boxes.size();
+    // Align the very left/right box horizontally
+    auto alignMaxBoxes = [rectWidthStyle, startBox, &boxes, this]() {
+        if (rectWidthStyle != RectWidthStyle::kMax || isLastLine() || boxes.size() <= startBox) {
+            return;
+        }
+        auto lineStart = this->offset().fX;
+        auto lineEnd = this->offset().fX + this->width();
+        auto left = boxes[startBox];
+        auto right = boxes.back();
+        if (left.rect.fLeft > lineStart && left.direction == TextDirection::kRtl) {
+            left.rect.fRight = left.rect.fLeft;
+            left.rect.fLeft = 0;
+            boxes.insert(boxes.begin() + startBox + 1, left);
+        }
+        if (right.direction == TextDirection::kLtr && right.rect.fRight >= lineEnd &&
+            right.rect.fRight < fOwner->widthWithTrailingSpaces()) {
+            right.rect.fLeft = right.rect.fRight;
+            right.rect.fRight = fOwner->widthWithTrailingSpaces();
+            boxes.emplace_back(right);
+        }
+    };
     this->iterateThroughVisualRuns(true,
-        [textRange0, rectHeightStyle, rectWidthStyle, &boxes, &lastRun, startBox, this]
+        [textRange0, rectHeightStyle, &alignMaxBoxes, &boxes, &lastRun, this]
         (const Run* run, SkScalar runOffsetInLine, TextRange textRange, SkScalar* runWidthInLine) {
         // For fHyphen (which has fEllipsis = true), iterateThroughSingleRunByStyles
         // always returns run->advance().fX for *runWidthInLine and passes the U+00AD
         // cluster's source range as textRange to the visitor below
         *runWidthInLine = this->iterateThroughSingleRunByStyles(
         TextAdjustment::GraphemeGluster, run, runOffsetInLine, textRange, StyleType::kNone,
-        [run, runOffsetInLine, textRange0, rectHeightStyle, rectWidthStyle, &boxes, &lastRun, startBox, this]
+        [run, runOffsetInLine, textRange0, rectHeightStyle, &alignMaxBoxes, &boxes, &lastRun, this]
         (TextRange textRange, const TextStyle& style, const TextLine::ClipContext& lineContext) {
             if (fHyphen != nullptr && !run->isEllipsis()) {
                 // Exclude the line-final U+00AD cluster from normal text runs: its visual
@@ -1630,18 +1734,23 @@ void TextLine::getRectsForRange(TextRange textRange0,
                 trailingSpaces.offset(this->offset());
             }
 
+            // UAX#9 L1 resets line-final whitespace to the paragraph embedding direction
+            const bool isTrailingSpace = kSpacesAtVisualEnd && this->ellipsis() == nullptr &&
+                                         this->hyphen() == nullptr &&
+                                         intersect.start >= fTextExcludingSpaces.end;
+            const TextDirection boxDirection = isTrailingSpace ? paragraphStyle.getTextDirection()
+                                                               : context.run->getTextDirection();
+
             // Check if we can merge two boxes instead of adding a new one
-            auto merge = [&lastRun, &context, &boxes](SkRect clip) {
+            auto merge = [&lastRun, &context, &boxes](SkRect clip, TextDirection direction) {
                 bool mergedBoxes = false;
-                if (!boxes.empty() &&
-                    lastRun != nullptr &&
-                    context.run->leftToRight() == lastRun->leftToRight() &&
+                if (!boxes.empty() && lastRun != nullptr &&
+                    (kSpacesAtVisualEnd ? boxes.back().direction == direction
+                                        : context.run->leftToRight() == lastRun->leftToRight()) &&
                     lastRun->placeholderStyle() == nullptr &&
                     context.run->placeholderStyle() == nullptr &&
-                    nearlyEqual(lastRun->heightMultiplier(),
-                                context.run->heightMultiplier()) &&
-                    lastRun->font() == context.run->font())
-                {
+                    nearlyEqual(lastRun->heightMultiplier(), context.run->heightMultiplier()) &&
+                    lastRun->font() == context.run->font()) {
                     auto& lastBox = boxes.back();
                     if (nearlyEqual(lastBox.rect.fTop, clip.fTop) &&
                         nearlyEqual(lastBox.rect.fBottom, clip.fBottom) &&
@@ -1657,37 +1766,24 @@ void TextLine::getRectsForRange(TextRange textRange0,
                 return mergedBoxes;
             };
 
-            if (!merge(clip)) {
-                boxes.emplace_back(clip, context.run->getTextDirection());
+            if (!merge(clip, boxDirection)) {
+                boxes.emplace_back(clip, boxDirection);
             }
-            if (!nearlyZero(trailingSpaces.width()) && !merge(trailingSpaces)) {
+            if (!nearlyZero(trailingSpaces.width()) &&
+                !merge(trailingSpaces, paragraphStyle.getTextDirection())) {
                 boxes.emplace_back(trailingSpaces, paragraphStyle.getTextDirection());
             }
-
-            if (rectWidthStyle == RectWidthStyle::kMax && !isLastLine()) {
-                // Align the very left/right box horizontally
-                auto lineStart = this->offset().fX;
-                auto lineEnd = this->offset().fX + this->width();
-                auto left = boxes[startBox];
-                auto right = boxes.back();
-                if (left.rect.fLeft > lineStart && left.direction == TextDirection::kRtl) {
-                    left.rect.fRight = left.rect.fLeft;
-                    left.rect.fLeft = 0;
-                    boxes.insert(boxes.begin() + startBox + 1, left);
-                }
-                if (right.direction == TextDirection::kLtr &&
-                    right.rect.fRight >= lineEnd &&
-                    right.rect.fRight < fOwner->widthWithTrailingSpaces()) {
-                    right.rect.fLeft = right.rect.fRight;
-                    right.rect.fRight = fOwner->widthWithTrailingSpaces();
-                    boxes.emplace_back(right);
-                }
+            if (!kSpacesAtVisualEnd) {
+                alignMaxBoxes();
             }
 
             return true;
         });
         return true;
     });
+    if (kSpacesAtVisualEnd) {
+        alignMaxBoxes();
+    }
     if (fOwner->getApplyRoundingHack()) {
         // Boxes before startBox belong to earlier lines of the same query and are already
         // rounded; rounding them again on every line makes the whole query O(lines^2)
@@ -1741,11 +1837,11 @@ PositionWithAffinity TextLine::getGlyphPositionAtCoordinate(SkScalar dx) {
                 SkScalar offsetX = this->offset().fX;
                 ClipContext context = context0;
 
-                // Correct the clip size because libtxt counts trailing spaces
-                if (run->leftToRight()) {
-                    context.clip.fRight += context.fExcludedTrailingSpaces; // extending clip to the right
-                } else {
-                    // Clip starts from 0; we cannot extend it to the left from that
+                // Correct the clip size because libtxt counts trailing spaces. They are only
+                // excluded in LTR paragraphs, where they sit at the right end of the line, also
+                // when they belong to an RTL run, so the clip is extended to the right
+                if (kSpacesAtVisualEnd || run->leftToRight()) {
+                    context.clip.fRight += context.fExcludedTrailingSpaces;
                 }
                 // However, we need to offset the clip
                 context.clip.offset(offsetX, 0.0f);
@@ -1755,7 +1851,33 @@ PositionWithAffinity TextLine::getGlyphPositionAtCoordinate(SkScalar dx) {
                     context.clip.fRight = dx;
                 }
 
+                const bool ltrParagraph =
+                        fOwner->paragraphStyle().getTextDirection() == TextDirection::kLtr;
+                const bool isTrailingSpace = kSpacesAtVisualEnd && this->ellipsis() == nullptr &&
+                                             this->hyphen() == nullptr &&
+                                             textRange.start >= fTextExcludingSpaces.end &&
+                                             fTextExcludingSpaces.end < fText.end;
+                const bool effectiveLtr = isTrailingSpace ? ltrParagraph : run->leftToRight();
+                TextRange hitRange = isTrailingSpace ? intersected(textRange, fText) : textRange;
+                if (isTrailingSpace && !hitRange.empty()) {
+                    // A line-final hard break has no width, so it cannot take the hit
+                    const Cluster& last = fOwner->cluster(fOwner->clusterIndex(hitRange.end - 1));
+                    if (last.isHardBreak()) {
+                        hitRange.end = std::max(hitRange.start, last.textRange().start);
+                    }
+                }
+                if (isTrailingSpace && hitRange.empty()) {
+                    return true;
+                }
+
                 if (dx <= context.clip.fLeft) {
+                    if (isTrailingSpace) {
+                        auto utf16Index =
+                                fOwner->getUTF16Index(effectiveLtr ? hitRange.start : hitRange.end);
+                        result = {SkToS32(utf16Index), effectiveLtr ? kDownstream : kUpstream};
+                        keepLooking = false;
+                        return false;
+                    }
                     // All the other runs are placed right of this one
                     auto utf16Index = fOwner->getUTF16Index(context.run->globalClusterIndex(context.pos));
                     if (run->leftToRight()) {
@@ -1778,6 +1900,12 @@ PositionWithAffinity TextLine::getGlyphPositionAtCoordinate(SkScalar dx) {
                 }
 
                 if (dx >= context.clip.fRight) {
+                    if (isTrailingSpace) {
+                        auto utf16Index =
+                                fOwner->getUTF16Index(effectiveLtr ? hitRange.end : hitRange.start);
+                        result = {SkToS32(utf16Index), effectiveLtr ? kUpstream : kDownstream};
+                        return true;
+                    }
                     // We have to keep looking ; just in case keep the last one as the closest
                     auto utf16Index = fOwner->getUTF16Index(context.run->globalClusterIndex(context.pos + context.size));
                     if (run->leftToRight()) {
@@ -1787,6 +1915,19 @@ PositionWithAffinity TextLine::getGlyphPositionAtCoordinate(SkScalar dx) {
                     }
                     // For RTL we go another way
                     return run->leftToRight();
+                }
+
+                if (isTrailingSpace && effectiveLtr != context.run->leftToRight()) {
+                    // Opposite-direction trailing spaces are visited one cluster at a time and
+                    // progress in paragraph direction rather than in their run's glyph order
+                    if ((dx < context.clip.centerX()) == effectiveLtr) {
+                        auto utf16Index = fOwner->getUTF16Index(hitRange.start);
+                        result = {SkToS32(utf16Index), kDownstream};
+                    } else {
+                        auto utf16Index = fOwner->getUTF16Index(hitRange.end);
+                        result = {SkToS32(utf16Index), kUpstream};
+                    }
+                    return keepLooking = false;
                 }
 
                 // So we found the run that contains our coordinates
