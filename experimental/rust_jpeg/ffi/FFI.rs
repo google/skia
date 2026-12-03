@@ -569,7 +569,7 @@ pub struct Reader {
     // slice or pointer is retained after a bridge method returns.
     incremental_decoder: Option<IncrementalJpegDecoder>,
     output_scale: Option<zune_jpeg::JpegScale>,
-    scaled_decoder: Option<zune_jpeg::ScaledJpegDecoder<GrowingJpegCursor>>,
+    scaled_decoder: Option<IncrementalJpegDecoder>,
     scaled_scanline_row: u32,
     raw_component_count: u32,
     raw_plane_info: [RawPlaneInfo; 4],
@@ -1179,17 +1179,23 @@ impl Reader {
             return DecodingResult::ParameterError;
         };
         if self.scaled_decoder.is_none() {
-            let decoder = zune_jpeg::JpegDecoder::new_with_options(
+            let mut decoder = zune_jpeg::JpegDecoder::new_with_options(
                 GrowingJpegCursor::new(Rc::clone(&self.raw_data)),
-                self.output_decoder_options(),
+                self.output_decoder_options().jpeg_set_scale(scale),
             );
-            let mut decoder = match decoder.into_scaled(scale) {
-                Ok(decoder) => decoder,
-                Err(error) if error.is_recoverable_eof() => {
+            if let Err(error) = decoder.decode_headers() {
+                if error.is_recoverable_eof() {
                     return DecodingResult::IncompleteInput;
                 }
-                Err(error) => return map_zune_error(&error),
-            };
+                return map_zune_error(&error);
+            }
+            if decoder.scaled_dimensions(scale).is_none() {
+                return match decoder.decode_scaled_into(scale, &mut []) {
+                    Ok(()) => DecodingResult::OtherError,
+                    Err(error) if error.is_recoverable_eof() => DecodingResult::IncompleteInput,
+                    Err(error) => map_zune_error(&error),
+                };
+            }
             // One-shot decoding retains legacy best effort. Growing incremental
             // and scanline reads must not finalize temporary EOF.
             decoder.set_incremental_mode(
@@ -1198,7 +1204,7 @@ impl Reader {
             self.scaled_decoder = Some(decoder);
         }
         let decoder = self.scaled_decoder.as_mut().unwrap();
-        let Some(length) = decoder.output_buffer_size() else {
+        let Some(length) = decoder.scaled_output_buffer_size(scale) else {
             return DecodingResult::MemoryError;
         };
         if length > MAX_DECODE_IMAGE_BYTES {
@@ -1251,10 +1257,16 @@ impl Reader {
     }
 
     pub fn output_height(&self) -> u32 {
-        self.scaled_decoder.as_ref().map_or_else(
-            || self.output_dimension(self.height),
-            |decoder| decoder.dimensions().1 as u32,
-        )
+        self.output_scale
+            .and_then(|scale| {
+                self.scaled_decoder
+                    .as_ref()
+                    .and_then(|decoder| decoder.scaled_dimensions(scale))
+            })
+            .map_or_else(
+                || self.output_dimension(self.height),
+                |(_, height)| height as u32,
+            )
     }
 
     fn output_denominator(&self) -> u32 {
@@ -1277,10 +1289,17 @@ impl Reader {
             PackedOutputFormat::Source => self.bytes_per_pixel,
             _ => return 0,
         };
-        let width = self.scaled_decoder.as_ref().map_or_else(
-            || self.output_dimension(self.width),
-            |decoder| decoder.dimensions().0 as u32,
-        );
+        let width = self
+            .output_scale
+            .and_then(|scale| {
+                self.scaled_decoder
+                    .as_ref()
+                    .and_then(|decoder| decoder.scaled_dimensions(scale))
+            })
+            .map_or_else(
+                || self.output_dimension(self.width),
+                |(width, _)| width as u32,
+            );
         width.checked_mul(bytes_per_pixel).unwrap_or(0)
     }
 
