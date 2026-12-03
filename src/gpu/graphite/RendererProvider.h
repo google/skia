@@ -153,8 +153,11 @@ public:
     // Circular arcs
     const Renderer* circularArc() const { return &fCircularArc; }
 
+#if defined(SK_SUPPORT_LEGACY_GRAPHITE_RRECT_BLUR)
     const Renderer* analyticBlur() const { return &fAnalyticBlur; }
+#else
     const Renderer* analyticRRectBlur() const { return &fAnalyticRRectBlur; }
+#endif
 
     // Iterate over all available Renderers to combine with specified paint combinations when
     // pre-compiling pipelines.
@@ -229,8 +232,11 @@ private:
     Renderer fNonAABoundsFill;
     Renderer fCircularArc;
 
+#if defined(SK_SUPPORT_LEGACY_GRAPHITE_RRECT_BLUR)
     Renderer fAnalyticBlur;
+#else
     Renderer fAnalyticRRectBlur;
+#endif
 
     Renderer fVertices[kVerticesCount];
     Renderer fMesh;

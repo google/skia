@@ -289,9 +289,15 @@ static const PipelineLabel kOldLabels[] = {
 /*  84 */ { -1, "RP((RGBA8+D24_S8 x4->1).rgba) + "
                 "CoverBoundsRenderStep[RegularCover] + "
                 "SolidColor SrcOver" },
+#if defined(SK_SUPPORT_LEGACY_GRAPHITE_RRECT_BLUR)
 /*  85 */ { -1, "RP((RGBA8+D24_S8 x4->1).rgba) + "
                 "AnalyticBlurRenderStep + "
                 "SolidColor SrcOver" },
+#else
+/*  85 */ { -1, "RP((RGBA8+D24_S8 x4->1).rgba) + "
+                "AnalyticRRectBlurRenderStep + "
+                "SolidColor SrcOver" },
+#endif
 /*  86 */ { -1, "RP((RGBA8+D24_S8 x4->1).rgba) + AnalyticRRectRenderStep + SolidColor SrcOver" },
 /*  87 */ { -1, "RP((RGBA8+D24_S8 x4->1).rgba) + "
                 "CoverBoundsRenderStep[NonAAFill] + "

@@ -13,8 +13,6 @@
 #include "src/gpu/graphite/Caps.h"
 #include "src/gpu/graphite/InternalDrawTypeFlags.h"
 #include "src/gpu/graphite/layout/UniformManager.h"
-#include "src/gpu/graphite/render/AnalyticBlurRenderStep.h"
-#include "src/gpu/graphite/render/AnalyticRRectBlurRenderStep.h"
 #include "src/gpu/graphite/render/AnalyticRRectRenderStep.h"
 #include "src/gpu/graphite/render/BitmapTextRenderStep.h"
 #include "src/gpu/graphite/render/CircularArcRenderStep.h"
@@ -39,6 +37,12 @@
 #if defined(SK_ENABLE_SPARSE_STRIPS)
 #include "src/gpu/graphite/render/EndCapRenderStep.h"
 #include "src/gpu/graphite/render/WideTileRenderStep.h"
+#endif
+
+#if defined(SK_SUPPORT_LEGACY_GRAPHITE_RRECT_BLUR)
+#include "src/gpu/graphite/render/AnalyticBlurRenderStep.h"
+#else
+#include "src/gpu/graphite/render/AnalyticRRectBlurRenderStep.h"
 #endif
 
 namespace skgpu::graphite {
@@ -173,12 +177,15 @@ RendererProvider::RendererProvider(const Caps* caps, StaticBufferManager* buffer
     initFromStep(&fCircularArc,
                  std::make_unique<CircularArcRenderStep>(layout, bufferManager),
                  DrawTypeFlags::kCircularArc);
+#if defined(SK_SUPPORT_LEGACY_GRAPHITE_RRECT_BLUR)
     initFromStep(&fAnalyticBlur,
                  std::make_unique<AnalyticBlurRenderStep>(layout),
                  DrawTypeFlags::kDropShadows);
+#else
     initFromStep(&fAnalyticRRectBlur,
                  std::make_unique<AnalyticRRectBlurRenderStep>(layout, bufferManager),
                  DrawTypeFlags::kDropShadows);
+#endif
 
     // vertices
     for (bool color : {false, true}) {

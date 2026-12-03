@@ -2280,10 +2280,13 @@ std::pair<const Renderer*, PathAtlas*> Device::chooseRenderer(const Transform& l
         } else {
             return {renderers->perEdgeAAQuad(), nullptr};
         }
+#if defined(SK_SUPPORT_LEGACY_GRAPHITE_RRECT_BLUR)
     } else if (geometry.isAnalyticBlur()) {
         return {renderers->analyticBlur(), nullptr};
+#else
     } else if (geometry.isAnalyticRRectBlur()) {
         return {renderers->analyticRRectBlur(), nullptr};
+#endif
     } else if (!geometry.isShape()) {
         // We must account for new Geometry types with specific Renderers
         return {nullptr, nullptr};
