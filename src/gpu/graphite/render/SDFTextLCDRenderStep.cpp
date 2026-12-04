@@ -65,11 +65,7 @@ SDFTextLCDRenderStep::SDFTextLCDRenderStep(Layout layout)
                                              | Flags::kAppendInstances
                                              | Flags::kAllowsSelfIntersection,
                      /*uniforms=*/{{"maskToDevice", SkSLType::kFloat4x4},
-#if defined(SK_USE_SHADER_FOR_INVERSE_M33_GRAPHITE)
-                                   {"localToDevice", SkSLType::kFloat3x3},
-#else
                                    {"deviceToLocal", SkSLType::kFloat3x3},
-#endif
                                    {"atlasSizeInv", SkSLType::kFloat2},
                                    {"pixelGeometryDelta", SkSLType::kHalf2},
                                    {"gammaParams", SkSLType::kHalf4}},
@@ -98,11 +94,7 @@ std::string SDFTextLCDRenderStep::vertexSkSL(const RootNodesInfo&) const {
     return "texIndex = half(indexAndFlags.x);"
            "float4 devPosition = text_vertex_fn(float2(sk_VertexID >> 1, sk_VertexID & 1), "
                                                "maskToDevice, "
-#if defined(SK_USE_SHADER_FOR_INVERSE_M33_GRAPHITE)
-                                               "inverse(localToDevice), "
-#else
                                                "deviceToLocal, "
-#endif
                                                "atlasSizeInv, "
                                                "float2(size), "
                                                "float2(uvPos), "
@@ -186,11 +178,7 @@ void SDFTextLCDRenderStep::writeUniformsAndTextures(const DrawParams& params,
     // TODO(b/307766179): Similarly, we should discard the device-to-local matrix uniform value (and
     // just set identity) if the paint doesn't actually require local coords.
     gatherer->write(subRunData.maskToDevice());
-#if defined(SK_USE_SHADER_FOR_INVERSE_M33_GRAPHITE)
-    gatherer->write(params.transform().matrix().asM33()); // local-to-device
-#else
     gatherer->write(params.transform().inverseM33().value_or(SkMatrix::I())); // device-to-local
-#endif
     SkV2 atlasDimensionsInverse = {1.f/proxies[0]->dimensions().width(),
                                    1.f/proxies[0]->dimensions().height()};
     gatherer->write(atlasDimensionsInverse);
