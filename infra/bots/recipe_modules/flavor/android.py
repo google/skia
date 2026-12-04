@@ -61,7 +61,6 @@ class AndroidFlavor(default.DefaultFlavor):
     self.use_performance_governor_for_dm = [
       'Pixel3a',
       'Pixel4',
-      'Pixel4a',
       'Wembley',
       'Pixel6',
       'Pixel7',
