@@ -7,9 +7,13 @@
  */
 
 #include "include/core/SkBitmap.h"
+#include "include/core/SkCanvas.h"
 #include "include/core/SkClipOp.h"
+#include "include/core/SkColor.h"
 #include "include/core/SkColorSpace.h"
+#include "include/core/SkImageInfo.h"
 #include "include/core/SkMatrix.h"
+#include "include/core/SkPaint.h"
 #include "include/core/SkPath.h"
 #include "include/core/SkPathBuilder.h"
 #include "include/core/SkPathTypes.h"
@@ -21,6 +25,7 @@
 #include "include/core/SkScalar.h"
 #include "include/core/SkShader.h"
 #include "include/core/SkString.h"
+#include "include/core/SkSurface.h"
 #include "include/core/SkSurfaceProps.h"
 #include "include/core/SkTypes.h"
 #include "include/gpu/ganesh/GrContextOptions.h"
@@ -2289,3 +2294,167 @@ DEF_GANESH_TEST_FOR_RENDERING_CONTEXTS(ClipStack_MixedAA, r, ctxInfo,
     REPORTER_ASSERT(r, !leak, "AA draw leaked beyond non-AA clip");
 #endif
 }
+
+#if !defined(SK_GANESH_LEGACY_FRACTIONAL_NONAA_CLIP_RECT)
+// Verifies that draws clipped by both a stencil-masked concave path and a fractional non-AA
+// clipRect (or subpixel AA bloat) do not sample stale stencil clip bits outside scissorBounds.
+// Addresses crbug.com/586384038.
+DEF_GANESH_TEST_FOR_RENDERING_CONTEXTS(ClipStack_StencilMaskScissor,
+                                       r,
+                                       ctxInfo,
+                                       CtsEnforcement::kNextRelease) {
+    GrDirectContext* dContext = ctxInfo.directContext();
+    if (dContext->priv().caps()->supportsProtectedContent() ||
+        dContext->priv().caps()->avoidStencilBuffers()) {
+        return;
+    }
+
+    // Exceed 128x128 so concave clip paths use the stencil buffer rather than the path atlas.
+    constexpr int kW = 200, kH = 150;
+    const SkImageInfo ii = SkImageInfo::Make({kW, kH}, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
+
+    // Concave L-shape for priming the stencil clip. Sets bits to 1 in [0,200)x[0,150) except for
+    // a notched corner at [150,200)x[0,10).
+    const SkPath staleStencilClip = SkPath::Polygon(
+            {{{0, 0}, {150, 0}, {150, 10}, {200, 10}, {200, 150}, {0, 150}}}, /*isClosed=*/true);
+    // Concave C-shape for clipping test draws. Sets bits to 1 in [0,200)x[0,150) except for
+    // a cutout at [2,200)x[2,75).
+    const SkPath targetClip = SkPath::Polygon(
+            {{{0, 0}, {200, 0}, {200, 2}, {2, 2}, {2, 75}, {200, 75}, {200, 150}, {0, 150}}},
+            /*isClosed=*/true);
+
+    // Primes stencil clip bits to 1 via `staleStencilClip`, resets color, then performs a white
+    // draw via `drawClipped` which is clipped under `targetClip`.
+    auto renderWithStaleStencil = [&](int samples, uint32_t flags, bool aa, auto&& drawClipped) {
+        SkSurfaceProps props(flags, kUnknown_SkPixelGeometry);
+        auto surface = SkSurfaces::RenderTarget(
+                dContext, skgpu::Budgeted::kYes, ii, samples, kTopLeft_GrSurfaceOrigin, &props);
+        REPORTER_ASSERT(r, surface);
+        SkBitmap actual;
+        if (!surface) {
+            return actual;
+        }
+
+        SkPaint white, black;
+        white.setColor(SK_ColorWHITE);
+        white.setAntiAlias(aa);
+        black.setColor(SK_ColorBLACK);
+        black.setAntiAlias(aa);
+
+        SkCanvas* canvas = surface->getCanvas();
+        canvas->clear(SK_ColorBLACK);
+        canvas->save();
+        canvas->clipPath(staleStencilClip, SkClipOp::kIntersect, aa);
+        canvas->drawRect(SkRect::MakeWH(kW, kH), white);
+        canvas->restore();
+        // Leave 1px uncovered on the right so the black reset isn't elided by fullscreen-clear
+        // discard, keeping `staleStencilClip`'s stencil bits live in the render pass.
+        canvas->drawRect(SkRect::MakeWH(kW - 1, kH), black);
+
+        canvas->save();
+        canvas->clipPath(targetClip, SkClipOp::kIntersect, aa);
+        drawClipped(canvas, white);
+        canvas->restore();
+
+        actual.allocPixels(ii);
+        REPORTER_ASSERT(r, surface->readPixels(actual, 0, 0));
+        return actual;
+    };
+
+    // Draws an RRect which is clipped by `targetClip` + non-AA `fractionalClipRect` and checks the
+    // fringe and true edge in the cutout (y=40) and interior (y=100).
+    auto testNonAARect = [&](const char* label,
+                             int samples,
+                             uint32_t flags,
+                             const SkRect& fractionalClipRect,
+                             bool aa) {
+        skiatest::ReporterContext subtest(r, SkString(label));
+        SkBitmap actual =
+                renderWithStaleStencil(samples, flags, aa, [&](SkCanvas* c, const SkPaint& paint) {
+                    // After clip, rrect spans the cutout and bottom interior of C-shaped targetClip
+                    c->clipRect(fractionalClipRect, SkClipOp::kIntersect, /*doAntiAlias=*/false);
+                    c->drawRRect(SkRRect::MakeRectXY({90, 0, 120, 150}, 4, 4), paint);
+                });
+        if (actual.empty()) {
+            return;
+        }
+        const SkIRect rounded = fractionalClipRect.round();
+        // Key: <L/R fringe/inclusive edge of clipRect, cutout/interior of targetClip>
+        REPORTER_ASSERT(
+                r, actual.getColor(rounded.fLeft - 1, 40) == SK_ColorBLACK);  // L fringe, cutout
+        REPORTER_ASSERT(r,
+                        actual.getColor(rounded.fRight, 40) == SK_ColorBLACK);  // R fringe, cutout
+        REPORTER_ASSERT(
+                r, actual.getColor(rounded.fLeft - 1, 100) == SK_ColorBLACK);  // L fringe, interior
+        REPORTER_ASSERT(
+                r, actual.getColor(rounded.fRight, 100) == SK_ColorBLACK);  // R fringe, interior
+        REPORTER_ASSERT(r, actual.getColor(rounded.fLeft, 40) == SK_ColorBLACK);  // L edge, cutout
+        REPORTER_ASSERT(r,
+                        actual.getColor(rounded.fLeft, 100) == SK_ColorWHITE);  // L edge, interior
+    };
+
+    // 1) Fractional non-AA clip rect under fForceAA (DMSAA and 4x MSAA) must not clip AA ops to
+    // fractional bounds.
+    const SkRect kFracRect = {100.6f, 5.6f, 102.4f, 144.4f};
+    testNonAARect("dmsaa-aa-draw", 0, SkSurfaceProps::kDynamicMSAA_Flag, kFracRect, true);
+    if (dContext->maxSurfaceSampleCountForColorType(kRGBA_8888_SkColorType) >= 4) {
+        testNonAARect("msaa4-aa-draw", 4, 0, kFracRect, true);
+    }
+
+    // 2) Fractional non-AA clip rect with single-sampling must clip to the snapped integer rect
+    // (100.5f -> 101).
+    testNonAARect("single-sample-half-px", 0, 0, {100.5f, 6.f, 105.f, 144.f}, false);
+
+    // 3) Subpixel (<1px) AA drawRect under DMSAA must still be scissored so hairline vertex bloat
+    // reaching x=99 cannot test stale stencil bits.
+    {
+        skiatest::ReporterContext subtest(r, SkString("dmsaa-subpixel-draw"));
+        SkBitmap actual =
+                renderWithStaleStencil(0,
+                                       SkSurfaceProps::kDynamicMSAA_Flag,
+                                       /*aa=*/true,
+                                       [](SkCanvas* c, const SkPaint& paint) {
+                                           // Subpixel hairline spans the cutout and bottom
+                                           // interior of C-shaped targetClip
+                                           c->drawRect({100.01f, 20.f, 100.49f, 120.f}, paint);
+                                       });
+        if (!actual.empty()) {
+            // Key: <fringe/inside of hairline rect, cutout/interior of targetClip>
+            REPORTER_ASSERT(r, actual.getColor(99, 40) == SK_ColorBLACK);    // left fringe, cutout
+            REPORTER_ASSERT(r, actual.getColor(100, 40) == SK_ColorBLACK);   // inside, cutout
+            REPORTER_ASSERT(r, SkColorGetR(actual.getColor(100, 100)) > 0);  // inside, interior
+        }
+    }
+
+    // 4) Non-AA, non-axis-aligned (rotated) clip rect must not be snapped to outerBounds() in
+    // clipToShape() (isSnappedNonAARect() is false), and must still respect the stencil clip.
+    for (bool dmsaa : {false, true}) {
+        skiatest::ReporterContext subtest(
+                r, SkString(dmsaa ? "dmsaa-rotated-non-aa-rect" : "single-sample-rotated-non-aa"));
+        SkBitmap actual = renderWithStaleStencil(
+                0,
+                dmsaa ? SkSurfaceProps::kDynamicMSAA_Flag : 0,
+                /*aa=*/dmsaa,
+                [](SkCanvas* c, const SkPaint& paint) {
+                    // Rotated 45 deg around (100, 85); outerBounds is [68, 53, 132, 117],
+                    // spanning both the cutout (y < 75) and interior (y >= 75) of C-shaped
+                    // targetClip.
+                    c->translate(100.f, 85.f);
+                    c->rotate(45.f);
+                    c->clipRect({-10.f, -35.f, 10.f, 35.f},
+                                SkClipOp::kIntersect,
+                                /*doAntiAlias=*/false);
+                    c->drawRRect(SkRRect::MakeRectXY({-40.f, -40.f, 40.f, 40.f}, 4, 4), paint);
+                });
+        if (!actual.empty()) {
+            // Key: <outside/inside of rotated clipRect, cutout/interior of targetClip>
+            REPORTER_ASSERT(r, actual.getColor(115, 65) == SK_ColorBLACK);  // inside, cutout
+            // Catch unwanted snapping of rotated rect to axis-aligned outerBounds
+            REPORTER_ASSERT(r, actual.getColor(90, 95) == SK_ColorWHITE);    // inside, interior
+            REPORTER_ASSERT(r, actual.getColor(120, 105) == SK_ColorBLACK);  // outside, interior
+            // Catch stencil leak at fringe of outerBounds
+            REPORTER_ASSERT(r, actual.getColor(117, 52) == SK_ColorBLACK);  // outside, cutout
+        }
+    }
+}
+#endif
