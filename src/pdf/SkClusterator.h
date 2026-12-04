@@ -7,8 +7,10 @@
 #ifndef SkClusterator_DEFINED
 #define SkClusterator_DEFINED
 
-#include <cstdint>
 #include "include/private/SkOnlyStackAllocatable.h"
+#include "include/private/SkTArray.h"
+
+#include <cstdint>
 
 namespace sktext {
 class GlyphRun;
@@ -39,11 +41,29 @@ public:
     Cluster next();
 
 private:
-    uint32_t const * const fClusters;
-    char const * const fUtf8Text;
+    enum class Order : uint8_t {
+        kNonDecreasing,
+        kNonIncreasing,
+        kUnordered,
+    };
+
+    struct Analysis {
+        skia_private::TArray<uint32_t> fSortedClusters;
+        bool fReversedChars = false;
+        Order fOrder = Order::kNonDecreasing;
+    };
+
+    SkClusterator(const sktext::GlyphRun& run, Analysis analysis);
+    static Analysis Analyze(const uint32_t* clusters, uint32_t glyphCount);
+
+    uint32_t const* const fClusters;
+    char const* const fUtf8Text;
+    // Populated only when fOrder == Order::kUnordered (sorted, deduplicated).
+    skia_private::TArray<uint32_t> const fSortedClusters;
     uint32_t const fGlyphCount;
     uint32_t const fTextByteLength;
-    bool const fReversedChars;
     uint32_t fCurrentGlyphIndex = 0;
+    bool const fReversedChars;
+    Order const fOrder;
 };
 #endif  // SkClusterator_DEFINED

@@ -37,6 +37,7 @@
 #include "include/effects/SkPerlinNoiseShader.h"
 #include "include/private/SkDebug.h"
 #include "include/private/SkFloatingPoint.h"
+#include "include/private/SkTArray.h"
 #include "include/private/SkTo.h"
 #include "include/utils/SkParsePath.h"
 #include "src/core/SkImageFilterTypes.h"
@@ -429,49 +430,238 @@ static sktext::GlyphRun make_run(size_t len, const SkGlyphID* glyphs, SkPoint* p
 
 DEF_TEST(SkPDF_Clusterator, reporter) {
     SkFont font = ToolUtils::DefaultFont();
-    {
-        constexpr unsigned len = 11;
-        const uint32_t clusters[len] = { 3, 2, 2, 1, 0, 4, 4, 7, 6, 6, 5 };
-        const SkGlyphID glyphs[len] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
-        SkPoint pos[len] = {{0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0},
-                                  {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}};
-        const char text[] = "abcdefgh";
-        sktext::GlyphRun run = make_run(len, glyphs, pos, font, clusters, strlen(text), text);
+    constexpr SkClusterator::Cluster kEnd = {
+        .fUtf8Text = nullptr,
+        .fTextByteLength = 0,
+        .fGlyphIndex = 0,
+        .fGlyphCount = 0,
+    };
+
+    auto checkRun = [&](const char* name,
+                        const char* text,
+                        size_t textByteLength,
+                        SkSpan<const uint32_t> clusters,
+                        bool expectedReversed,
+                        SkSpan<const SkClusterator::Cluster> expectations) {
+        skiatest::ReporterContext ctx(reporter, SkString(name));
+        skia_private::TArray<SkGlyphID> glyphs;
+        skia_private::TArray<SkPoint> pos;
+        glyphs.reserve_exact(SkToInt(clusters.size()));
+        pos.reserve_exact(SkToInt(clusters.size()));
+        for (size_t i = 0; i < clusters.size(); ++i) {
+            glyphs.push_back(SkTo<SkGlyphID>((i % 100) + 1));
+            pos.push_back({0, 0});
+        }
+        sktext::GlyphRun run = make_run(clusters.size(), glyphs.data(), pos.data(), font,
+                                        clusters.data(), textByteLength, text);
         SkClusterator clusterator(run);
-        SkClusterator::Cluster expectations[] = {
-            {&text[3], 1, 0, 1},
-            {&text[2], 1, 1, 2},
-            {&text[1], 1, 3, 1},
-            {&text[0], 1, 4, 1},
-            {&text[4], 1, 5, 2},
-            {&text[7], 1, 7, 1},
-            {&text[6], 1, 8, 2},
-            {&text[5], 1, 10, 1},
-            {nullptr, 0, 0, 0},
+        REPORTER_ASSERT(reporter, clusterator.reversedChars() == expectedReversed);
+        for (size_t i = 0; i < expectations.size(); ++i) {
+            skiatest::ReporterContext itemCtx(reporter, SkStringPrintf("cluster %zu", i));
+            SkClusterator::Cluster got = clusterator.next();
+            REPORTER_ASSERT(reporter, got == expectations[i]);
+            if (!(got == expectations[i])) {
+                break;
+            }
+        }
+    };
+
+    {
+        const char text[] = "abcdefgh";
+        const uint32_t clusters[] = {3, 2, 2, 1, 0, 4, 4, 7, 6, 6, 5};
+        const SkClusterator::Cluster expectations[] = {
+            {.fUtf8Text = &text[3], .fTextByteLength = 1, .fGlyphIndex = 0,  .fGlyphCount = 1},
+            {.fUtf8Text = &text[2], .fTextByteLength = 1, .fGlyphIndex = 1,  .fGlyphCount = 2},
+            {.fUtf8Text = &text[1], .fTextByteLength = 1, .fGlyphIndex = 3,  .fGlyphCount = 1},
+            {.fUtf8Text = &text[0], .fTextByteLength = 1, .fGlyphIndex = 4,  .fGlyphCount = 1},
+            {.fUtf8Text = &text[4], .fTextByteLength = 1, .fGlyphIndex = 5,  .fGlyphCount = 2},
+            {.fUtf8Text = &text[7], .fTextByteLength = 1, .fGlyphIndex = 7,  .fGlyphCount = 1},
+            {.fUtf8Text = &text[6], .fTextByteLength = 1, .fGlyphIndex = 8,  .fGlyphCount = 2},
+            {.fUtf8Text = &text[5], .fTextByteLength = 1, .fGlyphIndex = 10, .fGlyphCount = 1},
+            kEnd,
         };
-        for (const auto& expectation : expectations) {
-            REPORTER_ASSERT(reporter, clusterator.next() == expectation);
+        checkRun("unordered_bidi", text, strlen(text), clusters, false, expectations);
+    }
+    {
+        // Unordered clusters with multi-byte gaps to verify upper_bound computes exact spans.
+        const char text[] = "abcdefgh";
+        const uint32_t clusters[] = {4, 1, 0, 7};
+        const SkClusterator::Cluster expectations[] = {
+            {.fUtf8Text = &text[4], .fTextByteLength = 3, .fGlyphIndex = 0, .fGlyphCount = 1},
+            {.fUtf8Text = &text[1], .fTextByteLength = 3, .fGlyphIndex = 1, .fGlyphCount = 1},
+            {.fUtf8Text = &text[0], .fTextByteLength = 1, .fGlyphIndex = 2, .fGlyphCount = 1},
+            {.fUtf8Text = &text[7], .fTextByteLength = 1, .fGlyphIndex = 3, .fGlyphCount = 1},
+            kEnd,
+        };
+        checkRun("unordered_wide_gaps", text, strlen(text), clusters, false, expectations);
+    }
+    {
+        const char text[] = "Ha\xCC\x8A" "llo";
+        const uint32_t clusters[] = {0, 1, 4, 5, 6};
+        const SkClusterator::Cluster expectations[] = {
+            {.fUtf8Text = &text[0], .fTextByteLength = 1, .fGlyphIndex = 0, .fGlyphCount = 1},
+            {.fUtf8Text = &text[1], .fTextByteLength = 3, .fGlyphIndex = 1, .fGlyphCount = 1},
+            {.fUtf8Text = &text[4], .fTextByteLength = 1, .fGlyphIndex = 2, .fGlyphCount = 1},
+            {.fUtf8Text = &text[5], .fTextByteLength = 1, .fGlyphIndex = 3, .fGlyphCount = 1},
+            {.fUtf8Text = &text[6], .fTextByteLength = 1, .fGlyphIndex = 4, .fGlyphCount = 1},
+            kEnd,
+        };
+        checkRun("ltr_simple", text, strlen(text), clusters, false, expectations);
+    }
+    {
+        // Monotonically non-decreasing (LTR) with duplicate clusters.
+        const char text[] = "Ha\xCC\x8A" "llo";
+        const uint32_t clusters[] = {0, 0, 1, 4, 4, 4};
+        const SkClusterator::Cluster expectations[] = {
+            {.fUtf8Text = &text[0], .fTextByteLength = 1, .fGlyphIndex = 0, .fGlyphCount = 2},
+            {.fUtf8Text = &text[1], .fTextByteLength = 3, .fGlyphIndex = 2, .fGlyphCount = 1},
+            {.fUtf8Text = &text[4], .fTextByteLength = 3, .fGlyphIndex = 3, .fGlyphCount = 3},
+            kEnd,
+        };
+        checkRun("ltr_duplicates", text, strlen(text), clusters, false, expectations);
+    }
+    {
+        // Monotonically non-increasing to zero (RTL ReversedChars) with duplicate clusters.
+        const char text[] = "Ha\xCC\x8A" "llo";
+        const uint32_t clusters[] = {6, 5, 5, 4, 1, 0, 0};
+        const SkClusterator::Cluster expectations[] = {
+            {.fUtf8Text = &text[6], .fTextByteLength = 1, .fGlyphIndex = 0, .fGlyphCount = 1},
+            {.fUtf8Text = &text[5], .fTextByteLength = 1, .fGlyphIndex = 1, .fGlyphCount = 2},
+            {.fUtf8Text = &text[4], .fTextByteLength = 1, .fGlyphIndex = 3, .fGlyphCount = 1},
+            {.fUtf8Text = &text[1], .fTextByteLength = 3, .fGlyphIndex = 4, .fGlyphCount = 1},
+            {.fUtf8Text = &text[0], .fTextByteLength = 1, .fGlyphIndex = 5, .fGlyphCount = 2},
+            kEnd,
+        };
+        checkRun("rtl_duplicates", text, strlen(text), clusters, true, expectations);
+    }
+    {
+        // Monotonically non-increasing not ending at zero (not ReversedChars).
+        const char text[] = "abcdefg";
+        const uint32_t clusters[] = {6, 4, 1};
+        const SkClusterator::Cluster expectations[] = {
+            {.fUtf8Text = &text[6], .fTextByteLength = 1, .fGlyphIndex = 0, .fGlyphCount = 1},
+            {.fUtf8Text = &text[4], .fTextByteLength = 2, .fGlyphIndex = 1, .fGlyphCount = 1},
+            {.fUtf8Text = &text[1], .fTextByteLength = 3, .fGlyphIndex = 2, .fGlyphCount = 1},
+            kEnd,
+        };
+        checkRun("non_increasing_nonzero_end", text, strlen(text), clusters, false, expectations);
+    }
+    {
+        // All-equal clusters.
+        const char text[] = "abc";
+        const uint32_t clusters[] = {0, 0, 0};
+        const SkClusterator::Cluster expectations[] = {
+            {.fUtf8Text = &text[0], .fTextByteLength = 3, .fGlyphIndex = 0, .fGlyphCount = 3},
+            kEnd,
+        };
+        checkRun("all_equal", text, strlen(text), clusters, false, expectations);
+    }
+    {
+        // Cluster offsets >= fTextByteLength clamp both clusterStart and clusterEnd to
+        // fTextByteLength across all three ordering paths without underflow or OOB pointers.
+        const char text[] = "abcde";
+        const size_t textLen = strlen(text);
+        {
+            const uint32_t clusters[] = {0, 2, 5};
+            const SkClusterator::Cluster expectations[] = {
+                {.fUtf8Text = &text[0], .fTextByteLength = 2, .fGlyphIndex = 0, .fGlyphCount = 1},
+                {.fUtf8Text = &text[2], .fTextByteLength = 3, .fGlyphIndex = 1, .fGlyphCount = 1},
+                {.fUtf8Text = &text[5], .fTextByteLength = 0, .fGlyphIndex = 2, .fGlyphCount = 1},
+                kEnd,
+            };
+            checkRun("clamp_eq_ltr", text, textLen, clusters, false, expectations);
+        }
+        {
+            const uint32_t clusters[] = {5, 2, 0};
+            const SkClusterator::Cluster expectations[] = {
+                {.fUtf8Text = &text[5], .fTextByteLength = 0, .fGlyphIndex = 0, .fGlyphCount = 1},
+                {.fUtf8Text = &text[2], .fTextByteLength = 3, .fGlyphIndex = 1, .fGlyphCount = 1},
+                {.fUtf8Text = &text[0], .fTextByteLength = 2, .fGlyphIndex = 2, .fGlyphCount = 1},
+                kEnd,
+            };
+            checkRun("clamp_eq_rtl", text, textLen, clusters, true, expectations);
+        }
+        {
+            const uint32_t clusters[] = {2, 0, 5};
+            const SkClusterator::Cluster expectations[] = {
+                {.fUtf8Text = &text[2], .fTextByteLength = 3, .fGlyphIndex = 0, .fGlyphCount = 1},
+                {.fUtf8Text = &text[0], .fTextByteLength = 2, .fGlyphIndex = 1, .fGlyphCount = 1},
+                {.fUtf8Text = &text[5], .fTextByteLength = 0, .fGlyphIndex = 2, .fGlyphCount = 1},
+                kEnd,
+            };
+            checkRun("clamp_eq_unordered", text, textLen, clusters, false, expectations);
+        }
+        {
+            const uint32_t clusters[] = {0, 2, 10};
+            const SkClusterator::Cluster expectations[] = {
+                {.fUtf8Text = &text[0], .fTextByteLength = 2, .fGlyphIndex = 0, .fGlyphCount = 1},
+                {.fUtf8Text = &text[2], .fTextByteLength = 3, .fGlyphIndex = 1, .fGlyphCount = 1},
+                {.fUtf8Text = &text[5], .fTextByteLength = 0, .fGlyphIndex = 2, .fGlyphCount = 1},
+                kEnd,
+            };
+            checkRun("clamp_gt_ltr", text, textLen, clusters, false, expectations);
+        }
+        {
+            const uint32_t clusters[] = {10, 2, 0};
+            const SkClusterator::Cluster expectations[] = {
+                {.fUtf8Text = &text[5], .fTextByteLength = 0, .fGlyphIndex = 0, .fGlyphCount = 1},
+                {.fUtf8Text = &text[2], .fTextByteLength = 3, .fGlyphIndex = 1, .fGlyphCount = 1},
+                {.fUtf8Text = &text[0], .fTextByteLength = 2, .fGlyphIndex = 2, .fGlyphCount = 1},
+                kEnd,
+            };
+            checkRun("clamp_gt_rtl", text, textLen, clusters, true, expectations);
+        }
+        {
+            const uint32_t clusters[] = {2, 0, 10};
+            const SkClusterator::Cluster expectations[] = {
+                {.fUtf8Text = &text[2], .fTextByteLength = 3, .fGlyphIndex = 0, .fGlyphCount = 1},
+                {.fUtf8Text = &text[0], .fTextByteLength = 2, .fGlyphIndex = 1, .fGlyphCount = 1},
+                {.fUtf8Text = &text[5], .fTextByteLength = 0, .fGlyphIndex = 2, .fGlyphCount = 1},
+                kEnd,
+            };
+            checkRun("clamp_gt_unordered", text, textLen, clusters, false, expectations);
         }
     }
     {
-        constexpr unsigned len = 5;
-        const uint32_t clusters[len] = { 0, 1, 4, 5, 6 };
-        const SkGlyphID glyphs[len] = { 43, 167, 79, 79, 82, };
-        SkPoint pos[len] = {{0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}};
-        const char text[] = "Ha\xCC\x8A" "llo";
-        sktext::GlyphRun run = make_run(len, glyphs, pos, font, clusters, strlen(text), text);
-        SkClusterator clusterator(run);
-        SkClusterator::Cluster expectations[] = {
-            {&text[0], 1, 0, 1},
-            {&text[1], 3, 1, 1},
-            {&text[4], 1, 2, 1},
-            {&text[5], 1, 3, 1},
-            {&text[6], 1, 4, 1},
-            {nullptr, 0, 0, 0},
-        };
-        for (const auto& expectation : expectations) {
-            REPORTER_ASSERT(reporter, clusterator.next() == expectation);
+        // Large LTR, RTL, and unordered runs covering all three ordering paths.
+        constexpr size_t len = 2000;
+        SkString text(len);
+        memset(text.data(), 'a', len);
+        skia_private::TArray<uint32_t> ltr, rtl, unordered;
+        skia_private::TArray<SkClusterator::Cluster> ltrExp, rtlExp, unordExp;
+        ltr.reserve_exact(SkToInt(len));
+        rtl.reserve_exact(SkToInt(len));
+        unordered.reserve_exact(SkToInt(len));
+        ltrExp.reserve_exact(SkToInt(len + 1));
+        rtlExp.reserve_exact(SkToInt(len + 1));
+        unordExp.reserve_exact(SkToInt(len + 1));
+        for (size_t i = 0; i < len; ++i) {
+            uint32_t idx = SkToU32(i);
+            uint32_t rtlCluster = SkToU32(len - 1 - i);
+            uint32_t unordCluster = SkToU32(((i / 10) * 10) + (9 - (i % 10)));
+            ltr.push_back(idx);
+            rtl.push_back(rtlCluster);
+            unordered.push_back(unordCluster);
+            ltrExp.push_back({.fUtf8Text = &text[idx],
+                              .fTextByteLength = 1,
+                              .fGlyphIndex = idx,
+                              .fGlyphCount = 1});
+            rtlExp.push_back({.fUtf8Text = &text[rtlCluster],
+                              .fTextByteLength = 1,
+                              .fGlyphIndex = idx,
+                              .fGlyphCount = 1});
+            unordExp.push_back({.fUtf8Text = &text[unordCluster],
+                                .fTextByteLength = 1,
+                                .fGlyphIndex = idx,
+                                .fGlyphCount = 1});
         }
+        ltrExp.push_back(kEnd);
+        rtlExp.push_back(kEnd);
+        unordExp.push_back(kEnd);
+
+        checkRun("large_ltr", text.c_str(), text.size(), ltr, false, ltrExp);
+        checkRun("large_rtl", text.c_str(), text.size(), rtl, true, rtlExp);
+        checkRun("large_unordered", text.c_str(), text.size(), unordered, false, unordExp);
     }
 }
 
