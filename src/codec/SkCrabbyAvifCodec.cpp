@@ -18,14 +18,20 @@
 #include "include/core/SkStream.h"
 #include "include/core/SkTypes.h"
 #include "include/private/SkGainmapInfo.h"
-#include "include/private/SkMutex.h"
+#include "include/private/SkSemaphore.h"
 #include "modules/skcms/skcms.h"
 #include "src/codec/SkCodecPriv.h"
+#include "src/core/SkNoDestructor.h"
 #include "src/core/SkStreamPriv.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <utility>
+
+#if defined(SK_BUILD_FOR_ANDROID_FRAMEWORK)
+#include "cutils/properties.h"
+#endif  // defined(SK_BUILD_FOR_ANDROID_FRAMEWORK)
 
 #include "avif/avif.h"
 #include "avif/libavif_compat.h"
@@ -134,6 +140,21 @@ SkEncodedOrigin ComputeSkEncodedOrigin(const crabbyavif::avifImage& image) {
     };
     return kAxisAngleToSkEncodedOrigin[axis + 1][angle];
 }
+
+class ScopedSemaphoreAcquire {
+public:
+    explicit ScopedSemaphoreAcquire(SkSemaphore& semaphore) : fSemaphore(semaphore) {
+        fSemaphore.wait();
+    }
+
+    ~ScopedSemaphoreAcquire() { fSemaphore.signal(); }
+
+    ScopedSemaphoreAcquire(const ScopedSemaphoreAcquire&) = delete;
+    ScopedSemaphoreAcquire& operator=(const ScopedSemaphoreAcquire&) = delete;
+
+private:
+    SkSemaphore& fSemaphore;
+};
 
 }  // namespace
 
@@ -395,12 +416,19 @@ SkCodec::Result SkCrabbyAvifCodec::onGetPixels(const SkImageInfo& dstInfo,
                                                size_t dstRowBytes,
                                                const Options& options,
                                                int* rowsDecoded) {
-    // Creating multiple MediaCodec instances can lead to binder starvation
-    // issues (e.g. b/447869238) on Android. Guard access to this function with
-    // a static lock so that a single app process can only create one MediaCodec
-    // instance at a time.
-    static SkMutex mutex;
-    SkAutoMutexExclusive lock(mutex);
+    // Bound concurrent decodes per process to avoid MediaCodec instance and
+    // resource exhaustion (e.g. b/447869238) while permitting limited
+    // parallelism.
+    constexpr int32_t kDefaultMaxConcurrentDecodes = 2;
+#if defined(SK_BUILD_FOR_ANDROID_FRAMEWORK)
+    static SkNoDestructor<SkSemaphore> semaphore(
+            std::max<int32_t>(1,
+                              property_get_int32("media.crabbyavif.max_concurrent_decodes",
+                                                 kDefaultMaxConcurrentDecodes)));
+#else
+    static SkNoDestructor<SkSemaphore> semaphore(kDefaultMaxConcurrentDecodes);
+#endif
+    ScopedSemaphoreAcquire acquire(*semaphore);
     switch (dstInfo.colorType()) {
         case kRGBA_8888_SkColorType:
         case kBGRA_8888_SkColorType:
