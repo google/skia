@@ -593,8 +593,12 @@ enum TruncateStops {
 void truncateToStopInterpolating(SkScalar zeroRadiusStop,
                                  std::vector<D2D1_GRADIENT_STOP>& stops,
                                  TruncateStops truncateStops) {
+    // A cut on the truncated edge itself is a no-op, and there the bound search below returns
+    // begin() or end(), so the interpolation would read outside the stops
     if (stops.size() <= 1u ||
-        zeroRadiusStop < stops.front().position || stops.back().position < zeroRadiusStop) {
+        !(stops.front().position <= zeroRadiusStop && zeroRadiusStop <= stops.back().position) ||
+        zeroRadiusStop ==
+                (truncateStops == TruncateStart ? stops.front().position : stops.back().position)) {
         return;
     }
 

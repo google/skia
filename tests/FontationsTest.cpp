@@ -5,9 +5,13 @@
  * found in the LICENSE file.
  */
 
+#include "include/core/SkBitmap.h"
+#include "include/core/SkCanvas.h"
+#include "include/core/SkColor.h"
 #include "include/core/SkFont.h"
 #include "include/core/SkFontMetrics.h"
 #include "include/core/SkFontTypes.h"
+#include "include/core/SkPaint.h"
 #include "include/core/SkStream.h"
 #include "include/core/SkTypeface.h"
 #include "include/ports/SkTypeface_fontations.h"
@@ -24,6 +28,7 @@ const char kNoCapHeightResource[] = "fonts/DejaVuSans.subset.ttf";
 const char kNoCapHeightNoHxResource[] = "fonts/DejaVuSans.subset_noHx.ttf";
 const char kVariableResource[] = "fonts/test_glyphs-glyf_colr_1_variable.ttf";
 const char kVariableCollectionResource[] = "fonts/NotoSansCJK-VF-subset.otf.ttc";
+const char kColrRadialZeroRadiusResource[] = "fonts/colr_radial_zero_radius_last_stop.ttf";
 constexpr size_t kNumVariableAxes = 44;
 
 struct AxisExpectation {
@@ -392,4 +397,31 @@ DEF_TEST(Fontations_CffLinearAdvanceWidth, reporter) {
                         hintedAdvance,
                         unhintedAdvance);
     }
+}
+
+// crbug.com/588506638: a COLRv1 radial end radius that turns slightly negative after stop
+// normalization puts the zero-radius stop exactly on the last stop in float; the glyph must draw
+// in bounds with the last color
+DEF_TEST(Fontations_ColrRadialZeroRadiusAtLastStop, reporter) {
+    sk_sp<SkTypeface> typeface = SkTypeface_Make_Fontations(
+            GetResourceAsStream(kColrRadialZeroRadiusResource), SkFontArguments());
+    REPORTER_ASSERT(reporter, typeface);
+    if (!typeface) {
+        return;
+    }
+    // The glyph is an 80px square at this size; its center is the gradient center
+    SkFont font(typeface, 100);
+    SkBitmap bitmap;
+    bitmap.allocN32Pixels(100, 100);
+    bitmap.eraseColor(SK_ColorWHITE);
+    SkCanvas canvas(bitmap);
+    canvas.drawSimpleText("A", 1, SkTextEncoding::kUTF8, 10, 90, font, SkPaint());
+
+    // Every pixel near the center lies past the zero-radius stop, so it takes the last color
+    SkColor center = bitmap.getColor(50, 50);
+    REPORTER_ASSERT(reporter,
+                    SkColorGetB(center) > 200 && SkColorGetR(center) < 60 &&
+                            SkColorGetG(center) < 60,
+                    "Expected the last stop color (blue) at the center, got 0x%08x",
+                    center);
 }

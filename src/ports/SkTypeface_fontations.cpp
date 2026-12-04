@@ -1254,7 +1254,11 @@ void truncateToStopInterpolating(SkScalar zeroRadiusStop,
                                  std::vector<SkColor4f>& colors,
                                  std::vector<SkScalar>& stops,
                                  TruncateStops truncateStops) {
-    if (stops.size() <= 1u || zeroRadiusStop < stops.front() || stops.back() < zeroRadiusStop) {
+    // A cut on the truncated edge itself is a no-op, and there the bound search below returns
+    // begin() or end(), so the interpolation would read outside the stops
+    if (stops.size() <= 1u ||
+        !(stops.front() <= zeroRadiusStop && zeroRadiusStop <= stops.back()) ||
+        zeroRadiusStop == (truncateStops == TruncateStart ? stops.front() : stops.back())) {
         return;
     }
 

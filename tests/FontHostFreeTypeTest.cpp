@@ -5,9 +5,12 @@
  * found in the LICENSE file.
  */
 
+#include "include/core/SkBitmap.h"
+#include "include/core/SkCanvas.h"
 #include "include/core/SkColor.h"
 #include "include/core/SkData.h"
 #include "include/core/SkFont.h"
+#include "include/core/SkFontArguments.h"
 #include "include/core/SkFontMetrics.h"
 #include "include/core/SkMatrix.h"
 #include "include/core/SkPaint.h"
@@ -26,6 +29,7 @@
 #include "src/core/SkScalerContext.h"
 #include "src/core/SkStrikeSpec.h"
 #include "src/ports/SkFontHost_FreeType_common.h"
+#include "src/ports/SkTypeface_FreeType.h"
 #include "tests/Test.h"
 #include "tools/Resources.h"
 #include "tools/fonts/TestEmptyTypeface.h"
@@ -440,4 +444,31 @@ DEF_TEST(FreeType_GenerateGlyphImageDivergentOutline, reporter) {
         }
         face->glyph->outline = savedOutline;
     }
+}
+
+// crbug.com/588506638: a COLRv1 radial end radius that turns slightly negative after stop
+// normalization puts the zero-radius stop exactly on the last stop in float; the glyph must draw
+// in bounds with the last color
+DEF_TEST(FreeType_ColrRadialZeroRadiusAtLastStop, reporter) {
+    sk_sp<SkTypeface> typeface = SkTypeface_FreeType::MakeFromStream(
+            GetResourceAsStream("fonts/colr_radial_zero_radius_last_stop.ttf"), SkFontArguments());
+    REPORTER_ASSERT(reporter, typeface);
+    if (!typeface) {
+        return;
+    }
+    // The glyph is an 80px square at this size; its center is the gradient center
+    SkFont font(typeface, 100);
+    SkBitmap bitmap;
+    bitmap.allocN32Pixels(100, 100);
+    bitmap.eraseColor(SK_ColorWHITE);
+    SkCanvas canvas(bitmap);
+    canvas.drawSimpleText("A", 1, SkTextEncoding::kUTF8, 10, 90, font, SkPaint());
+
+    // Every pixel near the center lies past the zero-radius stop, so it takes the last color
+    SkColor center = bitmap.getColor(50, 50);
+    REPORTER_ASSERT(reporter,
+                    SkColorGetB(center) > 200 && SkColorGetR(center) < 60 &&
+                            SkColorGetG(center) < 60,
+                    "Expected the last stop color (blue) at the center, got 0x%08x",
+                    center);
 }
