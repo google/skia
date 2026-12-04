@@ -518,10 +518,11 @@ public:
     }
 
 protected:
-    // Creates an empty array that will use the passed storage block until it is insufficiently
-    // large to hold the entire array.
+    // Initializes an empty array that will use the passed storage block until it is
+    // insufficiently large to hold the entire array.
     template <int InitialCapacity>
-    TArray(SkAlignedSTStorage<InitialCapacity, T>* storage, int size = 0) {
+    SK_ALWAYS_INLINE void initWithStorage(SkAlignedSTStorage<InitialCapacity, T>* storage,
+                                          int size = 0) {
         static_assert(InitialCapacity >= 0);
         SkASSERT(size >= 0);
         SkASSERT(storage->get() != nullptr);
@@ -537,17 +538,23 @@ protected:
         }
     }
 
-    // Copy a C array, using pre-allocated storage if preAllocCount >= count. Otherwise, storage
-    // will only be used when array shrinks to fit.
-    template <int InitialCapacity>
-    TArray(const T* array, int size, SkAlignedSTStorage<InitialCapacity, T>* storage)
-            : TArray{storage, size} {
-        this->copy(array);
+    // Copies src into the array's uninitialized elements [0, size()).
+    void copy(const T* src) {
+        if constexpr (std::is_trivially_copyable_v<T>) {
+            if (!this->empty() && src != nullptr) {
+                sk_careful_memcpy(fData, src, this->size_bytes());
+            }
+        } else {
+            for (int i = 0; i < this->size(); ++i) {
+                new (fData + i) T(src[i]);
+            }
+        }
     }
-    template <int InitialCapacity>
-    TArray(SkSpan<const T> data, SkAlignedSTStorage<InitialCapacity, T>* storage)
-            : TArray{storage, static_cast<int>(data.size())} {
-        this->copy(data.data());
+
+    // Destroys all elements, leaving ~TArray() nothing to destroy.
+    SK_ALWAYS_INLINE void destroyElements() {
+        this->destroyAll();
+        fSize = 0;
     }
 
 private:
@@ -645,21 +652,9 @@ private:
         }
     }
 
-    /** In the following move and copy methods, 'dst' is assumed to be uninitialized raw storage.
-     *  In the following move methods, 'src' is destroyed leaving behind uninitialized raw storage.
+    /** In the following move methods, 'dst' is assumed to be uninitialized raw storage, and 'src'
+     *  is destroyed leaving behind uninitialized raw storage.
      */
-    void copy(const T* src) {
-        if constexpr (std::is_trivially_copyable_v<T>) {
-            if (!this->empty() && src != nullptr) {
-                sk_careful_memcpy(fData, src, this->size_bytes());
-            }
-        } else {
-            for (int i = 0; i < this->size(); ++i) {
-                new (fData + i) T(src[i]);
-            }
-        }
-    }
-
     void move(int dst, int src) {
         if constexpr (MEM_MOVE) {
             memcpy(static_cast<void*>(&fData[dst]),
@@ -753,8 +748,7 @@ template <typename T, bool M> static inline void swap(TArray<T, M>& a, TArray<T,
 
 // Subclass of TArray that contains a pre-allocated memory block for the array.
 template <int Nreq, typename T, bool MEM_MOVE = sk_is_trivially_relocatable_v<T>>
-class STArray : private SkAlignedSTStorage<SkContainerAllocator::RoundUp<T>(Nreq), T>,
-                public TArray<T, MEM_MOVE> {
+class STArray : public TArray<T, MEM_MOVE> {
     // We round up the requested array size to the next capacity multiple.
     // This space would likely otherwise go to waste.
     static constexpr int N = SkContainerAllocator::RoundUp<T>(Nreq);
@@ -764,21 +758,16 @@ class STArray : private SkAlignedSTStorage<SkContainerAllocator::RoundUp<T>(Nreq
     using Storage = SkAlignedSTStorage<N,T>;
 
 public:
-    STArray()
-        : Storage{}
-        , TArray<T, MEM_MOVE>(this) {}  // Must use () to avoid confusion with initializer_list
-                                        // when T=bool because * are convertable to bool.
+    STArray() { this->initWithStorage(&fStorage); }
 
-    STArray(const T* array, int count)
-        : Storage{}
-        , TArray<T, MEM_MOVE>{array, count, this} {}
+    STArray(SkSpan<const T> data) {
+        this->initWithStorage(&fStorage, SkToInt(data.size()));
+        this->copy(data.data());
+    }
 
-    STArray(SkSpan<const T> data)
-        : Storage{}
-        , TArray<T, MEM_MOVE>{data, this} {}
+    STArray(const T* array, int count) : STArray(SkSpan<const T>(array, count)) {}
 
-    STArray(std::initializer_list<T> data)
-        : STArray{data.begin(), SkToInt(data.size())} {}
+    STArray(std::initializer_list<T> data) : STArray(SkSpan<const T>(data)) {}
 
     explicit STArray(int reserveCount)
         : STArray() { this->reserve_exact(reserveCount); }
@@ -794,6 +783,13 @@ public:
 
     explicit STArray(TArray<T, MEM_MOVE>&& that)
         : STArray() { *this = std::move(that); }
+
+    // Members are destroyed before ~TArray(), so destroy elements while fStorage is still alive.
+    ~STArray() {
+        if constexpr (!std::is_trivially_destructible_v<T>) {
+            this->destroyElements();
+        }
+    }
 
     STArray& operator=(const STArray& that) {
         TArray<T, MEM_MOVE>::operator=(that);
@@ -815,9 +811,13 @@ public:
         return *this;
     }
 
-    // Force the use of TArray for data() and size().
-    using TArray<T, MEM_MOVE>::data;
-    using TArray<T, MEM_MOVE>::size;
+private:
+#if defined(SK_SANITIZE_ADDRESS)
+    // Align inline storage to ASAN's 8-byte shadow granularity so poisoning `fStorage` cannot
+    // share a shadow granule with `TArray`'s metadata.
+    alignas(8) alignas(Storage)
+#endif
+    Storage fStorage;
 };
 }  // namespace skia_private
 #endif  // SkTArray_DEFINED
