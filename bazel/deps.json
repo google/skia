@@ -191,19 +191,19 @@
     },
     {
       "build_file": "//bazel/external/vulkan_headers:BUILD.bazel",
-      "commit": "d277a0a3cda9c682708c93279f0c72cd6b0ae3f3",
+      "commit": "ca4ece43971296ea761ab4d80425b2bdc142db71",
       "name": "vulkan_headers",
       "remote": "https://chromium.googlesource.com/external/github.com/KhronosGroup/Vulkan-Headers"
     },
     {
       "build_file": "//bazel/external/vulkan_tools:BUILD.bazel",
-      "commit": "3306a4e1f9da7a6af81117e08315e03199d411c0",
+      "commit": "3013c784b9227d953e405510c176fe6145c01da4",
       "name": "vulkan_tools",
       "remote": "https://chromium.googlesource.com/external/github.com/KhronosGroup/Vulkan-Tools"
     },
     {
       "build_file": "//bazel/external/vulkan_utility_libraries:BUILD.bazel",
-      "commit": "9eb2fc21e898f5a5f1b5da7c68aef0fd2c985672",
+      "commit": "aefc25539c2546f67f1ec12c723d339e237e62a1",
       "name": "vulkan_utility_libraries",
       "remote": "https://chromium.googlesource.com/external/github.com/KhronosGroup/Vulkan-Utility-Libraries"
     },
