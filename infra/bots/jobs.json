@@ -923,12 +923,6 @@
     "name": "Perf-Android-Clang-MotoG73-GPU-BXM_8_256-arm64-Release-All-Android"
   },
   {
-    "name": "Perf-Android-Clang-P30-GPU-MaliG76-arm64-Release-All-Android"
-  },
-  {
-    "name": "Perf-Android-Clang-P30-GPU-MaliG76-arm64-Release-All-Android_Vulkan"
-  },
-  {
     "name": "Perf-Android-Clang-Pixel3a-GPU-Adreno615-arm64-Release-All-Android"
   },
   {
@@ -1389,24 +1383,6 @@
   },
   {
     "name": "Test-Android-Clang-MotoG73-GPU-BXM_8_256-arm64-Release-All-Android"
-  },
-  {
-    "name": "Test-Android-Clang-P30-GPU-MaliG76-arm64-Debug-All-Android"
-  },
-  {
-    "name": "Test-Android-Clang-P30-GPU-MaliG76-arm64-Debug-All-Android_DDL1_Vulkan"
-  },
-  {
-    "name": "Test-Android-Clang-P30-GPU-MaliG76-arm64-Debug-All-Android_DDL3_Vulkan"
-  },
-  {
-    "name": "Test-Android-Clang-P30-GPU-MaliG76-arm64-Debug-All-Android_Vulkan"
-  },
-  {
-    "name": "Test-Android-Clang-P30-GPU-MaliG76-arm64-Release-All-Android"
-  },
-  {
-    "name": "Test-Android-Clang-P30-GPU-MaliG76-arm64-Release-All-Android_Vulkan"
   },
   {
     "name": "Test-Android-Clang-Pixel3a-GPU-Adreno615-arm64-Debug-All-Android"

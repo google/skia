@@ -497,15 +497,6 @@ var Configs = map[string]Config{
 		},
 		GPU: "Tegra3",
 	},
-	"P30": {
-		Name: "P30",
-		Keys: map[string]string{
-			"arch":  "arm64",
-			"model": "P30",
-			"os":    "Android",
-		},
-		GPU: "MaliG76",
-	},
 	"Pixel4": {
 		Name: "Pixel4",
 		Keys: map[string]string{

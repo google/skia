@@ -585,19 +585,6 @@ test:Nexus7 --test_arg=Android
 test:Nexus7 --test_arg=--gpuName
 test:Nexus7 --test_arg=Tegra3
 
-test:P30 --strategy=TestRunner=local
-test:P30 --test_arg=--device-specific-bazel-config
-test:P30 --test_arg=P30
-test:P30 --test_arg=--key
-test:P30 --test_arg=arch
-test:P30 --test_arg=arm64
-test:P30 --test_arg=model
-test:P30 --test_arg=P30
-test:P30 --test_arg=os
-test:P30 --test_arg=Android
-test:P30 --test_arg=--gpuName
-test:P30 --test_arg=MaliG76
-
 test:Pixel4 --strategy=TestRunner=local
 test:Pixel4 --test_arg=--device-specific-bazel-config
 test:Pixel4 --test_arg=Pixel4

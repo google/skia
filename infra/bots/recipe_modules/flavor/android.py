@@ -53,7 +53,6 @@ class AndroidFlavor(default.DefaultFlavor):
       'JioNext',
       'MotoG4',
       'MotoG73',
-      'P30',
       'Pixel4',
       'Pixel5',
       'TecnoSpark3Pro',
