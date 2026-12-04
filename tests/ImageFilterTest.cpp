@@ -3522,6 +3522,10 @@ DEF_GANESH_TEST_FOR_RENDERING_CONTEXTS(ImageFilterBlurFloat16Finite_Ganesh,
                                        ctxInfo,
                                        CtsEnforcement::kNextRelease) {
     GrDirectContext* dContext = ctxInfo.directContext();
+    if (dContext->supportsProtectedContent()) {
+        return;
+    }
+
     if (!dContext->colorTypeSupportedAsSurface(kRGBA_F16_SkColorType)) {
         return;
     }
@@ -3544,6 +3548,10 @@ DEF_GRAPHITE_TEST_FOR_RENDERING_CONTEXTS(ImageFilterBlurFloat16Finite_Graphite,
                                          reporter,
                                          context,
                                          CtsEnforcement::kNextRelease) {
+    if (context->supportsProtectedContent()) {
+        return;
+    }
+
     std::unique_ptr<skgpu::graphite::Recorder> recorder =
             context->makeRecorder(ToolUtils::CreateTestingRecorderOptions());
     test_float16_blur_finite_pixels(
