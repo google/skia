@@ -1,4 +1,4 @@
-FROM gcr.io/skia-public/jsfiddle-base@sha256:6147b1ffc0da771b09bdc0b6e6c12cda85c48af48d653c935b9e3b690395b422
+FROM gcr.io/skia-public/jsfiddle-base@sha256:20950cdbaff69d3c8e3a623376ad43470b804a6ef15f0fd0c28392685424fada
 
 COPY canvaskit.js /usr/local/share/jsfiddle/dist/canvaskit.js
 COPY canvaskit.wasm /usr/local/share/jsfiddle/dist/canvaskit.wasm
