@@ -46,6 +46,7 @@
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 DECLARE_bool(verboseFontMgr)
@@ -407,6 +408,14 @@ DEF_TEST_SCANNERS(FontMgrAndroidSystemVariableTypeface, reporter) {
     // "sans-serif" in "fonts/fonts.xml" is "fonts/Distortable.ttf"
     sk_sp<SkTypeface> typeface(fontMgr->legacyMakeTypeface("sans-serif", SkFontStyle()));
 
+    SkString expectedResourceName(basePath);
+    expectedResourceName.append("Distortable.ttf");
+    SkString resourceName;
+    REPORTER_ASSERT(reporter, typeface->getResourceName(&resourceName) == 1);
+    REPORTER_ASSERT(reporter, resourceName == expectedResourceName,
+                    "Expected %s, got %s", expectedResourceName.c_str(), resourceName.c_str());
+    REPORTER_ASSERT(reporter, typeface->getResourceName(nullptr) == 1);
+
     SkBitmap bitmapStream;
     bitmapStream.allocN32Pixels(64, 64);
     SkCanvas canvasStream(bitmapStream);
@@ -446,8 +455,14 @@ DEF_TEST_SCANNERS(FontMgrAndroidSystemVariableTypeface, reporter) {
         fontStream.setEdging(SkFont::Edging::kSubpixelAntiAlias);
 
 
-        SkFont fontClone(
-            typeface->makeClone(SkFontArguments().setVariationDesignPosition(position)), kTextSize);
+        sk_sp<SkTypeface> clonedTypeface(
+            typeface->makeClone(SkFontArguments().setVariationDesignPosition(position)));
+        SkString clonedResourceName;
+        REPORTER_ASSERT(reporter, clonedTypeface->getResourceName(&clonedResourceName) == 1);
+        REPORTER_ASSERT(reporter, clonedResourceName == expectedResourceName,
+                        "Expected %s, got %s",
+                        expectedResourceName.c_str(), clonedResourceName.c_str());
+        SkFont fontClone(std::move(clonedTypeface), kTextSize);
         fontClone.setEdging(SkFont::Edging::kSubpixelAntiAlias);
 
         constexpr char text[] = "abc";

@@ -47,15 +47,17 @@ public:
                                                 const SkFontStyle& style,
                                                 bool isFixedPitch,
                                                 const SkString& familyName,
+                                                const SkString& resourceName,
                                                 const TArray<SkLanguage, true>& lang,
                                                 FontVariant variantStyle) {
         SkASSERT(realTypeface);
         return sk_sp(new SkTypeface_AndroidSystem(std::move(realTypeface),
                                                   style, isFixedPitch,
-                                                  familyName, lang, variantStyle));
+                                                  familyName, resourceName, lang, variantStyle));
     }
 
     const SkString fFamilyName;
+    const SkString fResourceName;
     const STArray<4, SkLanguage, true> fLang;
     const FontVariant fVariantStyle;
 
@@ -64,16 +66,25 @@ protected:
                              const SkFontStyle& style,
                              bool isFixedPitch,
                              const SkString& familyName,
+                             const SkString& resourceName,
                              const TArray<SkLanguage, true>& lang,
                              FontVariant variantStyle)
             : SkTypeface_proxy(std::move(realTypeface), style, isFixedPitch)
             , fFamilyName(familyName)
+            , fResourceName(resourceName)
             , fLang(lang)
             , fVariantStyle(variantStyle)
     {}
 
     void onGetFamilyName(SkString* familyName) const override {
         *familyName = fFamilyName;
+    }
+
+    int onGetResourceName(SkString* resourceName) const override {
+        if (resourceName) {
+            *resourceName = fResourceName;
+        }
+        return fResourceName.isEmpty() ? 0 : 1;
     }
 
     sk_sp<SkTypeface> onMakeClone(const SkFontArguments& args) const override {
@@ -83,7 +94,7 @@ protected:
         }
         return SkTypeface_AndroidSystem::Make(std::move(proxy),
                                               this->fontStyle(), this->isFixedPitch(),
-                                              fFamilyName, fLang, fVariantStyle);
+                                              fFamilyName, fResourceName, fLang, fVariantStyle);
     }
 
     void onGetFontDescriptor(SkFontDescriptor* desc, bool* serialize) const override {
@@ -185,7 +196,7 @@ public:
             fStyles.push_back(
                 SkTypeface_AndroidSystem::Make(proxy,
                                                fontStyle, proxy->isFixedPitch(),
-                                               familyName, family.fLanguages, variant));
+                                               familyName, pathName, family.fLanguages, variant));
         }
     }
 
