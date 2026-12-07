@@ -17,7 +17,6 @@
 #include "include/core/SkSamplingOptions.h"
 #include "include/core/SkSize.h"
 #include "include/core/SkSurface.h"
-#include "include/core/SkSurfaceProps.h"
 #include "include/core/SkTypes.h"
 #include "include/core/SkYUVAInfo.h"
 #include "include/core/SkYUVAPixmaps.h"
@@ -819,7 +818,7 @@ public:
                                              skgpu::Mipmapped::kNo,
                                              GrProtected::kNo,
                                              fOrigin,
-                                             this->surfaceProps().disableDMSAA(),
+                                             this->surfaceProps(),
                                              skgpu::ganesh::Device::InitContents::kUninit);
     }
 

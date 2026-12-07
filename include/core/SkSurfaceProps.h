@@ -78,13 +78,6 @@ public:
         return SkSurfaceProps(fFlags, newPixelGeometry, fTextContrast, fTextGamma);
     }
 
-    SkSurfaceProps disableDMSAA() const {
-        return SkSurfaceProps(fFlags & ~static_cast<uint32_t>(kDynamicMSAA_Flag),
-                              fPixelGeometry,
-                              fTextContrast,
-                              fTextGamma);
-    }
-
     static constexpr SkScalar kMaxContrastInclusive = 1;
     static constexpr SkScalar kMinContrastInclusive = 0;
     static constexpr SkScalar kMaxGammaExclusive = 4;

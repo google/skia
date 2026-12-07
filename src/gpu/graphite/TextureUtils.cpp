@@ -12,7 +12,6 @@
 #include "include/core/SkColorSpace.h"
 #include "include/core/SkPaint.h"
 #include "include/core/SkSurface.h"
-#include "include/core/SkSurfaceProps.h"
 #include "include/effects/SkRuntimeEffect.h"
 #include "include/private/SkAttributes.h"
 #include "include/private/SkTArray.h"
@@ -801,7 +800,7 @@ public:
                                              skgpu::Budgeted::kYes,
                                              skgpu::Mipmapped::kNo,
                                              SkBackingFit::kApprox,
-                                             this->surfaceProps().disableDMSAA(),
+                                             this->surfaceProps(),
                                              skgpu::graphite::LoadOp::kDiscard,
                                              "EvalBlurTexture");
     }
