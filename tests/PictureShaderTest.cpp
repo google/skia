@@ -14,21 +14,29 @@
 #include "include/core/SkPaint.h"
 #include "include/core/SkPicture.h"
 #include "include/core/SkPictureRecorder.h"
+#include "include/core/SkPoint.h"
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkSamplingOptions.h"
+#include "include/core/SkShader.h"
 #include "include/core/SkSurface.h"
 #include "include/core/SkSurfaceProps.h"
 #include "include/core/SkTileMode.h"
 #include "include/core/SkTiledImageUtils.h"
+#include "include/effects/SkGradient.h"
+#include "include/private/SkSemaphore.h"
 #include "src/core/SkBitmapCache.h"
 #include "src/core/SkPicturePriv.h"
 #include "src/core/SkResourceCache.h"
+#include "src/effects/colorfilters/SkColorFilterBase.h"
 #include "tests/Test.h"
 
+#include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
+#include <thread>
 
 // Test that the SkPictureShader cache is purged on shader deletion.
 DEF_TEST(PictureShader_caching, reporter) {
@@ -231,4 +239,102 @@ DEF_TEST(PictureShader_64BitSharedIDAndDomainIsolation, reporter) {
     REPORTER_ASSERT(reporter, picKeyVals[1] != 0 || picKeyVals[2] != 0);
     REPORTER_ASSERT(reporter, bmKeyVals[1] == 0 && bmKeyVals[2] == 0);
     REPORTER_ASSERT(reporter, 0 != memcmp(picKeyVals, bmKeyVals, sizeof(picKeyVals)));
+}
+
+DEF_TEST(PictureShader_concurrentCacheMiss, reporter) {
+    // Pass-through color filter whose appendStages() runs during raster playback of the
+    // picture tile (not during SkPicture recording).
+    class CountingColorFilter final : public SkColorFilterBase {
+    public:
+        CountingColorFilter(std::atomic<int>& drawCount,
+                            SkSemaphore& firstDrawStarted,
+                            SkSemaphore& releaseFirstDraw)
+                : fDrawCount(drawCount)
+                , fFirstDrawStarted(firstDrawStarted)
+                , fReleaseFirstDraw(releaseFirstDraw) {}
+
+        SkColorFilterBase::Type type() const override { return SkColorFilterBase::Type::kNoop; }
+
+        bool appendStages(const SkStageRec&, bool) const override {
+            if (fDrawCount.fetch_add(1, std::memory_order_acq_rel) == 0) {
+                fFirstDrawStarted.signal();
+                fReleaseFirstDraw.wait();
+            }
+            return true;
+        }
+
+        Factory getFactory() const override { return nullptr; }
+        const char* getTypeName() const override { return "CountingColorFilter"; }
+
+    private:
+        std::atomic<int>& fDrawCount;
+        SkSemaphore& fFirstDrawStarted;
+        SkSemaphore& fReleaseFirstDraw;
+    };
+
+    std::atomic<int> drawCount{0};
+    SkSemaphore firstDrawStarted;
+    SkSemaphore releaseFirstDraw;
+    auto colorFilter =
+            sk_make_sp<CountingColorFilter>(drawCount, firstDrawStarted, releaseFirstDraw);
+
+    // Use a non-constant gradient shader so Skia doesn't constant-fold the color filter.
+    const SkPoint pts[] = {{0, 0}, {64, 0}};
+    const SkColor4f colors[] = {SkColors::kGreen, SkColors::kBlue};
+    SkPaint picPaint;
+    picPaint.setShader(SkShaders::LinearGradient(pts, {{colors, {}, SkTileMode::kClamp}, {}}));
+    picPaint.setColorFilter(colorFilter);
+
+    SkPictureRecorder recorder;
+    recorder.beginRecording(64, 64)->drawPaint(picPaint);
+    sk_sp<SkPicture> picture = recorder.finishRecordingAsPicture();
+    sk_sp<SkShader> shader =
+            picture->makeShader(SkTileMode::kRepeat, SkTileMode::kRepeat, SkFilterMode::kNearest);
+    REPORTER_ASSERT(reporter, shader);
+    REPORTER_ASSERT(reporter, drawCount.load(std::memory_order_acquire) == 0);
+    if (!shader) {
+        return;
+    }
+
+    auto renderAndCheck = [&]() {
+        sk_sp<SkSurface> surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(64, 64));
+        REPORTER_ASSERT(reporter, surface);
+        if (!surface) {
+            return;
+        }
+        SkPaint paint;
+        paint.setShader(shader);
+        surface->getCanvas()->drawPaint(paint);
+
+        SkBitmap bm;
+        bm.allocN32Pixels(64, 64);
+        REPORTER_ASSERT(reporter, surface->readPixels(bm, 0, 0));
+        REPORTER_ASSERT(reporter, SkColorGetG(bm.getColor(0, 32)) > 200);
+        REPORTER_ASSERT(reporter, SkColorGetB(bm.getColor(63, 32)) > 200);
+    };
+
+    constexpr int kNumThreads = 8;
+    std::atomic<int> workersReady{0};
+    std::thread threads[kNumThreads];
+
+    threads[0] = std::thread(renderAndCheck);
+    firstDrawStarted.wait();
+
+    for (int i = 1; i < kNumThreads; ++i) {
+        threads[i] = std::thread([&]() {
+            workersReady.fetch_add(1, std::memory_order_release);
+            renderAndCheck();
+        });
+    }
+
+    while (workersReady.load(std::memory_order_acquire) < kNumThreads - 1) {
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    releaseFirstDraw.signal();
+
+    for (std::thread& thread : threads) {
+        thread.join();
+    }
+
+    REPORTER_ASSERT(reporter, drawCount.load(std::memory_order_acquire) == 1);
 }

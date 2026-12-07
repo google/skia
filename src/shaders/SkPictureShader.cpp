@@ -274,15 +274,27 @@ sk_sp<SkShader> SkPictureShader::rasterShader(const SkMatrix& totalM,
     ImageFromPictureKey key(info.imageInfo.colorSpace(), info.imageInfo.colorType(),
                             fPicture->uniqueID(), fTile, info.tileScale, info.props);
 
-    sk_sp<SkImage> image;
-    if (!SkResourceCache::Find(key, ImageFromPictureRec::Visitor, &image)) {
-        image = info.makeImage(SkSurfaces::Raster(info.imageInfo, &info.props), fPicture.get());
-        if (!image) {
+    struct CreateContext {
+        const CachedImageInfo& fInfo;
+        const SkPicture* fPicture;
+        const ImageFromPictureKey& fKey;
+    } createCtx{.fInfo = info, .fPicture = fPicture.get(), .fKey = key};
+
+    auto createRec = [](void* ctx) -> SkResourceCache::Rec* {
+        const auto* c = static_cast<const CreateContext*>(ctx);
+        sk_sp<SkImage> img = c->fInfo.makeImage(
+                SkSurfaces::Raster(c->fInfo.imageInfo, &c->fInfo.props), c->fPicture);
+        if (!img) {
             return nullptr;
         }
+        SkPicturePriv::AddedToCache(c->fPicture);
+        return new ImageFromPictureRec(c->fKey, std::move(img));
+    };
 
-        SkResourceCache::Add(new ImageFromPictureRec(key, image));
-        SkPicturePriv::AddedToCache(fPicture.get());
+    sk_sp<SkImage> image;
+    if (!SkResourceCache::FindOrAdd(
+                key, ImageFromPictureRec::Visitor, &image, createRec, &createCtx)) {
+        return nullptr;
     }
     // Scale the image to the original picture size.
     auto lm = SkMatrix::Scale(1.f/info.tileScale.width(), 1.f/info.tileScale.height());

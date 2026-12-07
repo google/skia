@@ -10,7 +10,9 @@
 
 #include "include/private/SkDebug.h"
 #include "include/private/SkMutex.h"
+#include "include/private/SkThreadAnnotations.h"
 #include "src/core/SkResourceCache.h"
+#include "src/core/SkTInternalLList.h"
 
 #include <cstddef>
 
@@ -20,6 +22,12 @@ class SkSynchronizedResourceCache : public SkResourceCache {
 public:
     bool find(const Key& key, FindVisitor, void* context) override;
     void add(Rec*, void* payload = nullptr) override;
+    bool findOrAdd(const Key& key,
+                   FindVisitor,
+                   void* visitorContext,
+                   CreateRec,
+                   void* createContext,
+                   void* payload = nullptr) override;
 
     void visitAll(Visitor, void* context) override;
 
@@ -44,6 +52,11 @@ public:
     ~SkSynchronizedResourceCache() override;
 
 private:
+    struct InFlight;
+
+    InFlight* findInFlight(const Key& key) const SK_REQUIRES(fMutex);
+
     mutable SkMutex fMutex;
+    SkTInternalLList<InFlight> fInFlight SK_GUARDED_BY(fMutex);
 };
 #endif

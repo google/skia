@@ -20,20 +20,25 @@
 #include "include/core/SkSize.h"
 #include "include/core/SkSurface.h"
 #include "include/core/SkTypes.h"
+#include "include/private/SkSemaphore.h"
 #include "include/private/chromium/SkDiscardableMemory.h"
 #include "src/core/SkBitmapCache.h"
 #include "src/core/SkCachedData.h"
 #include "src/core/SkMipmap.h"
 #include "src/core/SkResourceCache.h"
+#include "src/core/SkSynchronizedResourceCache.h"
 #include "src/image/SkImage_Base.h"
 #include "src/lazy/SkDiscardableMemoryPool.h"
 #include "tests/Test.h"
 
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
 #include <memory>
+#include <thread>
 
 ////////////////////////////////////////////////////////////////////////////////////////
 
@@ -305,6 +310,301 @@ DEF_TEST(ResourceCache_purge, reporter) {
         {
             SkResourceCache cache(SkDiscardableMemory::Create);
             test_duplicate_add(&cache, reporter, purgable);
+        }
+    }
+}
+
+namespace {
+
+struct ValueRec : SkResourceCache::Rec {
+    TestKey fKey;
+    int fValue;
+
+    ValueRec(const TestKey& key, int value) : fKey(key), fValue(value) {}
+
+    const Key& getKey() const override { return fKey; }
+    size_t bytesUsed() const override { return 1024; }
+    const char* getCategory() const override { return "test-value"; }
+
+    static bool Visitor(const SkResourceCache::Rec& baseRec, void* ctx) {
+        *static_cast<int*>(ctx) = static_cast<const ValueRec&>(baseRec).fValue;
+        return true;
+    }
+};
+
+}  // namespace
+
+DEF_TEST(SynchronizedResourceCache_findOrAdd, reporter) {
+    // 1. Concurrent misses for the same key invoke createRec once and share the result.
+    {
+        SkSynchronizedResourceCache cache(1024 * 1024);
+        TestKey key(10, 1);
+        std::atomic<int> createCalls{0};
+        SkSemaphore leaderStarted;
+        SkSemaphore releaseLeader;
+
+        struct Ctx {
+            const TestKey& fKey;
+            std::atomic<int>& fCreateCalls;
+            SkSemaphore& fLeaderStarted;
+            SkSemaphore& fReleaseLeader;
+        } ctx{
+                .fKey = key,
+                .fCreateCalls = createCalls,
+                .fLeaderStarted = leaderStarted,
+                .fReleaseLeader = releaseLeader,
+        };
+
+        auto createRec = [](void* rawCtx) -> SkResourceCache::Rec* {
+            auto* c = static_cast<Ctx*>(rawCtx);
+            if (c->fCreateCalls.fetch_add(1, std::memory_order_acq_rel) == 0) {
+                c->fLeaderStarted.signal();
+                c->fReleaseLeader.wait();
+            }
+            return new ValueRec(c->fKey, 42);
+        };
+
+        constexpr int kNumThreads = 8;
+        std::array<bool, kNumThreads> found{};
+        std::array<int, kNumThreads> values{};
+        std::atomic<int> workersReady{0};
+        std::array<std::thread, kNumThreads> threads;
+
+        threads[0] = std::thread([&]() {
+            found[0] = cache.findOrAdd(key, ValueRec::Visitor, &values[0], createRec, &ctx);
+        });
+        leaderStarted.wait();
+
+        for (int i = 1; i < kNumThreads; ++i) {
+            threads[i] = std::thread([&, i]() {
+                workersReady.fetch_add(1, std::memory_order_release);
+                found[i] = cache.findOrAdd(key, ValueRec::Visitor, &values[i], createRec, &ctx);
+            });
+        }
+        while (workersReady.load(std::memory_order_acquire) < kNumThreads - 1) {
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        releaseLeader.signal();
+
+        for (std::thread& t : threads) {
+            t.join();
+        }
+        REPORTER_ASSERT(reporter, createCalls.load(std::memory_order_acquire) == 1);
+        for (int i = 0; i < kNumThreads; ++i) {
+            REPORTER_ASSERT(reporter, found[i]);
+            REPORTER_ASSERT(reporter, values[i] == 42);
+        }
+    }
+
+    // 2. Concurrent misses for different keys run in parallel without blocking each other.
+    {
+        SkSynchronizedResourceCache cache(1024 * 1024);
+        TestKey key1(20, 1);
+        TestKey key2(20, 2);
+        SkSemaphore key1Entered;
+        SkSemaphore key2Entered;
+
+        struct Ctx {
+            const TestKey& fKey;
+            int fValue;
+            SkSemaphore& fMine;
+            SkSemaphore& fTheirs;
+        };
+        Ctx ctx1{.fKey = key1, .fValue = 101, .fMine = key1Entered, .fTheirs = key2Entered};
+        Ctx ctx2{.fKey = key2, .fValue = 202, .fMine = key2Entered, .fTheirs = key1Entered};
+
+        auto createRec = [](void* rawCtx) -> SkResourceCache::Rec* {
+            auto* c = static_cast<Ctx*>(rawCtx);
+            c->fMine.signal();
+            c->fTheirs.wait();
+            return new ValueRec(c->fKey, c->fValue);
+        };
+
+        int val1 = 0, val2 = 0;
+        bool ok1 = false, ok2 = false;
+        std::thread t1(
+                [&]() { ok1 = cache.findOrAdd(key1, ValueRec::Visitor, &val1, createRec, &ctx1); });
+        std::thread t2(
+                [&]() { ok2 = cache.findOrAdd(key2, ValueRec::Visitor, &val2, createRec, &ctx2); });
+        t1.join();
+        t2.join();
+        REPORTER_ASSERT(reporter, ok1 && val1 == 101);
+        REPORTER_ASSERT(reporter, ok2 && val2 == 202);
+    }
+
+    // 3. Re-entrant findOrAdd (different key and same key on the same thread) does not deadlock.
+    {
+        SkSynchronizedResourceCache cache(1024 * 1024);
+        TestKey outerKey(30, 1);
+        TestKey innerKey(30, 2);
+
+        struct NestedCtx {
+            SkSynchronizedResourceCache& fCache;
+            const TestKey& fOuterKey;
+            const TestKey& fInnerKey;
+            int fInnerVal = 0;
+        } nestedCtx{.fCache = cache, .fOuterKey = outerKey, .fInnerKey = innerKey};
+
+        auto createOuter = [](void* rawCtx) -> SkResourceCache::Rec* {
+            auto* c = static_cast<NestedCtx*>(rawCtx);
+            auto createInner = [](void* keyPtr) -> SkResourceCache::Rec* {
+                return new ValueRec(*static_cast<const TestKey*>(keyPtr), 7);
+            };
+            c->fCache.findOrAdd(c->fInnerKey,
+                                ValueRec::Visitor,
+                                &c->fInnerVal,
+                                createInner,
+                                const_cast<TestKey*>(&c->fInnerKey));
+            return new ValueRec(c->fOuterKey, c->fInnerVal + 1);
+        };
+
+        int outerVal = 0;
+        bool ok = cache.findOrAdd(outerKey, ValueRec::Visitor, &outerVal, createOuter, &nestedCtx);
+        REPORTER_ASSERT(reporter, ok && nestedCtx.fInnerVal == 7 && outerVal == 8);
+
+        TestKey sameKey(31, 1);
+        struct SameKeyCtx {
+            SkSynchronizedResourceCache& fCache;
+            const TestKey& fKey;
+            bool fReentered = false;
+        } sameCtx{.fCache = cache, .fKey = sameKey};
+
+        auto createSame = [](void* rawCtx) -> SkResourceCache::Rec* {
+            auto* c = static_cast<SameKeyCtx*>(rawCtx);
+            if (!c->fReentered) {
+                c->fReentered = true;
+                int nested = 0;
+                auto leaf = [](void* k) -> SkResourceCache::Rec* {
+                    return new ValueRec(*static_cast<const TestKey*>(k), 55);
+                };
+                c->fCache.findOrAdd(
+                        c->fKey, ValueRec::Visitor, &nested, leaf, const_cast<TestKey*>(&c->fKey));
+                return new ValueRec(c->fKey, nested);
+            }
+            return new ValueRec(c->fKey, 55);
+        };
+
+        int sameVal = 0;
+        bool sameOk = cache.findOrAdd(sameKey, ValueRec::Visitor, &sameVal, createSame, &sameCtx);
+        REPORTER_ASSERT(reporter, sameOk && sameVal == 55);
+    }
+
+    // 4. Null return from createRec propagates failure to concurrent waiters without retrying.
+    {
+        SkSynchronizedResourceCache cache(1024 * 1024);
+        TestKey key(40, 1);
+        std::atomic<int> createCalls{0};
+        SkSemaphore leaderStarted;
+        SkSemaphore releaseLeader;
+
+        struct Ctx {
+            std::atomic<int>& fCreateCalls;
+            SkSemaphore& fLeaderStarted;
+            SkSemaphore& fReleaseLeader;
+        } ctx{
+                .fCreateCalls = createCalls,
+                .fLeaderStarted = leaderStarted,
+                .fReleaseLeader = releaseLeader,
+        };
+
+        auto createRec = [](void* rawCtx) -> SkResourceCache::Rec* {
+            auto* c = static_cast<Ctx*>(rawCtx);
+            if (c->fCreateCalls.fetch_add(1, std::memory_order_acq_rel) == 0) {
+                c->fLeaderStarted.signal();
+                c->fReleaseLeader.wait();
+            }
+            return nullptr;
+        };
+
+        constexpr int kNumThreads = 4;
+        std::array<bool, kNumThreads> found{};
+        std::array<int, kNumThreads> values{};
+        std::atomic<int> workersReady{0};
+        std::array<std::thread, kNumThreads> threads;
+
+        threads[0] = std::thread([&]() {
+            found[0] = cache.findOrAdd(key, ValueRec::Visitor, &values[0], createRec, &ctx);
+        });
+        leaderStarted.wait();
+
+        for (int i = 1; i < kNumThreads; ++i) {
+            threads[i] = std::thread([&, i]() {
+                workersReady.fetch_add(1, std::memory_order_release);
+                found[i] = cache.findOrAdd(key, ValueRec::Visitor, &values[i], createRec, &ctx);
+            });
+        }
+        while (workersReady.load(std::memory_order_acquire) < kNumThreads - 1) {
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        releaseLeader.signal();
+
+        for (std::thread& t : threads) {
+            t.join();
+        }
+        REPORTER_ASSERT(reporter, createCalls.load(std::memory_order_acquire) == 1);
+        for (int i = 0; i < kNumThreads; ++i) {
+            REPORTER_ASSERT(reporter, !found[i]);
+        }
+    }
+
+    // 5. Even with a 0-byte cache limit, concurrent misses share the single creation safely.
+    {
+        SkSynchronizedResourceCache cache(size_t{0});
+        TestKey key(50, 1);
+        std::atomic<int> createCalls{0};
+        SkSemaphore leaderStarted;
+        SkSemaphore releaseLeader;
+
+        struct Ctx {
+            const TestKey& fKey;
+            std::atomic<int>& fCreateCalls;
+            SkSemaphore& fLeaderStarted;
+            SkSemaphore& fReleaseLeader;
+        } ctx{
+                .fKey = key,
+                .fCreateCalls = createCalls,
+                .fLeaderStarted = leaderStarted,
+                .fReleaseLeader = releaseLeader,
+        };
+
+        auto createRec = [](void* rawCtx) -> SkResourceCache::Rec* {
+            auto* c = static_cast<Ctx*>(rawCtx);
+            if (c->fCreateCalls.fetch_add(1, std::memory_order_acq_rel) == 0) {
+                c->fLeaderStarted.signal();
+                c->fReleaseLeader.wait();
+            }
+            return new ValueRec(c->fKey, 99);
+        };
+
+        constexpr int kNumThreads = 4;
+        std::array<bool, kNumThreads> found{};
+        std::array<int, kNumThreads> values{};
+        std::atomic<int> workersReady{0};
+        std::array<std::thread, kNumThreads> threads;
+
+        threads[0] = std::thread([&]() {
+            found[0] = cache.findOrAdd(key, ValueRec::Visitor, &values[0], createRec, &ctx);
+        });
+        leaderStarted.wait();
+
+        for (int i = 1; i < kNumThreads; ++i) {
+            threads[i] = std::thread([&, i]() {
+                workersReady.fetch_add(1, std::memory_order_release);
+                found[i] = cache.findOrAdd(key, ValueRec::Visitor, &values[i], createRec, &ctx);
+            });
+        }
+        while (workersReady.load(std::memory_order_acquire) < kNumThreads - 1) {
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        releaseLeader.signal();
+
+        for (std::thread& t : threads) {
+            t.join();
+        }
+        REPORTER_ASSERT(reporter, createCalls.load(std::memory_order_acquire) == 1);
+        for (int i = 0; i < kNumThreads; ++i) {
+            REPORTER_ASSERT(reporter, found[i]);
+            REPORTER_ASSERT(reporter, values[i] == 99);
         }
     }
 }

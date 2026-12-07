@@ -147,6 +147,13 @@ public:
     typedef bool (*FindVisitor)(const Rec&, void* context);
 
     /**
+     *  Factory callback for findOrAdd(). Called on a cache miss to construct a new valid Rec for
+     *  the requested Key, or nullptr on failure. In a synchronized cache this is invoked without
+     *  holding the cache lock.
+     */
+    typedef Rec* (*CreateRec)(void* context);
+
+    /**
      *  Returns a locked/pinned SkDiscardableMemory instance for the specified
      *  number of bytes, or nullptr on failure.
      */
@@ -168,6 +175,24 @@ public:
      */
     static bool Find(const Key& key, FindVisitor, void* context);
     static void Add(Rec*, void* payload = nullptr);
+
+    /**
+     *  Looks up `key` like Find(). If no entry is found, or if an existing entry is purged
+     *  because `visitor` returned false, invokes `createRec(createContext)` to construct a new
+     *  Rec, passes it to `visitor`, and adds it to the cache (so `visitor` may be called twice
+     *  when a stale entry is replaced). When multiple threads concurrently miss on the same key,
+     *  only one invokes `createRec`; waiting threads receive the resulting Rec via `visitor`
+     *  (which may run on the creating thread before the Rec is added to the cache, so it cannot
+     *  rely on thread-local state). A non-null Rec returned by `createRec` is assumed valid and
+     *  all `visitor` callbacks invoked on it must return true. Returns true if a Rec was found
+     *  or created.
+     */
+    static bool FindOrAdd(const Key& key,
+                          FindVisitor,
+                          void* visitorContext,
+                          CreateRec,
+                          void* createContext,
+                          void* payload = nullptr);
 
     typedef void (*Visitor)(const Rec&, void* context);
     // Call the visitor for every Rec in the cache.
@@ -236,6 +261,12 @@ public:
      */
     virtual bool find(const Key&, FindVisitor, void* context) ;
     virtual void add(Rec*, void* payload = nullptr);
+    virtual bool findOrAdd(const Key&,
+                           FindVisitor,
+                           void* visitorContext,
+                           CreateRec,
+                           void* createContext,
+                           void* payload = nullptr);
     virtual void visitAll(Visitor, void* context);
 
     virtual size_t getTotalBytesUsed() const { return fTotalBytesUsed; }

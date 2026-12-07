@@ -11,6 +11,7 @@
 #include "include/core/SkTraceMemoryDump.h"
 #include "include/core/SkTypes.h"
 #include "include/private/SkAlign.h"
+#include "include/private/SkAssert.h"
 #include "include/private/SkDebug.h"
 #include "include/private/SkMalloc.h"
 #include "include/private/SkMath.h"
@@ -192,6 +193,26 @@ void SkResourceCache::add(Rec* rec, void* payload) {
 
     // since the new rec may push us over-budget, we perform a purge check now
     this->purgeAsNeeded();
+}
+
+bool SkResourceCache::findOrAdd(const Key& key,
+                                FindVisitor visitor,
+                                void* visitorContext,
+                                CreateRec createRec,
+                                void* createContext,
+                                void* payload) {
+    if (this->find(key, visitor, visitorContext)) {
+        return true;
+    }
+    // Either `key` was absent or `find()` purged a stale Rec after `visitor` returned false.
+    // Create a replacement Rec and invoke `visitor` on it (a second time in the stale-Rec case).
+    Rec* rec = createRec(createContext);
+    if (!rec) {
+        return false;
+    }
+    SkAssertResult(visitor(*rec, visitorContext));
+    this->add(rec, payload);
+    return true;
 }
 
 void SkResourceCache::remove(Rec* rec) {
@@ -525,6 +546,15 @@ bool SkResourceCache::Find(const Key& key, FindVisitor visitor, void* context) {
 
 void SkResourceCache::Add(Rec* rec, void* payload) {
     get_cache()->add(rec, payload);
+}
+
+bool SkResourceCache::FindOrAdd(const Key& key,
+                                FindVisitor visitor,
+                                void* visitorContext,
+                                CreateRec createRec,
+                                void* createContext,
+                                void* payload) {
+    return get_cache()->findOrAdd(key, visitor, visitorContext, createRec, createContext, payload);
 }
 
 void SkResourceCache::VisitAll(Visitor visitor, void* context) {
