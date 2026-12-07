@@ -1574,7 +1574,16 @@ sk_sp<SkSpecialImage> SkShaderBlurAlgorithm::renderBlur(SkRuntimeShaderBuilder* 
     SkPaint paint;
     paint.setBlendMode(SkBlendMode::kSrc);
 
+#if defined(SK_LEGACY_SHADER_BLUR_1D_BOUNDS)
     SkIRect safeSrcRect = srcRect.makeInset(radii.width(), radii.height());
+#else
+    // Linear filtering samples a 2x2 footprint, so even when the blur radius on an axis is 0
+    // (1D blur passes), pixel centers within 1px of srcRect's edge reach the boundary where
+    // hardware linear filtering can touch neighboring texels outside srcRect.
+    const int minInset = filter == SkFilterMode::kLinear ? 1 : 0;
+    SkIRect safeSrcRect = srcRect.makeInset(std::max(minInset, radii.width()),
+                                            std::max(minInset, radii.height()));
+#endif
     SkIRect fastDstRect = dstRect;
 
     // Only consider the safeSrcRect for shader-based tiling if the original srcRect is different

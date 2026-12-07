@@ -12,6 +12,7 @@
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColor.h"
 #include "include/core/SkColorFilter.h"
+#include "include/core/SkColorSpace.h"
 #include "include/core/SkColorType.h"
 #include "include/core/SkData.h"
 #include "include/core/SkFlattenable.h"
@@ -23,6 +24,7 @@
 #include "include/core/SkPaint.h"
 #include "include/core/SkPicture.h"
 #include "include/core/SkPictureRecorder.h"
+#include "include/core/SkPixmap.h"
 #include "include/core/SkPoint.h"
 #include "include/core/SkPoint3.h"
 #include "include/core/SkRRect.h"
@@ -75,8 +77,11 @@
 #if defined(SK_GRAPHITE)
 #include "include/gpu/graphite/Context.h"
 #include "include/gpu/graphite/Image.h"
+#include "include/gpu/graphite/Recorder.h"
+#include "include/gpu/graphite/Recording.h"
 #include "include/gpu/graphite/Surface.h"
 #include "src/gpu/graphite/Image_Graphite.h"
+#include "src/gpu/graphite/Surface_Graphite.h"
 #include "src/gpu/graphite/Texture.h"
 #include "src/gpu/graphite/TextureProxy.h"
 #include "tools/graphite/GraphiteToolUtils.h"
@@ -3368,3 +3373,202 @@ DEF_GANESH_TEST_FOR_RENDERING_CONTEXTS(ImageFilterMipmap_SharedExactifiedProxy_G
     check_for_green(reporter, finalSurface.get());
 }
 #endif // SK_GANESH
+
+#if defined(SK_GANESH) || defined(SK_GRAPHITE)
+namespace {
+
+using MakeF16SurfaceFn =
+        std::function<sk_sp<SkSurface>(int, int, const SkSurfaceProps&, skgpu::Budgeted)>;
+
+SkImageInfo make_f16_info(int w, int h) {
+    return SkImageInfo::Make(
+            w, h, kRGBA_F16_SkColorType, kPremul_SkAlphaType, SkColorSpace::MakeSRGB());
+}
+
+void check_all_finite_f16(skiatest::Reporter* reporter, SkSurface* surface) {
+    const int w = surface->width();
+    const int h = surface->height();
+    std::vector<uint16_t> pixels(static_cast<size_t>(w) * h * 4, 0u);
+    REPORTER_ASSERT(reporter, surface->readPixels(make_f16_info(w, h), pixels.data(), w * 8, 0, 0));
+    REPORTER_ASSERT(reporter, std::all_of(pixels.begin(), pixels.end(), [](uint16_t ch) {
+                        return (ch & 0x7c00u) != 0x7c00u;
+                    }));
+}
+
+void check_filtered_rect_finite(skiatest::Reporter* reporter,
+                                SkSurface* dst,
+                                sk_sp<SkImageFilter> filter,
+                                const SkRect& drawRect) {
+    dst->getCanvas()->clear(SkColors::kTransparent);
+    SkPaint paint;
+    paint.setColor4f(SkColors::kGreen, nullptr);
+    paint.setImageFilter(std::move(filter));
+    dst->getCanvas()->drawRect(drawRect, paint);
+    check_all_finite_f16(reporter, dst);
+}
+
+// Populate the GPU scratch texture cache with NaN-filled float16 textures so subsequent
+// approximate-fit filter allocations reuse textures containing stale NaNs.
+void seed_nan_scratch_textures(const MakeF16SurfaceFn& makeSurface,
+                               const std::function<void()>& flush) {
+    SkSurfaceProps defaultProps;
+    std::vector<sk_sp<SkSurface>> surfaces;
+    for (SkISize sz : {SkISize{16, 16}, {16, 32}, {32, 16}, {32, 32}}) {
+        std::vector<uint16_t> nanHalfs(static_cast<size_t>(sz.width()) * sz.height() * 4u, 0x7e5au);
+        SkPixmap pm(make_f16_info(sz.width(), sz.height()), nanHalfs.data(), sz.width() * 8u);
+        for (int copy = 0; copy < 4; ++copy) {
+            if (auto s = makeSurface(
+                        sz.width(), sz.height(), defaultProps, skgpu::Budgeted::kYes)) {
+                s->writePixels(pm, 0, 0);
+                surfaces.push_back(std::move(s));
+            }
+        }
+    }
+    surfaces.clear();
+    flush();
+}
+
+void test_scratch_nan_blurs(skiatest::Reporter* reporter,
+                            const MakeF16SurfaceFn& makeSurface,
+                            const std::function<void()>& flush) {
+    SkSurfaceProps dmsaaProps(SkSurfaceProps::kDynamicMSAA_Flag, kUnknown_SkPixelGeometry);
+    REPORTER_ASSERT(reporter,
+                    (dmsaaProps.disableDMSAA().flags() & SkSurfaceProps::kDynamicMSAA_Flag) == 0);
+
+    sk_sp<SkSurface> dst = makeSurface(24, 24, dmsaaProps, skgpu::Budgeted::kNo);
+    if (!dst) {
+        return;
+    }
+
+    seed_nan_scratch_textures(makeSurface, flush);
+    check_filtered_rect_finite(reporter,
+                               dst.get(),
+                               SkImageFilters::Blur(1.5f, 1.5f, SkTileMode::kDecal, nullptr),
+                               SkRect::MakeWH(2.f, 2.f));
+
+    seed_nan_scratch_textures(makeSurface, flush);
+    check_filtered_rect_finite(reporter,
+                               dst.get(),
+                               SkImageFilters::Blur(3.f, 3.f, SkTileMode::kDecal, nullptr),
+                               SkRect::MakeWH(2.f, 2.f));
+
+    const SkPoint pts[2] = {{0.f, 0.f}, {24.f, 24.f}};
+    const SkColor4f colors[2] = {SkColors::kRed, SkColors::kBlue};
+    sk_sp<SkShader> grad = SkShaders::LinearGradient(pts, {{colors, {}, SkTileMode::kClamp}, {}});
+    const SkRect fullRect = SkRect::MakeWH(24.f, 24.f);
+    sk_sp<SkImageFilter> croppedShader = SkImageFilters::Crop(
+            fullRect,
+            SkTileMode::kDecal,
+            SkImageFilters::Shader(std::move(grad), SkImageFilters::Dither::kYes));
+
+    seed_nan_scratch_textures(makeSurface, flush);
+    check_filtered_rect_finite(
+            reporter,
+            dst.get(),
+            SkImageFilters::Blur(8.f, 8.f, SkTileMode::kDecal, std::move(croppedShader)),
+            fullRect);
+}
+
+#if !defined(SK_LEGACY_SHADER_BLUR_1D_BOUNDS)
+void test_cropped_subrect_1d_blur(skiatest::Reporter* reporter,
+                                  const MakeF16SurfaceFn& makeSurface) {
+    constexpr int kFullW = 256, kSubW = 200, kH = 300;
+    SkSurfaceProps defaultProps;
+    sk_sp<SkSurface> backing = makeSurface(kFullW, kH, defaultProps, skgpu::Budgeted::kNo);
+    sk_sp<SkSurface> dst = makeSurface(kSubW, kH, defaultProps, skgpu::Budgeted::kNo);
+    if (!backing || !dst) {
+        return;
+    }
+
+    std::vector<uint16_t> nanFill(static_cast<size_t>(kFullW) * kH * 4u, 0x7e5au);
+    backing->writePixels(SkPixmap(make_f16_info(kFullW, kH), nanFill.data(), kFullW * 8u), 0, 0);
+
+    const SkRect subRect = SkRect::MakeWH(kSubW, kH);
+    SkPaint redSrc;
+    redSrc.setColor4f(SkColors::kRed, nullptr);
+    redSrc.setBlendMode(SkBlendMode::kSrc);
+    backing->getCanvas()->drawRect(subRect, redSrc);
+
+    sk_sp<SkImageFilter> subImg = SkImageFilters::Image(
+            backing->makeImageSnapshot(), subRect, subRect, SkSamplingOptions());
+    check_filtered_rect_finite(
+            reporter,
+            dst.get(),
+            SkImageFilters::Blur(
+                    0.f,
+                    4.f,
+                    SkTileMode::kRepeat,
+                    SkImageFilters::Crop(subRect, SkTileMode::kRepeat, std::move(subImg))),
+            subRect);
+}
+#endif
+
+// Verify that blur image filters over float16 surfaces do not preserve stale NaNs from recycled
+// scratch textures under DMSAA or sample out-of-bounds texels during cropped 1D linear blur passes.
+void test_float16_blur_finite_pixels(skiatest::Reporter* reporter,
+                                     const MakeF16SurfaceFn& makeSurface,
+                                     const std::function<void()>& flush) {
+    if (!makeSurface(16, 16, SkSurfaceProps{}, skgpu::Budgeted::kNo)) {
+        return;
+    }
+    test_scratch_nan_blurs(reporter, makeSurface, flush);
+#if !defined(SK_LEGACY_SHADER_BLUR_1D_BOUNDS)
+    test_cropped_subrect_1d_blur(reporter, makeSurface);
+#endif
+}
+
+}  // namespace
+#endif  // defined(SK_GANESH) || defined(SK_GRAPHITE)
+
+#if defined(SK_GANESH)
+DEF_GANESH_TEST_FOR_RENDERING_CONTEXTS(ImageFilterBlurFloat16Finite_Ganesh,
+                                       reporter,
+                                       ctxInfo,
+                                       CtsEnforcement::kNextRelease) {
+    GrDirectContext* dContext = ctxInfo.directContext();
+    if (!dContext->colorTypeSupportedAsSurface(kRGBA_F16_SkColorType)) {
+        return;
+    }
+    test_float16_blur_finite_pixels(
+            reporter,
+            [dContext](int w, int h, const SkSurfaceProps& props, skgpu::Budgeted budgeted) {
+                return SkSurfaces::RenderTarget(dContext,
+                                                budgeted,
+                                                make_f16_info(w, h),
+                                                /*sampleCount=*/1,
+                                                kTestSurfaceOrigin,
+                                                &props);
+            },
+            [dContext] { dContext->flushAndSubmit(GrSyncCpu::kYes); });
+}
+#endif  // SK_GANESH
+
+#if defined(SK_GRAPHITE)
+DEF_GRAPHITE_TEST_FOR_RENDERING_CONTEXTS(ImageFilterBlurFloat16Finite_Graphite,
+                                         reporter,
+                                         context,
+                                         CtsEnforcement::kNextRelease) {
+    std::unique_ptr<skgpu::graphite::Recorder> recorder =
+            context->makeRecorder(ToolUtils::CreateTestingRecorderOptions());
+    test_float16_blur_finite_pixels(
+            reporter,
+            [r = recorder.get()](int w,
+                                 int h,
+                                 const SkSurfaceProps& props,
+                                 skgpu::Budgeted budgeted) -> sk_sp<SkSurface> {
+                return skgpu::graphite::Surface::Make(r,
+                                                      make_f16_info(w, h),
+                                                      "TestF16",
+                                                      budgeted,
+                                                      skgpu::Mipmapped::kNo,
+                                                      SkBackingFit::kExact,
+                                                      &props);
+            },
+            [&] {
+                if (std::unique_ptr<skgpu::graphite::Recording> recording = recorder->snap()) {
+                    context->insertRecording({recording.get()});
+                    context->submit(skgpu::graphite::SyncToCpu::kYes);
+                }
+            });
+}
+#endif  // SK_GRAPHITE
