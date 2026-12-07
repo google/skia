@@ -724,8 +724,14 @@ public:
                                    /*transparentCheckBorderPadding=*/0);
     }
 
-    sk_sp<SkSpecialImage> createSourceImage(SkISize size, sk_sp<SkColorSpace> colorSpace) {
-        sk_sp<SkDevice> sourceSurface = fBackend->makeDevice(size, std::move(colorSpace));
+    FilterResult createSourceImage(SkIRect bounds,
+                                   sk_sp<SkColorSpace> colorSpace,
+                                   bool emulateSaveLayer) {
+        SkISize size = bounds.size();
+        if (emulateSaveLayer) {
+            bounds = bounds.makeOutset(skif::kLayerPadding, skif::kLayerPadding);
+        }
+        sk_sp<SkDevice> sourceSurface = fBackend->makeDevice(bounds.size(), std::move(colorSpace));
 
         static constexpr auto colors = std::to_array<SkColor>({
                 SK_ColorMAGENTA,
@@ -739,6 +745,13 @@ public:
                                                        size.height() / 2.f});
 
         SkCanvas canvas{sourceSurface};
+        // Normally FilterResult would translate by the negative of the bounds top left corner
+        // but this skips that to keep the rendered source pattern anchored on `bounds`.
+        if (emulateSaveLayer) {
+            canvas.clear(SK_ColorTRANSPARENT);
+            canvas.translate(skif::kLayerPadding, skif::kLayerPadding);
+            canvas.clipIRect(SkIRect::MakeSize(size));
+        }
         canvas.clear(SK_ColorBLACK);
         canvas.concat(rotation);
 
@@ -756,7 +769,13 @@ public:
             }
         }
 
-        return sourceSurface->snapSpecial(SkIRect::MakeSize(size));
+        // Snap the full image including extra padding
+        sk_sp<SkSpecialImage> image = sourceSurface->snapSpecial(SkIRect::MakeSize(bounds.size()));
+        FilterResult result{std::move(image), LayerSpace<SkIPoint>(bounds.topLeft())};
+        if (emulateSaveLayer) {
+            result = result.insetForSaveLayer();
+        }
+        return result;
     }
 
 private:
@@ -1023,8 +1042,9 @@ public:
             , fSourceBounds(LayerSpace<SkIRect>::Empty())
             , fDesiredOutput(LayerSpace<SkIRect>::Empty()) {}
 
-    TestCase& source(const SkIRect& bounds) {
+    TestCase& source(const SkIRect& bounds, bool emulateSaveLayer=false) {
         fSourceBounds = LayerSpace<SkIRect>(bounds);
+        fEmulateSaveLayer = emulateSaveLayer;
         return *this;
     }
 
@@ -1150,9 +1170,9 @@ public:
         sk_sp<SkColorSpace> colorSpace = SkColorSpace::MakeSRGB();
         FilterResult source;
         if (!fSourceBounds.isEmpty()) {
-            source = FilterResult(fRunner.createSourceImage(SkISize(fSourceBounds.size()),
-                                                            colorSpace),
-                                  fSourceBounds.topLeft());
+            source = fRunner.createSourceImage(SkIRect(fSourceBounds),
+                                               colorSpace,
+                                               fEmulateSaveLayer);
         }
 
         Context baseContext{fRunner.refBackend(),
@@ -1342,6 +1362,9 @@ private:
 
     // Used to construct an SkSpecialImage of the given size/location filled with the known pattern.
     LayerSpace<SkIRect> fSourceBounds;
+    // Whether or not the source image has transparent padding added around it like SkCanvas
+    // automatically does for saveLayer() devices.
+    bool fEmulateSaveLayer = false;
 
     // The intended area to fill with the result, controlled by outside factors (e.g. clip bounds)
     LayerSpace<SkIRect> fDesiredOutput;
@@ -1504,6 +1527,7 @@ DEF_TEST_SUITE(Crop, r, CtsEnforcement::kApiLevel_T, CtsEnforcement::kApiLevel_2
         skiatest::ReporterContext tileMode(r, to_string(tm));
         const Expect nonDecalExpectsNewImage = tm == SkTileMode::kDecal ? Expect::kDeferredImage
                                                                         : Expect::kNewImage;
+
         TestCase(r, "applyCrop() contained in source and output")
                 .source({0, 0, 20, 20})
                 .applyCrop({8, 8, 12, 12}, tm, Expect::kDeferredImage)
@@ -1524,9 +1548,16 @@ DEF_TEST_SUITE(Crop, r, CtsEnforcement::kApiLevel_T, CtsEnforcement::kApiLevel_2
                 .applyCrop({5, -5, 15, 5}, tm, nonDecalExpectsNewImage)
                 .run(/*requestedOutput=*/{7, -2, 12, 8});
 
+        // The clamp is detected as a no-op around the source so switches to a tight decal
         TestCase(r, "applyCrop() contains source, intersects output")
                 .source({4, 4, 16, 16})
-                .applyCrop({0, 0, 20, 20}, tm, nonDecalExpectsNewImage)
+                .applyCrop({0, 0, 20, 20}, tm,
+                            tm == SkTileMode::kDecal || tm == SkTileMode::kClamp
+                                    ? Expect::kDeferredImage : Expect::kNewImage,
+                            tm == SkTileMode::kClamp
+                                    ? std::optional(SkTileMode::kDecal)    : std::nullopt,
+                            tm == SkTileMode::kClamp
+                                    ? std::optional(SkIRect{4, 4, 16, 16}) : std::nullopt)
                 .run(/*requestedOutput=*/{-5, -5, 18, 18});
 
         // In these cases, cropping with a non-decal tile mode can be discarded because the output
@@ -2399,6 +2430,167 @@ DEF_TEST_SUITE(CroppedTransformedTransparencyAffectingColorFilter,
             .run(/*requestedOutput=*/{15, 15, 21, 21});
 }
 
+DEF_TEST_SUITE(CropRespectsLayerBounds,
+               r,
+               CtsEnforcement::kNextRelease,
+               CtsEnforcement::kNextRelease) {
+    TestCase(r, "Clamping after repeat and decal crop does not resurrect cropped pixels")
+            .source({0, 0, 10, 10})
+            // Tile the 10x10 source across the output
+            .applyCrop({0, 0, 10, 10}, SkTileMode::kRepeat, Expect::kDeferredImage)
+            // Decal crop restricts fLayerBounds to {5,5,25,25}; x<5 and y<5 are now transparent
+            .applyCrop({5, 5, 25, 25}, SkTileMode::kDecal, Expect::kDeferredImage,
+                       /*expectedTileMode=*/SkTileMode::kRepeat)
+            // Clamping {0,0,20,20} over {-5,-5,10,10} tightens fittedCrop to {4,4,10,10}, which
+            // is inside imageBounds {0,0,10,10} but extends outside fLayerBounds at x=4, y=4;
+            // x<5 and y<5 must stay transparent black instead of resurrecting fImage pixels.
+            .applyCrop({0, 0, 20, 20}, SkTileMode::kClamp, Expect::kNewImage)
+            .run(/*requestedOutput=*/{-5, -5, 10, 10});
+
+    TestCase(r, "Double-clamp after overlapping decal crop does not resurrect cropped pixels")
+            .source({0, 0, 10, 10})
+            .applyCrop({0, 0, 10, 10}, SkTileMode::kClamp, Expect::kDeferredImage)
+            // Decal crop restricts fLayerBounds to {5,5,25,25}; x<5 and y<5 are now transparent
+            .applyCrop({5, 5, 25, 25}, SkTileMode::kDecal, Expect::kDeferredImage,
+                       /*expectedTileMode=*/SkTileMode::kClamp)
+            // Clamping {0,0,20,20} must clamp transparent black on x<5 and y<5
+            .applyCrop({0, 0, 20, 20}, SkTileMode::kClamp, Expect::kNewImage)
+            .run(/*requestedOutput=*/{0, 0, 30, 30});
+
+    TestCase(r, "Double-clamp after disjoint decal crop preserves transparency")
+            .source({0, 0, 10, 10})
+            .applyCrop({0, 0, 10, 10}, SkTileMode::kClamp, Expect::kDeferredImage)
+            // Decal crop is disjoint from imageBounds {0,0,10,10}; only {15,15,25,25} is opaque
+            .applyCrop({15, 15, 25, 25}, SkTileMode::kDecal, Expect::kDeferredImage,
+                       /*expectedTileMode=*/SkTileMode::kClamp)
+            // Clamping {10,10,25,25} must keep x<15 and y<15 transparent
+            .applyCrop({10, 10, 25, 25}, SkTileMode::kClamp, Expect::kNewImage)
+            .run(/*requestedOutput=*/{0, 0, 30, 30});
+
+    TestCase(r, "Clamping past some edges of expanded layer bounds must resolve")
+            .source({10, 10, 20, 20}, /*emulateSaveLayer=*/true)
+            .applyColorFilter(affect_transparent(SkColors::kBlue), Expect::kDeferredImage)
+            .applyCrop({5, 5, 25, 25}, Expect::kDeferredImage)
+            .applyColorFilter(alpha_modulate(0.5f), Expect::kDeferredImage)
+            // Right/bottom edges at 25..27 are outside fLayerBounds {5,5,25,25}, so x>=25 and y>=25
+            // must be transparent black (while x<5 and y<5 clamp to half-alpha blue).
+            .applyCrop({5, 5, 27, 27}, SkTileMode::kClamp, Expect::kNewImage)
+            .run(/*requestedOutput=*/{0, 0, 30, 30});
+}
+
+DEF_TEST_SUITE(ClampBeyondSaveLayer,
+               r,
+               CtsEnforcement::kNextRelease,
+               CtsEnforcement::kNextRelease) {
+    TestCase(r, "Cropping with kClamp containing saveLayer preserves decal")
+            .source({0, 0, 30, 30}, /*emulateSaveLayer=*/true)
+            .applyCrop({-10, -10, 40, 40}, SkTileMode::kClamp,
+                       Expect::kDeferredImage,
+                       /*expectedTileMode=*/SkTileMode::kDecal,
+                       /*expectedBounds=*/SkIRect{0, 0, 30, 30})
+            .run(/*requestedOutput=*/{-20, -20, 50, 50});
+
+    TestCase(r, "Cropping with kClamp overlapping saveLayer avoids resolve")
+            .source({0, 0, 30, 30}, /*emulateSaveLayer=*/true)
+            .applyCrop({3, 4, 40, 40}, SkTileMode::kClamp, Expect::kDeferredImage)
+            .run(/*requestedOutput=*/{-20, -20, 50, 50});
+
+    // With a color filter that does not modify transparent black
+    TestCase(r, "Cropping with kClamp containing saveLayer+CF preserves decal")
+            .source({0, 0, 30, 30}, /*emulateSaveLayer=*/true)
+            .applyColorFilter(alpha_modulate(0.75f), Expect::kDeferredImage)
+            .applyCrop({-10, -10, 40, 40}, SkTileMode::kClamp,
+                       Expect::kDeferredImage,
+                       /*expectedTileMode=*/SkTileMode::kDecal,
+                       /*expectedBounds=*/SkIRect{0, 0, 30, 30})
+            .run(/*requestedOutput=*/{-20, -20, 50, 50});
+
+    TestCase(r, "Cropping with kClamp overlapping saveLayer+CF avoids resolve")
+            .source({0, 0, 30, 30}, /*emulateSaveLayer=*/true)
+            .applyColorFilter(alpha_modulate(0.75f), Expect::kDeferredImage)
+            .applyCrop({3, 4, 40, 40}, SkTileMode::kClamp, Expect::kDeferredImage)
+            .run(/*requestedOutput=*/{-20, -20, 50, 50});
+
+    // With a color filter that affects transparent black
+    TestCase(r, "Cropping with kClamp containing saveLayer+alpha-modifying CF avoids resolve")
+            .source({0, 0, 30, 30}, /*emulateSaveLayer=*/true)
+            .applyColorFilter(affect_transparent(SkColors::kGreen), Expect::kDeferredImage)
+            .applyCrop({-10, -10, 40, 40}, SkTileMode::kClamp, Expect::kDeferredImage,
+                        /*expectedTileMode=*/SkTileMode::kDecal)
+            .run(/*requestedOutput=*/{-20, -20, 50, 50});
+
+    TestCase(r, "Cropping with kClamp overlapping saveLayer+alpha-modifying CF avoids resolve")
+            .source({0, 0, 30, 30}, /*emulateSaveLayer=*/true)
+            .applyColorFilter(affect_transparent(SkColors::kGreen), Expect::kDeferredImage)
+            .applyCrop({3, 4, 40, 40}, SkTileMode::kClamp, Expect::kDeferredImage)
+            .run(/*requestedOutput=*/{-20, -20, 50, 50});
+}
+
+DEF_TEST_SUITE(InterleavedCropAndTransparencyAffectingColorFilters,
+               r,
+               CtsEnforcement::kNextRelease,
+               CtsEnforcement::kNextRelease) {
+    // NOTE: This specific TestCase is a regression test that caught a mistake where the decal
+    // layer bounds was incorrectly expanded to match the final kClamp crop, leaking the
+    // initial color filter beyond its first crop boundary.
+    TestCase(r, "Clamping beyond decal layer bounds does not leak transparency-affecting CF")
+            .source({10, 10, 20, 20}, /*emulateSaveLayer=*/true)
+            // Adds a color filter that causes unbounded output
+            .applyColorFilter(affect_transparent(SkColors::kBlue), Expect::kDeferredImage)
+            // Restricts layer bounds back to the image bounds
+            .applyCrop({10, 10, 20, 20}, Expect::kDeferredImage)
+            // Can compose with the transparency-affecting color filter and layer bounds because
+            // this filter does not further change transparent black
+            .applyColorFilter(alpha_modulate(0.5f), Expect::kDeferredImage)
+            // A no-op as it would just be clamping the transparent black beyond the decal crop
+            .applyCrop({5, 5, 25, 25}, SkTileMode::kClamp, Expect::kDeferredImage,
+                       /*expectedTileMode=*/SkTileMode::kDecal,
+                       /*expectedBounds=*/SkIRect{10, 10, 20, 20})
+            .run(/*requestedOutput=*/{0, 0, 30, 30});
+
+    TestCase(r, "Clamping at layer boundary avoids resolving transparency-affecting CF")
+            .source({10, 10, 20, 20}, /*emulateSaveLayer=*/true)
+            .applyColorFilter(affect_transparent(SkColors::kBlue), Expect::kDeferredImage)
+            // Restricts layer bounds to a region beyond the image bounds, which will have the
+            // transparent-black filtered output.
+            .applyCrop({5, 5, 25, 25}, Expect::kDeferredImage)
+            // Still composable with prior CF
+            .applyColorFilter(alpha_modulate(0.5f), Expect::kDeferredImage)
+            // No resolve required since the clamp boundary is at the previous tile boundary so
+            // filtered transparent black is still what should be propagated (so the image's tiling
+            // remains kDecal).
+            .applyCrop({5, 5, 25, 25}, SkTileMode::kClamp, Expect::kDeferredImage,
+                        /*expectedTileMode=*/SkTileMode::kDecal)
+            .run(/*requestedOutput=*/{0, 0, 30, 30});
+
+    TestCase(r, "Clamping overlapping decal layer bounds must resolve transparency-affecting CF")
+            .source({10, 10, 20, 20}, /*emulateSaveLayer=*/true)
+            // Adds a color filter that causes unbounded output
+            .applyColorFilter(affect_transparent(SkColors::kBlue), Expect::kDeferredImage)
+            // Restricts layer bounds back to the image bounds
+            .applyCrop({10, 10, 20, 20}, Expect::kDeferredImage)
+            // Can compose with the transparency-affecting color filter and layer bounds because
+            // this filter does not further change transparent black
+            .applyColorFilter(alpha_modulate(0.5f), Expect::kDeferredImage)
+            // An overlapping crop samples beyond the decal layer bounds, which forces the
+            // transparency-affecting color filter to be resolved.
+            .applyCrop({5, 5, 15, 15}, SkTileMode::kClamp, Expect::kNewImage)
+            .run(/*requestedOutput=*/{0, 0, 30, 30});
+
+    TestCase(r, "Clamping inside decal layer bounds does not leak transparency-affecting CF")
+            .source({10, 10, 20, 20}, /*emulateSaveLayer=*/true)
+            // Adds a color filter that causes unbounded output
+            .applyColorFilter(affect_transparent(SkColors::kBlue), Expect::kDeferredImage)
+            // Restricts layer bounds back to the image bounds
+            .applyCrop({10, 10, 20, 20}, Expect::kDeferredImage)
+            // Can compose with the transparency-affecting color filter and layer bounds because
+            // this filter does not further change transparent black
+            .applyColorFilter(alpha_modulate(0.5f), Expect::kDeferredImage)
+            // The clamp is fully inside the original layer bounds, so no resolve is needed
+            .applyCrop({12, 12, 18, 18}, SkTileMode::kClamp, Expect::kDeferredImage)
+            .run(/*requestedOutput=*/{0, 0, 30, 30});
+}
+
 DEF_TEST_SUITE(BackdropFilterRotated,
                r,
                CtsEnforcement::kApiLevel_202404,
@@ -2771,10 +2963,11 @@ DEF_TEST_SUITE(MakeFromImage,
                 colorSpace.get(),
                 /*stats=*/nullptr};
 
-    sk_sp<SkSpecialImage> source = r.createSourceImage(kSrcSize, colorSpace);
-    SkASSERT(source->subset() == kIdentitySrc);
-    sk_sp<SkImage> sourceImage = source->asImage();
-
+    FilterResult source = r.createSourceImage(SkIRect::MakeSize(kSrcSize),
+                                              colorSpace,
+                                              /*emulateSaveLayer=*/false);
+    SkASSERT(source.image()->subset() == kIdentitySrc);
+    sk_sp<SkImage> sourceImage = source.image()->asImage();
 
     auto makeImage = [&](SkIRect src, SkIRect dst) {
         ParameterSpace<SkRect> dstRect{SkRect::Make(dst)};

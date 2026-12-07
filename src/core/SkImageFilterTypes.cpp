@@ -948,54 +948,128 @@ FilterResult FilterResult::applyCrop(const Context& ctx,
         return this->applyTransform(ctx, *periodicTransform, FilterResult::kDefaultSampling);
     }
 
-    bool preserveTransparencyInCrop = false;
     if (tileMode == SkTileMode::kDecal) {
         // We can reduce the crop dimensions to what's non-transparent
         fittedCrop = cropContent;
     } else if (fittedCrop.contains(ctx.desiredOutput())) {
+        // The new tiling boundary is not visible so reset it to the default decal
         tileMode = SkTileMode::kDecal;
         fittedCrop = ctx.desiredOutput();
-    } else if (!cropContent.contains(fittedCrop)) {
-        // There is transparency in fittedCrop that must be resolved in order to maintain the new
-        // tiling geometry.
-        preserveTransparencyInCrop = true;
-        if (fTileMode == SkTileMode::kDecal && tileMode == SkTileMode::kClamp) {
-            // include 1px buffer for transparency from original kDecal tiling
-            cropContent.outset(skif::LayerSpace<SkISize>({1, 1}));
-            SkAssertResult(fittedCrop.intersect(cropContent));
+        SkAssertResult(fittedCrop.intersect(fLayerBounds));
+    } else if (!cropContent.contains(fittedCrop) && tileMode == SkTileMode::kClamp) {
+        // There is transparency in fittedCrop that must be accounted for somehow but the fittedCrop
+        // can shrink to the just padding around the content.
+        if (tileMode == SkTileMode::kClamp) {
+            // include a padding buffer for transparency beyond cropContent
+            LayerSpace<SkIRect> paddedContent = cropContent;
+            paddedContent.outset(LayerSpace<SkISize>::Padding());
+            if (fittedCrop.contains(paddedContent)) {
+                // The clamp is completely beyond the current content limits and would just clamp
+                // the transparent black, so this is a no-op.
+                return *this;
+            }
+            // Otherwise we can tighten the clamp to the padded boundary
+            SkAssertResult(fittedCrop.intersect(paddedContent));
         }
-    } // Otherwise cropContent == fittedCrop
+    }
 
-    // Fifth, when the transform is an integer translation, any prior tiling and the new tiling
-    // can sometimes be addressed analytically without producing a new image. Moving the crop into
-    // the image dimensions allows future operations like applying a transform or color filter to
-    // be composed without rendering a new image since there will not be an intervening crop.
-    const bool doubleClamp = fTileMode == SkTileMode::kClamp && tileMode == SkTileMode::kClamp;
+    // Fifth, when the transform is an integer translation, reason about how the prior tiling at
+    // the image boundary (and any known pixel padding) interacts with the new tiling and fittedCrop
+    // Moving the crop into the image dimensions allows future operations like applying a transform
+    // or color filter to be composed without rendering a new image, since there will not be an
+    // intervening crop.
     LayerSpace<SkIPoint> origin;
-    if (!preserveTransparencyInCrop &&
-        is_nearly_integer_translation(fTransform, &origin) &&
-        (doubleClamp ||
-         !(this->analyzeBounds(fittedCrop) & BoundsAnalysis::kHasLayerFillingEffect))) {
-        // Since the transform is axis-aligned, the tile mode can be applied to the original
-        // image pre-transformation and still be consistent with the 'crop' geometry. When the
-        // original tile mode is decal, extract_subset is always valid. When the original mode is
-        // mirror/repeat, !kHasLayerFillingEffect ensures that 'fittedCrop' is contained within
-        // the base image bounds, so extract_subset is valid. When the original mode is clamp
-        // and the new mode is not clamp, that is also the case. When both modes are clamp, we have
-        // to consider how 'fittedCrop' intersects (or doesn't) with the base image bounds.
-        FilterResult restrictedOutput = this->subset(origin, fittedCrop, doubleClamp);
-        restrictedOutput.updateTileMode(ctx, tileMode);
-        if (restrictedOutput.fBoundary == PixelBoundary::kInitialized ||
-            tileMode != SkTileMode::kDecal) {
-            // Discard kInitialized since a crop is a strict constraint on sampling outside of it.
-            // But preserve (kTransparent+kDecal) if this is a no-op crop.
-            restrictedOutput.fBoundary = PixelBoundary::kUnknown;
+    if (is_nearly_integer_translation(fTransform, &origin)) {
+        // Restrict fittedCrop to the part of imageBounds of interest
+        const LayerSpace<SkIRect> imageBounds(SkIRect::MakeXYWH(origin.x(), origin.y(),
+                                                                fImage->width(), fImage->height()));
+
+        bool requiresLayerCrop = !fLayerBounds.contains(fittedCrop);
+
+        if (tileMode == SkTileMode::kClamp &&
+            fBoundary == PixelBoundary::kTransparent &&
+            fTileMode == SkTileMode::kDecal) {
+            // There are extra pixels around `imageBounds` that are consistent with the image's
+            // tile mode. Clamping applied to those pixels is no different than applying decal to
+            // the original `imageBounds`.
+            LayerSpace<SkIRect> paddedImageBounds = imageBounds;
+            paddedImageBounds.outset(LayerSpace<SkISize>::Padding());
+
+            // If the padded image bounds line up with the layer bounds and there's no extra filter
+            // on transparent pixels then clamping to the border is consistent with the layer bound
+            const bool transparentAffectingCF =
+                fColorFilter && as_CFB(fColorFilter)->affectsTransparentBlack();
+            if (requiresLayerCrop && !transparentAffectingCF) {
+                requiresLayerCrop = !fLayerBounds.contains(imageBounds);
+            }
+
+            if (!requiresLayerCrop) {
+                auto paddedCrop = paddedImageBounds.relevantSubset(fittedCrop, SkTileMode::kClamp);
+                if (SkIRect(paddedImageBounds) == SkIRect(paddedCrop)) {
+                    // The clamp selects the full transparent boundary, so it's not actually
+                    // different from remaining a decal. If there was also a transparency affecting
+                    // color filter, the clamp resets the layer bounds.
+                    FilterResult noop = *this;
+                    if (transparentAffectingCF) {
+                        noop.fLayerBounds = ctx.desiredOutput();
+                    }
+                    return noop;
+                }
+
+                // This subset may extend into the layer padding (so technically not contained
+                // within fImage, but will be contained in fImage->makePixelOutset(kLayerPadding))
+                // but SkSpecialImage::makeSubset() allows this so we can skip creating a
+                // SkSpecialImage and pass in the subset relative to fImage.
+                SkIRect subset = { paddedCrop.left() - origin.x(),
+                                   paddedCrop.top() - origin.y(),
+                                   paddedCrop.right() - origin.x(),
+                                   paddedCrop.bottom() - origin.y() };
+                SkASSERT(subset.fLeft >= -kLayerPadding &&
+                         subset.fTop >= -kLayerPadding &&
+                         subset.fRight <= fImage->width() + kLayerPadding &&
+                         subset.fBottom <= fImage->height() + kLayerPadding);
+                FilterResult clampedResult(fImage->makeSubset(subset), paddedCrop.topLeft());
+                clampedResult.updateTileMode(ctx, SkTileMode::kClamp);
+                // This color filter can still affect transparent black, because it will apply to
+                // any transparent pixel padding that's now included in `subset` and that modified
+                // value will be extended by the kClamp crop.
+                clampedResult.fColorFilter = fColorFilter;
+                return clampedResult;
+            }
+            // else there's a transparency-affecting color filter that's clipped by the
+            // layer bounds that must be resolved before applying the new crop.
+        } else if (!requiresLayerCrop) {
+            if (tileMode == SkTileMode::kClamp && fTileMode == SkTileMode::kClamp) {
+                // A double clamp can also be reduced to the relevant part of the image when there
+                // is no axis change.
+                fittedCrop = imageBounds.relevantSubset(fittedCrop, SkTileMode::kClamp);
+                SkASSERT(imageBounds.contains(fittedCrop)); // This will hit the fast subset() now
+            }
+
+            if (imageBounds.contains(fittedCrop)) {
+                // Regardless of layer-filling effects, the crop result is just a subset of the
+                // existing image, with the updated tile mode.
+                FilterResult restrictedOutput = this->subset(origin, fittedCrop);
+                restrictedOutput.updateTileMode(ctx, tileMode);
+                if (restrictedOutput.fBoundary == PixelBoundary::kInitialized ||
+                    tileMode != SkTileMode::kDecal) {
+                    // Discard kInitialized since a crop is a strict constraint on sampling outside
+                    // of it. But preserve (kTransparent+kDecal) if this is a no-op crop.
+                    restrictedOutput.fBoundary = PixelBoundary::kUnknown;
+                }
+                return restrictedOutput;
+            }
+            // else there is a more complex mix of initial and final tilings, so fall through
+            // (either resolving it, or by adjusting the layer bounds when the final mode is kDecal)
         }
-        return restrictedOutput;
-    } else if (tileMode == SkTileMode::kDecal) {
+        // else the final layer bounds kDecal clip interacts with the crop and other effects that
+        // forces a resolve.
+    }
+
+    if (tileMode == SkTileMode::kDecal) {
         // A decal crop can always be applied as the final operation by adjusting layer bounds, and
         // does not modify any prior tile mode.
-        SkASSERT(!preserveTransparencyInCrop);
+        SkASSERT(cropContent.contains(fittedCrop));
         FilterResult restrictedOutput = *this;
         restrictedOutput.fLayerBounds = fittedCrop;
         return restrictedOutput;
@@ -1233,8 +1307,7 @@ FilterResult FilterResult::resolve(const Context& ctx,
 }
 
 FilterResult FilterResult::subset(const LayerSpace<SkIPoint>& knownOrigin,
-                                  const LayerSpace<SkIRect>& subsetBounds,
-                                  bool clampSrcIfDisjoint) const {
+                                  const LayerSpace<SkIRect>& subsetBounds) const {
     SkDEBUGCODE(LayerSpace<SkIPoint> actualOrigin;)
     SkASSERT(is_nearly_integer_translation(fTransform, &actualOrigin) &&
              SkIPoint(actualOrigin) == SkIPoint(knownOrigin));
@@ -1242,9 +1315,7 @@ FilterResult FilterResult::subset(const LayerSpace<SkIPoint>& knownOrigin,
 
     LayerSpace<SkIRect> imageBounds(SkIRect::MakeXYWH(knownOrigin.x(), knownOrigin.y(),
                                                       fImage->width(), fImage->height()));
-    imageBounds = imageBounds.relevantSubset(subsetBounds, clampSrcIfDisjoint ? SkTileMode::kClamp
-                                                                              : SkTileMode::kDecal);
-    if (imageBounds.isEmpty()) {
+    if (!imageBounds.intersect(subsetBounds)) {
         return {};
     }
 
