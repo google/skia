@@ -3285,4 +3285,115 @@ DEF_TEST_SUITE(NearestDecalSubsetSampling,
 }
 DEF_GRAPHITE_TEST_SUITE(NearestDecalSubsetSampling, CtsEnforcement::kNever)
 
+DEF_TEST_SUITE(RescaleDeferredTilingSubsetClamp,
+               r,
+               CtsEnforcement::kNextRelease,
+               CtsEnforcement::kNextRelease) {
+    if (r.supportsProtectedContent()) {
+        return;
+    }
+
+    sk_sp<SkColorSpace> colorSpace = SkColorSpace::MakeSRGB();
+
+    // A blue image whose width is 4m+1 (m = 2), stored at the left edge of a wider backing store
+    // whose remaining columns are red. The image subset's left edge is a HW edge but its right
+    // edge is not, like a blur output that was rendered into an approx-fit scratch texture.
+    static constexpr int kW = 9;
+    static constexpr int kH = 4;
+    static constexpr SkISize kBackingSize = {kW + 3, kH};
+    sk_sp<SkDevice> srcDev = r.backend()->makeDevice(kBackingSize, colorSpace);
+    REPORTER_ASSERT(r, srcDev);
+    if (!srcDev) {
+        return;
+    }
+    {
+        SkCanvas srcCanvas(srcDev);
+        srcCanvas.clear(SK_ColorRED);
+        SkPaint bluePaint;
+        bluePaint.setColor(SK_ColorBLUE);
+        bluePaint.setBlendMode(SkBlendMode::kSrc);
+        srcCanvas.drawRect(SkRect::MakeWH(kW, kH), bluePaint);
+        srcDev->setImmutable();
+    }
+    sk_sp<SkSpecialImage> backing = srcDev->snapSpecial(SkIRect::MakeSize(kBackingSize));
+    REPORTER_ASSERT(r, backing);
+    if (!backing) {
+        return;
+    }
+    sk_sp<SkSpecialImage> srcImage = backing->makeSubset(SkIRect::MakeWH(kW, kH));
+    REPORTER_ASSERT(r, srcImage);
+    if (!srcImage) {
+        return;
+    }
+    REPORTER_ASSERT(r, srcImage->subset().fLeft == 0 && srcImage->subset().fRight == kW);
+    REPORTER_ASSERT(r, srcImage->backingStoreDimensions().width() > kW);
+
+    // Repeat-tile the image over a desired output that extends past its left edge (so the tiling
+    // is visible) but ends 1px inside its right edge (so the layer bounds crop the image).
+    const LayerSpace<SkIRect> desiredOutput{SkIRect::MakeLTRB(-2 * kW, 0, kW - 1, kH)};
+    Context ctx{r.refBackend(),
+                Mapping(),
+                desiredOutput,
+                /*source=*/{},
+                colorSpace.get(),
+                /*stats=*/nullptr};
+    FilterResult source{srcImage, LayerSpace<SkIPoint>({0, 0})};
+    FilterResult tiled = source.applyCrop(
+            ctx, LayerSpace<SkIRect>(SkIRect::MakeWH(kW, kH)), SkTileMode::kRepeat);
+    REPORTER_ASSERT(r, tiled.image() && tiled.image()->subset() == srcImage->subset());
+    REPORTER_ASSERT(r, tiled.tileMode() == SkTileMode::kRepeat);
+    REPORTER_ASSERT(r, SkIRect(tiled.layerBounds()) == SkIRect(desiredOutput));
+
+    // A 2-step downscale on X defers the periodic tiling, and its first (unsnapped) 1/2x step
+    // rounds out the low-res bounds so that the last column of low-res pixels samples at
+    // x = kW + 0.5. Those pixels are outside of the layer bounds, but must still be clamped to the
+    // image subset (b/589800517).
+    FilterResult rescaled =
+            FilterResultTestAccess::Rescale(ctx, tiled, LayerSpace<SkSize>({0.25f, 1.f}));
+    REPORTER_ASSERT(r, SkToBool(rescaled));
+    if (!rescaled) {
+        return;
+    }
+    REPORTER_ASSERT(r, rescaled.tileMode() == SkTileMode::kRepeat);
+
+    const SkISize outputSize = SkISize(desiredOutput.size());
+    sk_sp<SkDevice> dstDev = r.backend()->makeDevice(outputSize, std::move(colorSpace));
+    REPORTER_ASSERT(r, dstDev);
+    if (!dstDev) {
+        return;
+    }
+    SkCanvas dstCanvas(dstDev);
+    dstCanvas.clear(SK_ColorTRANSPARENT);
+    dstCanvas.translate(-desiredOutput.left(), -desiredOutput.top());
+    FilterResultTestAccess::Draw(ctx, dstDev.get(), rescaled, /*preserveDeviceState=*/false);
+
+    SkBitmap bm;
+    bm.allocPixels(SkImageInfo::Make(outputSize, kRGBA_8888_SkColorType, kPremul_SkAlphaType));
+    REPORTER_ASSERT(r, dstCanvas.readPixels(bm, 0, 0));
+    int badPixels = 0;
+    int firstX = -1, firstY = -1;
+    SkColor firstColor = 0;
+    for (int y = 0; y < bm.height(); ++y) {
+        for (int x = 0; x < bm.width(); ++x) {
+            SkColor c = bm.getColor(x, y);
+            if (c != SK_ColorBLUE) {
+                if (badPixels == 0) {
+                    firstX = x;
+                    firstY = y;
+                    firstColor = c;
+                }
+                ++badPixels;
+            }
+        }
+    }
+    REPORTER_ASSERT(r,
+                    badPixels == 0,
+                    "%d pixels were not blue (first at (%d, %d) = 0x%08x)",
+                    badPixels,
+                    firstX,
+                    firstY,
+                    firstColor);
+}
+DEF_GRAPHITE_TEST_SUITE(RescaleDeferredTilingSubsetClamp, CtsEnforcement::kNextRelease)
+
 } // anonymous namespace
