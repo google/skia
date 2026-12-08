@@ -2539,6 +2539,11 @@ private:
     SkIRect fClipRestrictionRect = SkIRect::MakeEmpty();
     int fClipRestrictionSaveCount = -1;
 
+    // Increments fSaveCount; aborts instead of wrapping. save() is deferred and allocates nothing,
+    // and image/mask filter draws push temp layers, so untrusted commands can reach INT_MAX.
+    // fDeferredSaveCount never exceeds fSaveCount, so this bounds it too
+    void incrementSaveCount();
+
     void doSave();
     void checkForDeferredSave();
     void internalSetMatrix(const SkM44&);

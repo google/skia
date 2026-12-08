@@ -308,7 +308,7 @@ void AutoLayerForImageFilter::addLayer(const SkPaint& restorePaint,
         contentBounds = &fPaint.computeFastBounds(*drawBounds, &storage);
     }
 
-    fCanvas->fSaveCount += 1;
+    fCanvas->incrementSaveCount();
     fCanvas->internalSaveLayer(SkCanvas::SaveLayerRec(contentBounds, &restorePaint),
                                SkCanvas::kFullLayer_SaveLayerStrategy,
                                coverageOnly);

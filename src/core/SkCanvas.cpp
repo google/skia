@@ -65,6 +65,7 @@
 #include "src/utils/SkPatchUtils.h"
 
 #include <algorithm>
+#include <limits>
 #include <memory>
 #include <new>
 #include <optional>
@@ -447,8 +448,13 @@ int SkCanvas::getSaveCount() const {
     return fSaveCount;
 }
 
-int SkCanvas::save() {
+void SkCanvas::incrementSaveCount() {
+    SkASSERT_RELEASE(fSaveCount < std::numeric_limits<int>::max());
     fSaveCount += 1;
+}
+
+int SkCanvas::save() {
+    this->incrementSaveCount();
     fMCRec->fDeferredSaveCount += 1;
     return this->getSaveCount() - 1;  // return our prev value
 }
@@ -508,7 +514,7 @@ int SkCanvas::saveLayer(const SaveLayerRec& rec) {
         this->clipRect({0,0,0,0});
     } else {
         SaveLayerStrategy strategy = this->getSaveLayerStrategy(rec);
-        fSaveCount += 1;
+        this->incrementSaveCount();
         this->internalSaveLayer(rec, strategy);
     }
     return this->getSaveCount() - 1;
@@ -521,7 +527,7 @@ int SkCanvas::only_axis_aligned_saveBehind(const SkRect* bounds) {
         this->save();
     } else {
         bool doTheWork = this->onDoSaveBehind(bounds);
-        fSaveCount += 1;
+        this->incrementSaveCount();
         this->internalSave();
         if (doTheWork) {
             this->internalSaveBehind(bounds);
