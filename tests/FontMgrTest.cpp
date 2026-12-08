@@ -27,10 +27,12 @@
 #include "tools/fonts/FontToolUtils.h"
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
 #include <memory>
+#include <thread>
 #include <vector>
 
 class SkDescriptor;
@@ -239,6 +241,91 @@ DEF_TEST(FontMgr_MatchFamilyStyle, reporter) {
         sk_sp<SkTypeface> def(fm->matchFamilyStyle(nullptr, FS::Normal()));
         REPORTER_ASSERT(reporter, def);
     }
+}
+
+static bool StyleSetHasStyle(SkFontStyleSet* set, SkFontStyle style) {
+    for (int i = 0; i < set->count(); ++i) {
+        SkFontStyle stored;
+        set->getStyle(i, &stored, nullptr);
+        if (stored == style) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// One SkFontMgr must serve style lookups from many threads at once. Families that synthesize
+// unstored styles (variable fonts) go through per-style typeface caches whose hits reorder state
+DEF_TEST(FontMgr_ConcurrentLegacyMakeTypeface, reporter) {
+    sk_sp<SkFontMgr> fm(ToolUtils::TestFontMgr());
+    constexpr std::array<SkFontStyle::Slant, 3> kSlants = {SkFontStyle::kUpright_Slant,
+                                                           SkFontStyle::kItalic_Slant,
+                                                           SkFontStyle::kOblique_Slant};
+    constexpr int kSlantCount = static_cast<int>(kSlants.size());
+    constexpr int kStyleCount = 9 * kSlantCount;  // weights 100..900
+    auto styleAt = [&](int index) {
+        return SkFontStyle((index / kSlantCount + 1) * 100, SkFontStyle::kNormal_Width,
+                           kSlants[index % kSlantCount]);
+    };
+    struct Family {
+        SkString name;  // empty means the default family
+        std::array<sk_sp<SkTypeface>, kStyleCount> expected;
+    };
+    auto lookup = [&](const Family& family, int s) {
+        return fm->legacyMakeTypeface(family.name.isEmpty() ? nullptr : family.name.c_str(),
+                                      styleAt(s));
+    };
+
+    // Concurrent lookups may return a different but equivalent clone, so compare styles
+    std::vector<Family> families(1);
+    for (int s = 0; s < kStyleCount; ++s) {
+        families[0].expected[s] = lookup(families[0], s);
+    }
+    // One synthesizing family is enough to reach the cache and keeps the test cheap on managers
+    // with many such families
+    for (int f = 0; f < fm->countFamilies() && families.size() < 2; ++f) {
+        Family family;
+        fm->getFamilyName(f, &family.name);
+        sk_sp<SkFontStyleSet> set = fm->createStyleSet(f);
+        bool synthesizes = false;
+        for (int s = 0; s < kStyleCount; ++s) {
+            family.expected[s] = lookup(family, s);
+            synthesizes |= family.expected[s] &&
+                           !StyleSetHasStyle(set.get(), family.expected[s]->fontStyle());
+        }
+        if (synthesizes) {
+            families.push_back(std::move(family));
+        }
+    }
+
+    constexpr int kThreadCount = 8;
+    constexpr int kIterations = 50;
+    std::atomic<int> mismatches{0};
+    std::vector<std::thread> threads;
+    for (int t = 0; t < kThreadCount; ++t) {
+        threads.emplace_back([&, t] {
+            for (int i = 0; i < kIterations; ++i) {
+                for (const Family& family : families) {
+                    for (int k = 0; k < kStyleCount; ++k) {
+                        // Per-thread order keeps cache hits landing on non-head entries
+                        int s = (k * (t + 1) + i) % kStyleCount;
+                        sk_sp<SkTypeface> face = lookup(family, s);
+                        const sk_sp<SkTypeface>& expected = family.expected[s];
+                        bool same = face && expected ? face->fontStyle() == expected->fontStyle()
+                                                     : !face == !expected;
+                        if (!same) {
+                            mismatches.fetch_add(1, std::memory_order_relaxed);
+                        }
+                    }
+                }
+            }
+        });
+    }
+    for (std::thread& thread : threads) {
+        thread.join();
+    }
+    REPORTER_ASSERT(reporter, mismatches.load() == 0, "mismatches: %d of %d families",
+                    mismatches.load(), static_cast<int>(families.size()));
 }
 
 DEF_TEST(FontMgr_MatchStyleCSS3, reporter) {

@@ -15,13 +15,14 @@
 #include "include/private/SkAssert.h"
 #include "include/private/SkFeatures.h"
 #include "include/private/SkFloatingPoint.h"
+#include "include/private/SkMutex.h"
 #include "include/private/SkOnlyStackAllocatable.h"
 #include "include/private/SkTArray.h"
 #include "include/private/SkTemplates.h"
+#include "include/private/SkThreadAnnotations.h"
 #include "src/core/SkChecksum.h"
 #include "src/core/SkFontDescriptor.h"
 #include "src/core/SkLRUCache.h"
-#include "src/core/SkSharedMutex.h"
 #include "src/core/SkTHash.h"
 #include "src/core/SkTSort.h"
 #include "src/core/SkUTF.h"
@@ -698,7 +699,7 @@ public:
         uint32_t fHash;
     };
     sk_sp<SkTypeface> find(const Request& request) {
-        SkAutoSharedMutexShared lock(fMutex);
+        SkAutoMutexExclusive lock(fMutex);
         sk_sp<SkTypeface>* typeface = fRequests.find(request);
         if (typeface) {
             return *typeface;
@@ -706,7 +707,7 @@ public:
         return nullptr;
     }
     void add(const Request& request, sk_sp<SkTypeface> typeface) {
-        SkAutoSharedMutexExclusive lock(fMutex);
+        SkAutoMutexExclusive lock(fMutex);
         fRequests.insert_or_update(request, std::move(typeface));
     }
 
@@ -749,7 +750,7 @@ public:
         uint32_t fHash;
     };
     sk_sp<SkTypeface> find(const Match& match) {
-        SkAutoSharedMutexShared lock(fMutex);
+        SkAutoMutexExclusive lock(fMutex);
         sk_sp<SkTypeface>* typeface = fMatches.find(match);
         if (typeface) {
             return *typeface;
@@ -757,13 +758,14 @@ public:
         return nullptr;
     }
     void add(Match&& match, sk_sp<SkTypeface> typeface) {
-        SkAutoSharedMutexExclusive lock(fMutex);
+        SkAutoMutexExclusive lock(fMutex);
         fMatches.insert_or_update(std::move(match), typeface);
     }
 private:
-    SkLRUCache<Request, sk_sp<SkTypeface>, Request::Hash> fRequests;
-    SkLRUCache<Match, sk_sp<SkTypeface>, Match::Hash> fMatches;
-    SkSharedMutex fMutex;
+    // Exclusive even for lookups: SkLRUCache::find() moves the hit to the front of the LRU list
+    SkMutex fMutex;
+    SkLRUCache<Request, sk_sp<SkTypeface>, Request::Hash> fRequests SK_GUARDED_BY(fMutex);
+    SkLRUCache<Match, sk_sp<SkTypeface>, Match::Hash> fMatches SK_GUARDED_BY(fMutex);
 };
 
 sk_sp<SkTypeface> adjustForStyle(sk_sp<SkTypeface_AndroidNDK>&& typeface, SkFontStyle style,
