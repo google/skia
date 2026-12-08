@@ -9,7 +9,7 @@
     },
     {
       "build_file": "//bazel/external/dawn:BUILD.bazel",
-      "commit": "960dea42d186f746d5bd4b7be41bc79eadd2cb52",
+      "commit": "57029259cd262ba2085b8cd5738e72bd07884c76",
       "name": "dawn",
       "remote": "https://dawn.googlesource.com/dawn.git"
     },
@@ -227,7 +227,7 @@
       "remote": "https://skia.googlesource.com/external/github.com/google/brotli.git"
     },
     {
-      "commit": "0ae72b8d8f558a4e711d087951c107033ddfcc45",
+      "commit": "a5b9f7fdd5225f77e515aa56f9cd9810aa7cb43c",
       "name": "abseil_cpp",
       "patch_cmds": [
         "find . -name BUILD.bazel -type f -exec sed -i.bak -e '/do_not_use_for_gloop_visibility_only/d' {} +",
