@@ -296,6 +296,10 @@ def get_compile_flags(api, checkout_root, out_dir, workdir):
 
   if 'ICU4X' in extra_tokens:
     args['skia_use_icu4x'] = 'true'
+  if 'FilteredICU' in extra_tokens:
+    args['skia_icu_filter_data'] = 'true'
+  if 'NoCJDict' in extra_tokens:
+    args['skia_icu_filter_keep_cjdict'] = 'false'
 
   if 'Shared' in extra_tokens:
     args['is_component_build'] = 'true'

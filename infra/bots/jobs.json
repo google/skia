@@ -447,6 +447,12 @@
     "name": "Build-Ubuntu24.04-Clang-x86_64-Debug-ASAN_Vulkan"
   },
   {
+    "name": "Build-Ubuntu24.04-Clang-x86_64-Debug-FilteredICU"
+  },
+  {
+    "name": "Build-Ubuntu24.04-Clang-x86_64-Debug-FilteredICU_NoCJDict"
+  },
+  {
     "name": "Build-Ubuntu24.04-Clang-x86_64-Debug-Fontations"
   },
   {
@@ -1781,6 +1787,28 @@
   },
   {
     "name": "Test-Ubuntu24.04-Clang-GCE-CPU-AVX2-x86_64-Debug-All-ColorSpaces_ASAN"
+  },
+  {
+    "name": "Test-Ubuntu24.04-Clang-GCE-CPU-AVX2-x86_64-Debug-All-FilteredICU",
+    "cq_config": {
+      "location_regexes": [
+        "DEPS",
+        "third_party/icu/.*",
+        "bazel/external/icu/.*",
+        "modules/skunicode/.*"
+      ]
+    }
+  },
+  {
+    "name": "Test-Ubuntu24.04-Clang-GCE-CPU-AVX2-x86_64-Debug-All-FilteredICU_NoCJDict",
+    "cq_config": {
+      "location_regexes": [
+        "DEPS",
+        "third_party/icu/.*",
+        "bazel/external/icu/.*",
+        "modules/skunicode/.*"
+      ]
+    }
   },
   {
     "name": "Test-Ubuntu24.04-Clang-GCE-CPU-AVX2-x86_64-Debug-All-NativeFonts"

@@ -38,12 +38,36 @@ if (skia_use_system_icu) {
   } else {
     data_dir += "common"
   }
+  icudtl = "$data_dir/icudtl.dat"
+
+  filter_data = skia_icu_filter_data && target_cpu != "wasm"
+  if (filter_data) {
+    action("filter_icu_data") {
+      script = "filter_icu_data.py"
+      inputs = [ icudtl ]
+
+      # make_data_assembly.py reads the endianness from the "l.dat" suffix
+      outputs = [ "$target_gen_dir/icudtl.dat" ]
+      args = [
+        rebase_path(inputs[0], root_build_dir),
+        rebase_path(outputs[0], root_build_dir),
+      ]
+      if (!skia_icu_filter_keep_cjdict) {
+        args += [ "--drop-cjdict" ]
+      }
+    }
+    icudtl = "$target_gen_dir/icudtl.dat"
+  }
+
   action("make_data_assembly") {
+    if (filter_data) {
+      deps = [ ":filter_icu_data" ]
+    }
     if (target_cpu == "wasm") {
       _u_icu_version_major_num =
           "78"  # defined in source/common/unicode/uvernum.h
       script = "make_data_cpp.py"
-      inputs = [ "$data_dir/icudtl.dat" ]
+      inputs = [ icudtl ]
       outputs = [ data_assembly ]
       args = [
         "icudt${_u_icu_version_major_num}_dat",
@@ -52,7 +76,7 @@ if (skia_use_system_icu) {
       ]
     } else {
       script = "../externals/icu/scripts/make_data_assembly.py"
-      inputs = [ "$data_dir/icudtl.dat" ]
+      inputs = [ icudtl ]
       outputs = [ "$data_assembly" ]
       args = [
         rebase_path(inputs[0], root_build_dir),
@@ -120,7 +144,10 @@ if (skia_use_system_icu) {
   }
 
   copy("icudata") {
-    sources = [ "../externals/icu/common/icudtl.dat" ]
+    if (filter_data) {
+      deps = [ ":filter_icu_data" ]
+    }
+    sources = [ icudtl ]
     outputs = [ "$root_out_dir/icudtl.dat" ]
     data = [ "$root_out_dir/icudtl.dat" ]
   }

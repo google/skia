@@ -57,4 +57,5 @@ generate_third_party_patches:
 	third_party/icu/SkLoadICU.cpp SkLoadICU.cpp \
 	third_party/icu/SkLoadICU.h SkLoadICU.h \
 	third_party/icu/make_data_cpp.py make_data_cpp.py \
+	third_party/icu/filter_icu_data.py filter_icu_data.py \
 	> bazel/external/icu/icu_utils.patch

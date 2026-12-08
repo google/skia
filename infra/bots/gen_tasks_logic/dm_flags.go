@@ -1783,6 +1783,16 @@ func (b *TaskBuilder) dmFlags(internalHardwareLabel string) {
 		}
 	}
 
+	if b.ExtraConfig("FilteredICU") {
+		// Only text code reads the ICU data that skia_icu_filter_data keeps
+		skipped = []string{}
+		match = []string{
+			"SkUnicode",
+			"SkParagraph",
+			"SkShaper",
+		}
+	}
+
 	if b.MatchExtraConfig("RustALL") {
 		skipped = []string{}
 		match = []string{

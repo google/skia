@@ -7,6 +7,15 @@ import("../../gn/skia.gni")
 
 declare_args() {
   skia_use_system_icu = is_official_build && !is_canvaskit
+
+  # Bundle only the ICU data SkUnicode loads (filter_icu_data.py), e.g. 10.9 MB -> 3.3 MB on
+  # desktop. Code that calls other ICU APIs (collation, formatting, ...) then lacks their data
+  # WebAssembly (always the small Flutter data set) and system ICU ignore these args
+  skia_icu_filter_data = false
+
+  # With skia_icu_filter_data, also drop the 2 MB Chinese/Japanese dictionary (3.3 MB -> 1.3 MB)
+  # Word and -u-lw-phrase boundaries in Han and Kana text then fall back to the rules
+  skia_icu_filter_keep_cjdict = true
 }
 
 icu_sources = [

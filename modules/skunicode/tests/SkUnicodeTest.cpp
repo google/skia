@@ -41,7 +41,9 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #ifdef SK_UNICODE_ICU_IMPLEMENTATION
@@ -1821,5 +1823,62 @@ DEF_TEST(SkUnicode_Apple_ScriptAndMarkMatchesICU, reporter) {
                     "%d code point mismatches; regenerate SkUnicode_apple_tables.h with "
                     "tools/unicode/generate_skunicode_tables.py for ICU's Unicode version",
                     mismatches);
+}
+#endif
+
+#if defined(SK_UNICODE_ICU_IMPLEMENTATION)
+// Joins the words of text with '|', or std::nullopt when ICU cannot segment it
+static std::optional<std::string> join_words(SkUnicode* unicode, const char* bcp47,
+                                             std::string_view text) {
+    auto iter = unicode->makeBreakIterator(bcp47, SkUnicode::BreakType::kWords);
+    if (!iter || !iter->setText(text.data(), SkToInt(text.size()))) {
+        return std::nullopt;
+    }
+    std::string joined;
+    SkBreakIterator::Position start = iter->first();
+    for (auto end = iter->next(); !iter->isDone(); start = end, end = iter->next()) {
+        if (!joined.empty()) {
+            joined += '|';
+        }
+        joined.append(text.substr(start, end - start));
+    }
+    return joined;
+}
+
+// Text without spaces gets word boundaries from the dictionaries in the ICU data; a missing
+// dictionary makes the whole run one word. Exact splits vary across ICU versions, so the test
+// only checks whether the text splits at all
+DEF_TEST(SkUnicode_ICU_DictionaryWordBreaks, reporter) {
+    auto icu = SkUnicodes::ICU::Make();
+    if (!icu) {
+        return;
+    }
+#if defined(SK_ICU_DATA_WITHOUT_CJDICT)
+    constexpr bool kHasCJDict = false;
+#else
+    constexpr bool kHasCJDict = true;
+#endif
+    constexpr struct {
+        const char* bcp47;
+        std::string_view text;
+        bool hasDictionary;
+    } kCases[] = {
+            {"th", "ภาษาไทย", true},
+            {"lo", "ພາສາລາວ", true},
+            {"km", "កម្ពុជាជាប្រទេសមួយ", true},
+            {"my", "မြန်မာစာ", true},
+            {"ja", "日本語を話す", kHasCJDict},
+    };
+    for (const auto& [bcp47, text, hasDictionary] : kCases) {
+        skiatest::ReporterContext context(reporter, SkStringPrintf("%s", bcp47));
+        std::optional<std::string> joined = join_words(icu.get(), bcp47, text);
+        if (!joined) {
+            ERRORF(reporter, "cannot segment the text");
+            continue;
+        }
+        bool split = joined->find('|') != std::string::npos;
+        REPORTER_ASSERT(reporter, split == hasDictionary, "got \"%s\", expected %s",
+                        joined->c_str(), hasDictionary ? "several words" : "one word");
+    }
 }
 #endif

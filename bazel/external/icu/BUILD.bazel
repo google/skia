@@ -1,6 +1,7 @@
 # This file will be copied into //third_party/externals/icu via the new_local_repository
 # rule in WORKSPACE.bazel, so all files should be relative to that path.
 
+load("@bazel_skylib//rules:common_settings.bzl", "bool_flag")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 
 # We define this here because the emscripten toolchain calls the cpu wasm, whereas the
@@ -11,6 +12,50 @@ config_setting(
         "cpu": "wasm",
     },
 )
+
+# --@icu//:filter_data bundles only the ICU data SkUnicode loads, like the GN arg
+# skia_icu_filter_data; --@icu//:filter_keep_cjdict=False also drops the CJ dictionary
+bool_flag(
+    name = "filter_data",
+    build_setting_default = False,
+)
+
+config_setting(
+    name = "filter_data_on",
+    flag_values = {":filter_data": "True"},
+)
+
+bool_flag(
+    name = "filter_keep_cjdict",
+    build_setting_default = True,
+)
+
+config_setting(
+    name = "filter_drop_cjdict",
+    flag_values = {":filter_keep_cjdict": "False"},
+)
+
+py_binary(
+    name = "filter_icu_data",
+    # We expect this to be copied in via the repository_rule that checks out icu
+    srcs = [":filter_icu_data.py"],
+)
+
+# make_data_assembly.py reads the endianness from the "l.dat" suffix, so keep the file name
+[genrule(
+    name = "filter_icu_%s_data" % data_dir,
+    srcs = ["%s/icudtl.dat" % data_dir],
+    outs = ["filtered/%s/icudtl.dat" % data_dir],
+    cmd = "$(location :filter_icu_data) $< $@" + select({
+        ":filter_drop_cjdict": " --drop-cjdict",
+        "//conditions:default": "",
+    }),
+    tools = [":filter_icu_data"],
+) for data_dir in [
+    "common",
+    "android",
+    "ios",
+]]
 
 py_binary(
     name = "make_data_assembly",
@@ -39,14 +84,17 @@ genrule(
     tools = [":make_data_cpp"],
 )
 
-# We need to make a separate genrule per input because cmd cannot be based on a select()
+# One genrule per data set: outputs and make_data_assembly flags differ
 genrule(
     name = "create_icu_common_data_asm",
-    srcs = ["common/icudtl.dat"],
+    srcs = select({
+        ":filter_data_on": [":filter_icu_common_data"],
+        "//conditions:default": ["common/icudtl.dat"],
+    }),
     outs = ["generated_icu_common_dat.S"],
     cmd = "$(location :make_data_assembly) " +
-          # We need to specify the absolute path from the root
-          "$(location common/icudtl.dat) " +
+          # $< is the one and only input, whichever data file select() picked
+          "$< " +
           # $@ is replaced with the one and only out location, located in //bazel-out.
           "$@",
     tools = [":make_data_assembly"],
@@ -54,11 +102,14 @@ genrule(
 
 genrule(
     name = "create_icu_android_data_asm",
-    srcs = ["android/icudtl.dat"],
+    srcs = select({
+        ":filter_data_on": [":filter_icu_android_data"],
+        "//conditions:default": ["android/icudtl.dat"],
+    }),
     outs = ["generated_icu_android_dat.S"],
     cmd = "$(location :make_data_assembly) " +
-          # We need to specify the absolute path from the root
-          "$(location android/icudtl.dat) " +
+          # $< is the one and only input, whichever data file select() picked
+          "$< " +
           # $@ is replaced with the one and only out location, located in //bazel-out.
           "$@",
     tools = [":make_data_assembly"],
@@ -66,11 +117,14 @@ genrule(
 
 genrule(
     name = "create_icu_ios_data_asm",
-    srcs = ["ios/icudtl.dat"],
+    srcs = select({
+        ":filter_data_on": [":filter_icu_ios_data"],
+        "//conditions:default": ["ios/icudtl.dat"],
+    }),
     outs = ["generated_icu_ios_dat.S"],
     cmd = "$(location :make_data_assembly) " +
-          # We need to specify the absolute path from the root
-          "$(location ios/icudtl.dat) " +
+          # $< is the one and only input, whichever data file select() picked
+          "$< " +
           # $@ is replaced with the one and only out location, located in //bazel-out.
           "$@ --mac",
     tools = [":make_data_assembly"],
@@ -78,11 +132,14 @@ genrule(
 
 genrule(
     name = "create_icu_mac_data_asm",
-    srcs = ["common/icudtl.dat"],
+    srcs = select({
+        ":filter_data_on": [":filter_icu_common_data"],
+        "//conditions:default": ["common/icudtl.dat"],
+    }),
     outs = ["generated_icu_mac_dat.S"],
     cmd = "$(location :make_data_assembly) " +
-          # We need to specify the absolute path from the root
-          "$(location common/icudtl.dat) " +
+          # $< is the one and only input, whichever data file select() picked
+          "$< " +
           # $@ is replaced with the one and only out location, located in //bazel-out.
           "$@ --mac",
     tools = [":make_data_assembly"],
