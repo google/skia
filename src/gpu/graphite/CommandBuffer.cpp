@@ -54,8 +54,9 @@ void CommandBuffer::resetCommandBuffer() {
     // before we release their refs. Assuming we don't go idle and free lots of resources, we'll
     // get the same cached sampler the next time we need a dst copy.
     fDstCopy = {nullptr, nullptr};
-    this->releaseResources();
+    // Reset backend state first so it can't point at resources freed by releaseResources().
     this->onResetCommandBuffer();
+    this->releaseResources();
     fBuffersToAsyncMap.clear();
     fNumPendingCommands = 0;
     fNumPendingPasses = 0;
