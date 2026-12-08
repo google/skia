@@ -98,8 +98,10 @@ public:
     /** Returns true if the typeface is internally being fake obliqued. */
     bool isSyntheticOblique() const;
 
-    /** Return a 32bit value for this typeface, unique for the underlying font
-        data. Will never return 0.
+    /** Return a non-zero 32-bit value unique to this SkTypeface instance for
+        the lifetime of the process. Distinct instances receive different IDs
+        even when sharing the same underlying font data (e.g. different
+        variation coordinates or synthetic styles).
      */
     SkTypefaceID uniqueID() const { return fUniqueID; }
 
