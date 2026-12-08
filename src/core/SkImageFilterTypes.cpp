@@ -728,21 +728,15 @@ SkEnumBitMask<FilterResult::BoundsAnalysis> FilterResult::analyzeBounds(
         if (requireLayerCrop) {
             analysis |= BoundsAnalysis::kRequiresLayerCrop;
             // And since the layer crop will have to be applied externally, we can restrict the
-            // sample bounds to the intersection of dstBounds and layerBounds. Rescale steps do not
-            // apply the layer crop (they fill all of dstBounds, e.g. a full deferred periodic tile
-            // period, and restore the layer bounds on the final image), so keep the full dstBounds
-            // to ensure out-of-subset sampling is still detected (b/589800517).
-            if (scope != BoundsScope::kRescale) {
-                SkIRect layerBoundsInDst = Mapping::map(SkIRect(fLayerBounds), xtraTransform);
-                // In some cases these won't intersect, usually in a complex graph where the input
-                // is a bitmap or the dynamic source, in which case it hasn't been clipped or
-                // dropped by earlier image filter processing for that particular node. We could
-                // return a flag here to signal that the operation should be treated as transparent
-                // black, but that would create more shader combinations and image sampling will
-                // still do the right thing by leaving 'pixelCenterBounds' as the original
-                // 'dstBounds'.
-                (void)pixelCenterBounds.intersect(SkRect::Make(layerBoundsInDst));
-            }
+            // sample bounds to the intersection of dstBounds and layerBounds
+            SkIRect layerBoundsInDst = Mapping::map(SkIRect(fLayerBounds), xtraTransform);
+            // In some cases these won't intersect, usually in a complex graph where the input is
+            // a bitmap or the dynamic source, in which case it hasn't been clipped or dropped by
+            // earlier image filter processing for that particular node. We could return a flag here
+            // to signal that the operation should be treated as transparent black, but that would
+            // create more shader combinations and image sampling will still do the right thing by
+            // leaving 'pixelCenterBounds' as the original 'dstBounds'.
+            (void) pixelCenterBounds.intersect(SkRect::Make(layerBoundsInDst));
         }
         // else this is a decal-tiled, non-transparent affecting FilterResult that doesn't have
         // its pixel data clipped by the layer bounds, so the layer crop doesn't have to be applied
