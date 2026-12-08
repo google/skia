@@ -1291,9 +1291,6 @@ GrClip::PreClipResult ClipStack::preApply(const SkRect& bounds, GrAA aa) const {
             const RawElement& back = fElements.back();
             if (cs.state() == ClipState::kDeviceRect) {
                 SkASSERT(back.clipType() == ClipState::kDeviceRect);
-#if defined(SK_GANESH_LEGACY_FRACTIONAL_NONAA_CLIP_RECT)
-                return {back.shape().rect(), back.aa()};
-#else
                 // Non-AA axis-aligned rects whose inner and outer bounds match are applied as an
                 // integer scissor in apply(); report the same rounded bounds here so callers such
                 // as SurfaceDrawContext::attemptQuadOptimization() match apply().
@@ -1301,7 +1298,6 @@ GrClip::PreClipResult ClipStack::preApply(const SkRect& bounds, GrAA aa) const {
                                       ? SkRect::Make(back.outerBounds())
                                       : back.shape().rect();
                 return {rect, back.aa()};
-#endif
             } else if (cs.state() == ClipState::kDeviceRRect) {
                 SkASSERT(back.clipType() == ClipState::kDeviceRRect);
                 return {back.shape().rrect(), back.aa()};
@@ -1459,7 +1455,6 @@ GrClip::Effect ClipStack::apply(GrRecordingContext* rContext,
                 // simplify() already promoted non-AA shapes to AA when fForceAA is true (except
                 // axis-aligned rects, which stay as non-AA scissors with rounded outerBounds).
                 SkASSERT(!e.shape().inverted());
-#if !defined(SK_GANESH_LEGACY_FRACTIONAL_NONAA_CLIP_RECT)
                 GrShape snappedRectShape;
                 const GrShape* shape = &e.shape();
                 if (e.isSnappedNonAARect()) {
@@ -1469,10 +1464,6 @@ GrClip::Effect ClipStack::apply(GrRecordingContext* rContext,
                     shape = &snappedRectShape;
                 }
                 auto result = op->clipToShape(sdc, e.op(), e.localToDevice(), *shape, e.aa());
-#else
-                auto result = op->clipToShape(sdc, e.op(), e.localToDevice(), e.shape(),
-                                              GrAA(e.aa() == GrAA::kYes || fForceAA));
-#endif
                 if (result != GrDrawOp::ClipResult::kFail) {
                     if (result == GrDrawOp::ClipResult::kClippedOut) {
                         return Effect::kClippedOut;
@@ -1538,13 +1529,9 @@ GrClip::Effect ClipStack::apply(GrRecordingContext* rContext,
         SkAssertResult(scissorBounds.intersect(draw.outerBounds()));
     }
     if (!GrClip::IsInsideClip(scissorBounds, *bounds, draw.aa())) {
-#if !defined(SK_GANESH_LEGACY_FRACTIONAL_NONAA_CLIP_RECT)
         if (!out->hardClip().addScissor(scissorBounds, bounds)) {
             return Effect::kClippedOut;
         }
-#else
-        out->hardClip().addScissor(scissorBounds, bounds);
-#endif
     }
     if (!windowRects.empty()) {
         out->hardClip().addWindowRectangles(windowRects, GrWindowRectsState::Mode::kExclusive);
@@ -1578,13 +1565,11 @@ GrClip::Effect ClipStack::apply(GrRecordingContext* rContext,
                             "Draw will be ignored.\n");
                 return Effect::kClippedOut;
             } else {
-#if !defined(SK_GANESH_LEGACY_FRACTIONAL_NONAA_CLIP_RECT)
                 // The stencil mask is only cleared and rendered inside scissorBounds, so always
                 // scissor the draw to prevent any AA/MSAA fringe from testing stale stencil bits.
                 if (!out->hardClip().addScissor(scissorBounds, bounds)) {
                     return Effect::kClippedOut;
                 }
-#endif
                 // Rasterize the remaining elements to the stencil buffer
                 render_stencil_mask(rContext, sdc, cs.genID(), scissorBounds,
                                     elementsForMask.begin(), elementsForMask.size(), out);

@@ -149,7 +149,6 @@ private:
         const SkIRect&  innerBounds() const { return fInnerBounds; }
         GrAA            aa() const { return fAA; }
 
-#if !defined(SK_GANESH_LEGACY_FRACTIONAL_NONAA_CLIP_RECT)
         // True for a non-AA axis-aligned rect whose pixel coverage is exact integer bounds
         // (fInnerBounds == fOuterBounds), so its effective geometry is SkRect::Make(fOuterBounds)
         // rather than the potentially fractional fShape.rect().
@@ -157,7 +156,6 @@ private:
             return fAA == GrAA::kNo && fShape.isRect() && fLocalToDevice.isIdentity() &&
                    !fOuterBounds.isEmpty() && fInnerBounds == fOuterBounds;
         }
-#endif
 
         ClipState       clipType() const;
 
