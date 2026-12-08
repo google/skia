@@ -21,17 +21,35 @@ DEF_TEST(MyNewCPUTest, reporter) {
 }
 
 #if defined(SK_GANESH)
+#include "include/gpu/ganesh/GrDirectContext.h"
+
 // Ganesh GPU test.
 // CtsEnforcement helps track which tests must pass for Android's conformance suite (CTS).
 // kNever means this test is not part of CTS.
-DEF_GANESH_TEST(MyNewGaneshTest, reporter, options, CtsEnforcement::kNever) {
-    REPORTER_ASSERT(reporter, true);
+DEF_GANESH_TEST_FOR_RENDERING_CONTEXTS(MyNewGaneshTest,
+                                       reporter,
+                                       ctxInfo,
+                                       CtsEnforcement::kNever) {
+    GrDirectContext* dContext = ctxInfo.directContext();
+    // If this test reads pixels back, skip the test (or guard the readPixels call) on protected
+    // contexts where pixel readback is unsupported:
+    // if (dContext->supportsProtectedContent()) {
+    //     return;
+    // }
+    REPORTER_ASSERT(reporter, dContext);
 }
 #endif
 
 #if defined(SK_GRAPHITE)
-// Graphite GPU test
+#include "include/gpu/graphite/Context.h"
+
+// Graphite GPU test.
 DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(MyNewGraphiteTest, reporter, context, CtsEnforcement::kNever) {
+    // If this test reads pixels back, skip the test (or guard the readPixels call) on protected
+    // contexts where pixel readback is unsupported:
+    // if (context->supportsProtectedContent()) {
+    //     return;
+    // }
     REPORTER_ASSERT(reporter, context);
 }
 #endif

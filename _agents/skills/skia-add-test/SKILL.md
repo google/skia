@@ -42,6 +42,28 @@ Note: Replace `[test_name]` with the name provided to the `DEF_TEST` (or similar
 - `CtsEnforcement::kNever`: The test is not part of CTS.
 - `CtsEnforcement::kApiLevel_U`: The test is required for Android U and later.
 
+### Protected Content and Pixel Readback
+Protected GPU contexts do not support reading pixels back (`readPixels`, `asyncRescaleAndReadPixels`, etc.). Any Ganesh or Graphite test that performs pixel readback must check `supportsProtectedContent()` on the context:
+
+- **Skip the test early** if the test relies on pixel readback to verify its result:
+```cpp
+// Ganesh (GrDirectContext* dContext)
+if (dContext->supportsProtectedContent()) {
+    return;  // Pixel readback is not supported on protected contexts.
+}
+
+// Graphite (skgpu::graphite::Context* context)
+if (context->supportsProtectedContent()) {
+    return;  // Pixel readback is not supported on protected contexts.
+}
+```
+- **Skip only the pixel read** if the drawing/flushing itself still provides useful test coverage (e.g., crash or assertion regression tests):
+```cpp
+if (!context->supportsProtectedContent()) {
+    // Perform readPixels() and pixel assertions here.
+}
+```
+
 ### Reporter and Assertions
 - `REPORTER_ASSERT(reporter, condition, ...)`: Standard assertion.
 - `ERRORF(reporter, ...)`: Report a failure with a formatted message.
