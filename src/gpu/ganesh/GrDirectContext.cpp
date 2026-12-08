@@ -183,16 +183,11 @@ bool GrDirectContext::abandoned() {
         return true;
     }
 
-    if (fGpu) {
-        if (fGpu->isDeviceLost()) {
-            this->abandonContextInternal(GrContextAbandonReason::kDeviceLost);
-            return true;
-        } else if (fGpu->isOOMed()) {
-            // The OOM state is not reset here since abandoned() is called internally, so resetting
-            // it would prevent GrDirectContext::oomed() from ever reporting the OOM.
-            this->abandonContextInternal(GrContextAbandonReason::kOutOfMemory);
-            return true;
-        }
+    if (fGpu && (fGpu->isDeviceLost() || fGpu->isOOMed() || fGpu->submitFailed())) {
+        // The OOM state is not reset here since abandoned() is called internally, so resetting
+        // it would prevent GrDirectContext::oomed() from ever reporting the OOM.
+        this->priv().abandonOnError();
+        return true;
     }
     return false;
 }
@@ -210,7 +205,7 @@ bool GrDirectContext::isDeviceLost() {
 bool GrDirectContext::oomed() {
     if (fGpu && fGpu->checkAndResetOOMed()) {
         if (!GrRecordingContext::abandoned()) {
-            this->abandonContextInternal(GrContextAbandonReason::kOutOfMemory);
+            this->releaseResourcesAndAbandonContextInternal(GrContextAbandonReason::kOutOfMemory);
         }
         return true;
     }
@@ -223,6 +218,12 @@ void GrDirectContext::releaseResourcesAndAbandonContext() {
 
 void GrDirectContext::releaseResourcesAndAbandonContextInternal(GrContextAbandonReason reason) {
     if (GrRecordingContext::abandoned()) {
+        return;
+    }
+
+    if (fInsideReleaseProcCnt) {
+        SkDEBUGFAIL("Calling GrDirectContext::releaseResourcesAndAbandonContext() while inside a "
+                    "ReleaseProc is not allowed");
         return;
     }
 
@@ -505,14 +506,13 @@ bool GrDirectContext::submit(const GrSubmitInfo& info) {
 
     bool result = fGpu->submitToGpu(info);
     skgpu::GlobalResourceStats::TraceStatsSummary();
-    if (fGpu->isDeviceLost()) {
-        this->abandonContextInternal(GrContextAbandonReason::kDeviceLost);
+    if (!result || fGpu->isDeviceLost() || fGpu->isOOMed()) {
+        // Abandon the context so stale record-time state (e.g., mipmap or MSAA resolve flags
+        // committed during flush before the dropped submission) can never be observed.
+        // GrGpu::disconnect() will invoke any pending fSubmittedProcs with false after the
+        // context has been marked abandoned.
+        this->priv().abandonOnError();
     }
-#if !defined(SK_LEGACY_FLUSH_FAILURE)
-    else if (!result) {
-        this->releaseResourcesAndAbandonContextInternal(GrContextAbandonReason::kFlushFailure);
-    }
-#endif
     return result;
 }
 

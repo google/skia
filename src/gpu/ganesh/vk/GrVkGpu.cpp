@@ -358,6 +358,7 @@ GrOpsRenderPass* GrVkGpu::onGetOpsRenderPass(
 bool GrVkGpu::submitCommandBuffer(const GrSubmitInfo& submitInfo) {
     TRACE_EVENT0("skia.gpu", TRACE_FUNC);
     if (!this->currentCommandBuffer()) {
+        this->setSubmitFailed();
         return false;
     }
     SkASSERT(!fCachedOpsRenderPass || !fCachedOpsRenderPass->isActive());
@@ -388,20 +389,15 @@ bool GrVkGpu::submitCommandBuffer(const GrSubmitInfo& submitInfo) {
     // We must delete any drawables that had to wait until submit to destroy.
     fDrawables.clear();
 
-    // If we didn't submit the command buffer then we did not wait on any semaphores. We will
-    // continue to hold onto these semaphores and wait on them during the next command buffer
-    // submission.
-    if (didSubmit) {
-        for (int i = 0; i < fSemaphoresToWaitOn.size(); ++i) {
-            fSemaphoresToWaitOn[i]->unref();
-        }
-        fSemaphoresToWaitOn.clear();
+    // Even if we did not submit the command buffer, a failed submit is fatal and the context will
+    // be abandoned, so drop both wait and signal semaphores rather than holding them for a future
+    // submission. The client will be notified that the signal semaphores were not submitted so it
+    // does not wait on them.
+    for (int i = 0; i < fSemaphoresToWaitOn.size(); ++i) {
+        fSemaphoresToWaitOn[i]->unref();
     }
+    fSemaphoresToWaitOn.clear();
 
-    // Even if we did not submit the command buffer, we drop all the signal semaphores since we will
-    // not try to recover the work that wasn't submitted and instead just drop it all. The client
-    // will be notified that the semaphores were not submit so that they will not try to wait on
-    // them.
     for (int i = 0; i < fSemaphoresToSignal.size(); ++i) {
         fSemaphoresToSignal[i]->unref();
     }
@@ -410,6 +406,14 @@ bool GrVkGpu::submitCommandBuffer(const GrSubmitInfo& submitInfo) {
     // Release old command pool and create a new one
     fMainCmdBuffer = nullptr;
     fMainCmdPool.reset();
+    if (!didSubmit || !syncSucceeded) {
+        // Treat a failed queue submission or sync as fatal: do not allocate a new command pool
+        // or run checkCommandBuffers() here. The context will be abandoned, which will sync any
+        // previously-submitted work, deliver finished/release/submitted procs after the context
+        // is marked abandoned, and destroy resources.
+        this->setSubmitFailed();
+        return false;
+    }
     fMainCmdPool.reset(fResourceProvider.findOrCreateCommandPool());
     if (fMainCmdPool) {
         fMainCmdBuffer = fMainCmdPool->getPrimaryCommandBuffer();
@@ -421,7 +425,7 @@ bool GrVkGpu::submitCommandBuffer(const GrSubmitInfo& submitInfo) {
     // released GrVkImage. That barrier needs to be put into a new command buffer and not the old
     // one that was just submitted.
     fResourceProvider.checkCommandBuffers();
-    return didSubmit && syncSucceeded;
+    return true;
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -2114,7 +2118,9 @@ void GrVkGpu::deleteTestingOnlyBackendRenderTarget(const GrBackendRenderTarget& 
         // something in the command buffer may still be using this, so force submit
         GrSubmitInfo submitInfo;
         submitInfo.fSync = GrSyncCpu::kYes;
-        SkAssertResult(this->submitCommandBuffer(submitInfo));
+        if (!this->submitCommandBuffer(submitInfo)) {
+            this->finishOutstandingGpuWork();
+        }
         GrVkImage::DestroyImageInfo(this, const_cast<GrVkImageInfo*>(&info));
     }
 }

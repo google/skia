@@ -170,6 +170,7 @@ bool GrD3DGpu::submitDirectCommandList(SyncQueue sync) {
     GrD3DDirectCommandList::SubmitResult sResult = fCurrentDirectCommandList->submit(fQueue.get());
     if (sResult == GrD3DDirectCommandList::SubmitResult::kFailure) {
         fCurrentDirectCommandList = fResourceProvider.findOrCreateDirectCommandList();
+        this->setSubmitFailed();
         return false;
     } else if (sResult == GrD3DDirectCommandList::SubmitResult::kNoWork) {
         if (sync == SyncQueue::kForce) {
@@ -618,7 +619,9 @@ bool GrD3DGpu::onReadPixels(GrSurface* surface,
     }
 
     this->readOrTransferPixels(texResource, rect, transferBuffer, placedFootprint);
-    this->submitDirectCommandList(SyncQueue::kForce);
+    if (!this->submitDirectCommandList(SyncQueue::kForce)) {
+        return false;
+    }
 
     // Copy back to CPU buffer
     size_t bpp = GrColorTypeBytesPerPixel(dstColorType);

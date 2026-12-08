@@ -500,7 +500,9 @@ public:
      *
      * If it returns false, then those same semaphores will not have been submitted and we will not
      * try to submit them again. The caller is free to delete the semaphores at any time. A failed
-     * submission (or a lost GPU device detected during submission) will also abandon the context.
+     * submission (or a lost GPU device detected during submission) is treated as fatal: the
+     * context is abandoned and any pending submitted callbacks are invoked after abandonment so
+     * they observe abandoned() == true.
      *
      * If GrSubmitInfo::fSync flag is GrSyncCpu::kYes, this function will return once the gpu has
      * finished with all submitted work.

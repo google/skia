@@ -493,6 +493,7 @@ ganesh_tests_sources = [
   "$_tests/FloatingPointTextureTest.cpp",
   "$_tests/GaneshContextRecorderTest.cpp",
   "$_tests/GaneshDrawFailureTest.cpp",
+  "$_tests/GaneshSubmitFailureTest.cpp",
   "$_tests/GpuDrawPathTest.cpp",
   "$_tests/GrAHardwareBufferTest.cpp",
   "$_tests/GrBufferAllocPoolTest.cpp",

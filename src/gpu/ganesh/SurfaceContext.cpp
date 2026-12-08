@@ -311,12 +311,16 @@ bool SurfaceContext::readPixels(GrDirectContext* dContext, GrPixmap dst, SkIPoin
     if (!dContext->submit()) {
         return false;
     }
-    if (!dContext->priv().getGpu()->readPixels(srcSurface,
-                                               SkIRect::MakePtSize(pt, dst.dimensions()),
-                                               this->colorInfo().colorType(),
-                                               supportedRead.fColorType,
-                                               readDst,
-                                               readRB)) {
+    GrGpu* gpu = dContext->priv().getGpu();
+    if (!gpu->readPixels(srcSurface,
+                         SkIRect::MakePtSize(pt, dst.dimensions()),
+                         this->colorInfo().colorType(),
+                         supportedRead.fColorType,
+                         readDst,
+                         readRB)) {
+        if (gpu->submitFailed()) {
+            dContext->priv().abandonOnError();
+        }
         return false;
     }
 

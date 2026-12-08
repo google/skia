@@ -256,12 +256,7 @@ GrDirectContext::FlushResult GrDrawingManager::flush(SkSpan<GrSurfaceProxy*> pro
         // NOTE: abandoning the context destroys this GrDrawingManager. 'this' (including any
         // member variable) must not be accessed after this call.
         flushState.abandon();
-        if (gpu->isDeviceLost()) {
-            dContext->priv().abandonContext(GrContextAbandonReason::kDeviceLost);
-        } else {
-            dContext->priv().releaseResourcesAndAbandonContext(
-                    GrContextAbandonReason::kFlushFailure);
-        }
+        dContext->priv().abandonOnError();
 
         // Notify the client last, after the context has been abandoned, so that the callbacks
         // observe the abandoned state. 'info' is owned by the caller and is still valid here.
@@ -567,9 +562,10 @@ GrRenderTask* GrDrawingManager::appendTask(sk_sp<GrRenderTask> task) {
     return fDAG.push_back(std::move(task)).get();
 }
 
-static void resolve_and_mipmap(GrGpu* gpu, GrSurfaceProxy* proxy) {
+// Returns false if the context must be abandoned after this call.
+static bool resolve_and_mipmap(GrGpu* gpu, GrSurfaceProxy* proxy) {
     if (!proxy->isInstantiated()) {
-        return;
+        return true;
     }
 
     // In the flushSurfaces case, we need to resolve MSAA immediately after flush. This is
@@ -581,7 +577,9 @@ static void resolve_and_mipmap(GrGpu* gpu, GrSurfaceProxy* proxy) {
         if (rtProxy->isMSAADirty()) {
             SkASSERT(rtProxy->peekRenderTarget());
             gpu->resolveRenderTarget(rtProxy->peekRenderTarget(), rtProxy->msaaDirtyRect());
-            gpu->submitToGpu();
+            if (!gpu->submitToGpu()) {
+                return false;
+            }
             rtProxy->markMSAAResolved();
         }
     }
@@ -597,6 +595,7 @@ static void resolve_and_mipmap(GrGpu* gpu, GrSurfaceProxy* proxy) {
             }
         }
     }
+    return true;
 }
 
 GrDirectContext::FlushResult GrDrawingManager::flushSurfaces(
@@ -628,7 +627,14 @@ GrDirectContext::FlushResult GrDrawingManager::flushSurfaces(
     if (result.fSuccess) {
         // Only resolve/regen mips if the flush actually executed the render tasks.
         for (GrSurfaceProxy* proxy : proxies) {
-            resolve_and_mipmap(gpu, proxy);
+            if (!resolve_and_mipmap(gpu, proxy)) {
+                // Submitting the MSAA resolve failed. Abandon the context (which destroys 'this').
+                // Do not call CallFlushInfoFailureProcs here: flush() already ran
+                // executeFlushInfo(), so info's callbacks were queued on the GPU and will be
+                // delivered via disconnect().
+                direct->priv().abandonOnError();
+                return {false, GrSemaphoresSubmitted::kNo};
+            }
         }
     }
 

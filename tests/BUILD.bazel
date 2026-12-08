@@ -459,6 +459,7 @@ filegroup(
         "FloatingPointTextureTest.cpp",
         "GaneshContextRecorderTest.cpp",
         "GaneshDrawFailureTest.cpp",
+        "GaneshSubmitFailureTest.cpp",
         "GpuDrawPathTest.cpp",
         "GrAHardwareBufferTest.cpp",
         "GrBufferAllocPoolTest.cpp",

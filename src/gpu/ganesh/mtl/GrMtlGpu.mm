@@ -234,14 +234,20 @@ bool GrMtlGpu::submitCommandBuffer(SyncQueue sync) {
     // create when we next need one.
     fCurrentCmdBuffer.reset();
 
+#if GR_METAL_CAPTURE_COMMANDBUFFER
+    this->testingOnly_stopCapture();
+#endif
+
+    if (!didCommit) {
+        this->setSubmitFailed();
+        return false;
+    }
+
     // If the freeing of any resources held by a finished command buffer causes us to send
     // a new command to the gpu we'll create the new command buffer in commandBuffer(), above.
     this->checkForFinishedCommandBuffers();
 
-#if GR_METAL_CAPTURE_COMMANDBUFFER
-    this->testingOnly_stopCapture();
-#endif
-    return didCommit;
+    return true;
 }
 
 void GrMtlGpu::checkForFinishedCommandBuffers() {
@@ -1401,7 +1407,9 @@ bool GrMtlGpu::onReadPixels(GrSurface* surface,
                                     transBufferRowBytes)) {
         return false;
     }
-    this->submitCommandBuffer(kForce_SyncQueue);
+    if (!this->submitCommandBuffer(kForce_SyncQueue)) {
+        return false;
+    }
 
     const void* mappedMemory = grMtlBuffer->mtlBuffer().contents;
 

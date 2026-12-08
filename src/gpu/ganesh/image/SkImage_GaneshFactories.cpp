@@ -435,6 +435,9 @@ sk_sp<SkImage> CrossContextTextureFromPixmap(GrDirectContext* dContext,
     GrGpu* gpu = dContext->priv().getGpu();
 
     std::unique_ptr<GrSemaphore> sema = gpu->prepareTextureForCrossContextUsage(texture.get());
+    if (dContext->abandoned()) {
+        return nullptr;
+    }
 
     SkColorType skCT = GrColorTypeToSkColorType(ct);
     auto gen = GrBackendTextureImageGenerator::Make(std::move(texture),

@@ -98,6 +98,13 @@ public:
     static void CallFlushInfoFailureProcs(const GrFlushInfo&);
 
     /**
+     * Abandons the context after an unrecoverable flush or submit failure. Uses abandonContext()
+     * with kDeviceLost if the device is lost, and releaseResourcesAndAbandonContext() with
+     * kOutOfMemory or kFlushFailure otherwise.
+     */
+    void abandonOnError();
+
+    /**
      * Finalizes all pending reads and writes to the surfaces and also performs an MSAA resolves
      * if necessary. The GrSurfaceProxy array is treated as a hint. If it is supplied the context
      * will guarantee that the draws required for those proxies are flushed but it could do more.

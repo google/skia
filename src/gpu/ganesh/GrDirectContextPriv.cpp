@@ -76,6 +76,18 @@ void GrDirectContextPriv::CallFlushInfoFailureProcs(const GrFlushInfo& info) {
     }
 }
 
+void GrDirectContextPriv::abandonOnError() {
+    GrDirectContext* dContext = this->context();
+    if (dContext->fGpu && dContext->fGpu->isDeviceLost()) {
+        dContext->abandonContextInternal(GrContextAbandonReason::kDeviceLost);
+        return;
+    }
+    GrContextAbandonReason reason = (dContext->fGpu && dContext->fGpu->isOOMed())
+                                            ? GrContextAbandonReason::kOutOfMemory
+                                            : GrContextAbandonReason::kFlushFailure;
+    dContext->releaseResourcesAndAbandonContextInternal(reason);
+}
+
 GrDirectContext::FlushResult GrDirectContextPriv::flushSurfaces(
         SkSpan<GrSurfaceProxy*> proxies,
         SkSurfaces::BackendSurfaceAccess access,

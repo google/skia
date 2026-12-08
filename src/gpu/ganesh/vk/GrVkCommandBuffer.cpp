@@ -595,8 +595,11 @@ static VkResult submit_to_queue(GrVkGpu* gpu,
     submitInfo.pCommandBuffers = commandBuffers;
     submitInfo.signalSemaphoreCount = signalCount;
     submitInfo.pSignalSemaphores = signalSemaphores;
-    VkResult result;
-    GR_VK_CALL_RESULT(gpu, result, QueueSubmit(queue, 1, &submitInfo, fence));
+    // vkQueueSubmit can return recoverable OOM errors (asserted by our caller below), so avoid
+    // GR_VK_CALL_RESULT's SkASSERT(VK_SUCCESS || VK_ERROR_DEVICE_LOST).
+    VkResult result = GR_VK_CALL(gpu->vkInterface(), QueueSubmit(queue, 1, &submitInfo, fence));
+    GR_VK_LOG_IF_NOT_SUCCESS(gpu, result, "QueueSubmit(queue, 1, &submitInfo, fence)");
+    gpu->checkVkResult(result);
     return result;
 }
 

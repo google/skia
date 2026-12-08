@@ -779,6 +779,11 @@ GrOpsRenderPass* GrGpu::getOpsRenderPass(
 }
 
 bool GrGpu::submitToGpu(const GrSubmitInfo& info) {
+    if (fSubmitFailed) {
+        // The context is (or will be) abandoned; never report success for dropped work.
+        return false;
+    }
+
     this->stats()->incNumSubmitToGpus();
 
     if (auto manager = this->stagingBufferManager()) {
@@ -791,7 +796,14 @@ bool GrGpu::submitToGpu(const GrSubmitInfo& info) {
 
     bool submitted = this->onSubmitToGpu(info);
 
-    this->callSubmittedProcs(submitted);
+    if (submitted) {
+        this->callSubmittedProcs(true);
+    } else {
+        // Mark the submit as failed and defer calling fSubmittedProcs(false) to
+        // GrGpu::disconnect() during context abandonment so client callbacks observe
+        // GrDirectContext::abandoned() == true.
+        this->setSubmitFailed();
+    }
 
     this->reportSubmitHistograms();
 

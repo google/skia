@@ -462,6 +462,13 @@ public:
     bool isOOMed() const { return fOOMed; }
 
     /**
+     * Returns true if a GPU submission has failed. A failed submission drops recorded work while
+     * record-time state (e.g., mipmap or MSAA validity flags) has already been committed, so the
+     * context must be abandoned.
+     */
+    bool submitFailed() const { return fSubmitFailed; }
+
+    /**
      *  Put this texture in a safe and known state for use across multiple contexts. Depending on
      *  the backend, this may return a GrSemaphore. If so, other contexts should wait on that
      *  semaphore before using this texture.
@@ -725,6 +732,7 @@ protected:
                            uint32_t mipLevels = 1) const;
 
     void setOOMed() { fOOMed = true; }
+    void setSubmitFailed() { fSubmitFailed = true; }
 
     Stats                            fStats;
 
@@ -915,6 +923,7 @@ private:
     skia_private::STArray<4, SubmittedProc> fSubmittedProcs;
 
     bool fOOMed = false;
+    bool fSubmitFailed = false;
 
     int fCurrentSubmitRenderPassCount = 0;
 
