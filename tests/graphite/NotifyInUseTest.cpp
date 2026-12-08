@@ -8,13 +8,16 @@
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColor.h"
 #include "include/core/SkImage.h"
+#include "include/core/SkImageFilter.h"
 #include "include/core/SkImageInfo.h"
 #include "include/core/SkPaint.h"
 #include "include/core/SkRect.h"
 #include "include/core/SkSurface.h"
 #include "include/effects/SkBlurMaskFilter.h"
+#include "include/effects/SkImageFilters.h"
 #include "include/gpu/graphite/Context.h"
 #include "include/gpu/graphite/Recorder.h"
+#include "include/gpu/graphite/Recording.h"
 #include "include/gpu/graphite/Surface.h"
 #include "tests/Test.h"
 
@@ -62,6 +65,73 @@ bool layer_test(SkBitmap& bitmap, Context* context, SkBlendMode blendMode) {
 
     bitmap.allocPixels(info);
     return canvas->readPixels(bitmap, 0, 0);
+}
+
+bool snap_and_insert(Context* context, Recorder* recorder) {
+    std::unique_ptr<Recording> recording = recorder->snap();
+    if (!recording) {
+        return false;
+    }
+    InsertRecordingInfo info;
+    info.fRecording = recording.get();
+    return context->insertRecording(info);
+}
+
+struct ScratchLayerTestEnv {
+    static constexpr SkRect kFullBounds = {0, 0, 64, 64};
+    static constexpr SkRect kInnerBounds = {0, 0, 16, 16};
+
+    std::unique_ptr<Recorder> fRecorder;
+    SkImageInfo fInfo = SkImageInfo::Make(64, 64, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
+    sk_sp<SkImageFilter> fBackdropBlur = SkImageFilters::Blur(1.0f, 1.0f, nullptr);
+
+    explicit ScratchLayerTestEnv(Context* context) : fRecorder(context->makeRecorder()) {}
+
+    sk_sp<SkSurface> makeSurface() const {
+        return SkSurfaces::RenderTarget(fRecorder.get(), fInfo);
+    }
+
+    void drawBalancedSolidLayer(SkSurface* surface, SkColor color) const {
+        SkCanvas* canvas = surface->getCanvas();
+        canvas->clear(SK_ColorBLACK);
+        canvas->saveLayer(&kFullBounds, nullptr);
+        SkPaint paint;
+        paint.setColor(color);
+        canvas->drawRect(kFullBounds, paint);
+        canvas->restore();
+    }
+
+    void openBackdropSampledLayer(SkCanvas* canvas, SkColor color, bool closeInner) const {
+        canvas->saveLayer(&kFullBounds, nullptr);
+        SkPaint paint;
+        paint.setColor(color);
+        canvas->drawRect(kFullBounds, paint);
+        canvas->save();
+        canvas->clipRect(kInnerBounds);
+        canvas->saveLayer(SkCanvas::SaveLayerRec(&kInnerBounds, nullptr, fBackdropBlur.get(), 0));
+        if (closeInner) {
+            canvas->restore();
+            canvas->restore();
+        }
+    }
+};
+
+void assert_pixel_color(
+        skiatest::Reporter* reporter, SkSurface* surface, int x, int y, SkColor expected) {
+    SkBitmap bitmap;
+    bitmap.allocPixels(SkImageInfo::Make(1, 1, kRGBA_8888_SkColorType, kPremul_SkAlphaType));
+    if (!surface->readPixels(bitmap, x, y)) {
+        ERRORF(reporter, "readPixels(%d, %d) failed", x, y);
+        return;
+    }
+    SkColor actual = bitmap.getColor(0, 0);
+    REPORTER_ASSERT(reporter,
+                    actual == expected,
+                    "Pt(%d,%d): expected 0x%08X, got 0x%08X",
+                    x,
+                    y,
+                    expected,
+                    actual);
 }
 
 } // namespace
@@ -423,3 +493,105 @@ DEFINE_LAYER_BLEND_TEST(Color, SkBlendMode::kColor, 0xFF0099FF, 0xCC33FF99, 0xFF
                                                     0xFFFF4314)
 DEFINE_LAYER_BLEND_TEST(Luminosity, SkBlendMode::kLuminosity, 0xFF0099FF, 0xCC33FF99, 0xFF60BFFF,
                                                               0xFFFE3302, 0xFF2180C0)
+
+// Open saveLayer targets sampled by an inner backdrop filter must retain their own backing
+// store across Recorder::snap() when later Recordings allocate matching scratch layers
+DEF_GRAPHITE_TEST_FOR_RENDERING_CONTEXTS(NotifyInUseTestOpenLayerBackdropAcrossRecordings,
+                                         reporter,
+                                         context,
+                                         CtsEnforcement::kNextRelease) {
+    if (context->supportsProtectedContent()) {
+        return;
+    }
+
+    ScratchLayerTestEnv env(context);
+    for (bool closeInnerBeforeSnap : {false, true}) {
+        skiatest::ReporterContext subtest(reporter,
+                                          closeInnerBeforeSnap ? "closeInner" : "keepInnerOpen");
+
+        sk_sp<SkSurface> surfaceA = env.makeSurface();
+        sk_sp<SkSurface> surfaceB = env.makeSurface();
+        REPORTER_ASSERT(reporter, surfaceA && surfaceB);
+
+        SkCanvas* canvasA = surfaceA->getCanvas();
+        canvasA->clear(SK_ColorBLACK);
+        env.openBackdropSampledLayer(canvasA, SK_ColorBLUE, closeInnerBeforeSnap);
+        REPORTER_ASSERT(reporter, snap_and_insert(context, env.fRecorder.get()));
+
+        env.drawBalancedSolidLayer(surfaceB.get(), SK_ColorGREEN);
+        REPORTER_ASSERT(reporter, snap_and_insert(context, env.fRecorder.get()));
+
+        canvasA->restoreToCount(1);
+        REPORTER_ASSERT(reporter, snap_and_insert(context, env.fRecorder.get()));
+
+        assert_pixel_color(reporter, surfaceA.get(), 8, 8, SK_ColorBLUE);
+        assert_pixel_color(reporter, surfaceA.get(), 48, 48, SK_ColorBLUE);
+        assert_pixel_color(reporter, surfaceB.get(), 32, 32, SK_ColorGREEN);
+    }
+}
+
+// A balanced saveLayer whose pending draws were already flushed by a dependent surface before
+// restore() must keep its scratch backing until its parent composite pass reads it
+DEF_GRAPHITE_TEST_FOR_RENDERING_CONTEXTS(NotifyInUseTestBalancedLayerMidFlushPreservesScratch,
+                                         reporter,
+                                         context,
+                                         CtsEnforcement::kNextRelease) {
+    if (context->supportsProtectedContent()) {
+        return;
+    }
+
+    ScratchLayerTestEnv env(context);
+    sk_sp<SkSurface> surfaceA = env.makeSurface();
+    sk_sp<SkSurface> surfaceB = env.makeSurface();
+    sk_sp<SkSurface> helperSurface = SkSurfaces::RenderTarget(
+            env.fRecorder.get(),
+            SkImageInfo::Make(16, 16, kRGBA_8888_SkColorType, kPremul_SkAlphaType));
+    REPORTER_ASSERT(reporter, surfaceA && surfaceB && helperSurface);
+
+    helperSurface->getCanvas()->clear(SK_ColorGREEN);
+
+    SkCanvas* canvasA = surfaceA->getCanvas();
+    canvasA->clear(SK_ColorBLACK);
+    env.openBackdropSampledLayer(canvasA, SK_ColorGREEN, /*closeInner=*/true);
+
+    // Modifying helperSurface after sampling flushes canvasA's open layer before restore()
+    canvasA->drawImage(SkSurfaces::AsImage(helperSurface), 0, 0);
+    helperSurface->getCanvas()->clear(SK_ColorWHITE);
+    helperSurface.reset();
+    canvasA->restore();
+
+    env.drawBalancedSolidLayer(surfaceB.get(), SK_ColorRED);
+
+    REPORTER_ASSERT(reporter, snap_and_insert(context, env.fRecorder.get()));
+    assert_pixel_color(reporter, surfaceA.get(), 48, 48, SK_ColorGREEN);
+    assert_pixel_color(reporter, surfaceB.get(), 48, 48, SK_ColorRED);
+}
+
+// Destroying a surface while an open backdrop-sampled layer still has unflushed draws must not
+// allow its trailing flush during snap() to overwrite another layer's scratch texture
+DEF_GRAPHITE_TEST_FOR_RENDERING_CONTEXTS(NotifyInUseTestAbandonedOpenLayerDoesNotClobberScratch,
+                                         reporter,
+                                         context,
+                                         CtsEnforcement::kNextRelease) {
+    if (context->supportsProtectedContent()) {
+        return;
+    }
+
+    ScratchLayerTestEnv env(context);
+    sk_sp<SkSurface> droppedSurface = env.makeSurface();
+    REPORTER_ASSERT(reporter, droppedSurface);
+
+    SkCanvas* droppedCanvas = droppedSurface->getCanvas();
+    env.openBackdropSampledLayer(droppedCanvas, SK_ColorBLUE, /*closeInner=*/true);
+    SkPaint bluePaint;
+    bluePaint.setColor(SK_ColorBLUE);
+    droppedCanvas->drawRect(ScratchLayerTestEnv::kFullBounds, bluePaint);
+    droppedSurface.reset();
+
+    sk_sp<SkSurface> activeSurface = env.makeSurface();
+    REPORTER_ASSERT(reporter, activeSurface);
+    env.drawBalancedSolidLayer(activeSurface.get(), SK_ColorGREEN);
+
+    REPORTER_ASSERT(reporter, snap_and_insert(context, env.fRecorder.get()));
+    assert_pixel_color(reporter, activeSurface.get(), 48, 48, SK_ColorGREEN);
+}

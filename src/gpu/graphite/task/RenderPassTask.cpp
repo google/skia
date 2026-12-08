@@ -131,15 +131,10 @@ Task::Status RenderPassTask::prepareResources(ResourceProvider* resourceProvider
     SkASSERT(fTarget);
 
     bool instantiated;
-    if (scratchManager->pendingReadCount(fTarget.get()) == 0) {
-        // TODO(b/389908339, b/338976898): If there are no pending reads on a scratch texture
-        // instantiation request, it means that the scratch Device was caught by a
-        // Recorder::flushTrackedDevices() event but hasn't actually been restored to its parent. In
-        // this case, the eventual read of the surface will be in another Recording and it can't be
-        // allocated as a true scratch resource.
-        //
-        // Without pending reads, DrawTask does not track its lifecycle to return the scratch
-        // resource, so we need to match that and instantiate with a regular non-shareable resource.
+    if (!scratchManager->canInstantiateAsScratch(fTarget.get())) {
+        // Targets with no pending reads, a trailing unread write, or a Device/copy lifetime
+        // exceeding intra-Recording tracked reads are not bounded by DrawTask::onUseCompleted in
+        // this Recording and need a regular non-shareable resource
         instantiated = TextureProxy::InstantiateIfNotLazy(resourceProvider, fTarget.get());
     } else {
         instantiated = TextureProxy::InstantiateIfNotLazy(scratchManager, fTarget.get());
