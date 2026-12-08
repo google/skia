@@ -23,6 +23,8 @@
 
 namespace skgpu::graphite {
 
+class Caps;
+
 // This file defines ComputeSteps for all Vello compute stages and their permutations. The
 // declaration of each ComputeStep subclass mirrors the name of the pipeline stage as defined in the
 // shader metadata.
@@ -200,8 +202,9 @@ public:
     }
 
 protected:
-    explicit VelloStep(SkSpan<const ResourceDesc> resources)
-            : ComputeStep(VelloStageName(S),
+    VelloStep(const Caps* caps, SkSpan<const ResourceDesc> resources)
+            : ComputeStep(caps,
+                          VelloStageName(S),
                           VelloStageLocalSize(S),
                           resources,
                           AsSpan<ComputeStep::WorkgroupBufferDesc>(VelloWorkgroupBuffers(S)),
@@ -228,7 +231,7 @@ private:
 #define VELLO_COMPUTE_STEP(stage)                                                      \
     class Vello##stage##Step final : public VelloStep<vello_cpp::ShaderStage::stage> { \
     public:                                                                            \
-        Vello##stage##Step();                                                          \
+        explicit Vello##stage##Step(const Caps*);                                      \
     };
 
 VELLO_COMPUTE_STEP(BackdropDyn)
@@ -268,8 +271,8 @@ public:
     }
 
 protected:
-    explicit VelloFineStepBase(SkSpan<const ComputeStep::ResourceDesc> resources)
-            : VelloStep<S>(resources) {}
+    VelloFineStepBase(const Caps* caps, SkSpan<const ComputeStep::ResourceDesc> resources)
+            : VelloStep<S>(caps, resources) {}
 };
 
 template <vello_cpp::ShaderStage S, SkColorType T, ::rust::Vec<uint8_t> (*MaskLutBuilder)()>
@@ -288,8 +291,8 @@ public:
     }
 
 protected:
-    explicit VelloFineMsaaStepBase(SkSpan<const ComputeStep::ResourceDesc> resources)
-            : VelloFineStepBase<S, T>(resources), fMaskLut(MaskLutBuilder()) {}
+    VelloFineMsaaStepBase(const Caps* caps, SkSpan<const ComputeStep::ResourceDesc> resources)
+            : VelloFineStepBase<S, T>(caps, resources), fMaskLut(MaskLutBuilder()) {}
 
 private:
     ::rust::Vec<uint8_t> fMaskLut;
@@ -298,20 +301,20 @@ private:
 class VelloFineAreaStep final
         : public VelloFineStepBase<vello_cpp::ShaderStage::FineArea, kRGBA_8888_SkColorType> {
 public:
-    VelloFineAreaStep();
+    explicit VelloFineAreaStep(const Caps*);
 };
 
 class VelloFineAreaAlpha8Step final
         : public VelloFineStepBase<vello_cpp::ShaderStage::FineAreaR8, kAlpha_8_SkColorType> {
 public:
-    VelloFineAreaAlpha8Step();
+    explicit VelloFineAreaAlpha8Step(const Caps*);
 };
 
 class VelloFineMsaa16Step final : public VelloFineMsaaStepBase<vello_cpp::ShaderStage::FineMsaa16,
                                                                kRGBA_8888_SkColorType,
                                                                vello_cpp::build_mask_lut_16> {
 public:
-    VelloFineMsaa16Step();
+    explicit VelloFineMsaa16Step(const Caps*);
 };
 
 class VelloFineMsaa16Alpha8Step final
@@ -319,14 +322,14 @@ class VelloFineMsaa16Alpha8Step final
                                        kAlpha_8_SkColorType,
                                        vello_cpp::build_mask_lut_16> {
 public:
-    VelloFineMsaa16Alpha8Step();
+    explicit VelloFineMsaa16Alpha8Step(const Caps*);
 };
 
 class VelloFineMsaa8Step final : public VelloFineMsaaStepBase<vello_cpp::ShaderStage::FineMsaa8,
                                                               kRGBA_8888_SkColorType,
                                                               vello_cpp::build_mask_lut_8> {
 public:
-    VelloFineMsaa8Step();
+    explicit VelloFineMsaa8Step(const Caps*);
 };
 
 class VelloFineMsaa8Alpha8Step final
@@ -334,7 +337,7 @@ class VelloFineMsaa8Alpha8Step final
                                        kAlpha_8_SkColorType,
                                        vello_cpp::build_mask_lut_8> {
 public:
-    VelloFineMsaa8Alpha8Step();
+    explicit VelloFineMsaa8Alpha8Step(const Caps*);
 };
 
 }  // namespace skgpu::graphite

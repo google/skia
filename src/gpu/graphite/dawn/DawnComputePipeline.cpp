@@ -62,6 +62,7 @@ static ShaderInfo compile_shader_module(const DawnSharedContext* sharedContext,
                               &wgsl,
                               &interface,
                               errorHandler)) {
+            SkASSERT(!interface.fUseSubgroups || step->requiresSubgroups());
             if (!DawnCompileWGSLShaderModule(sharedContext, step->name(), wgsl,
                                              &info.fModule, errorHandler)) {
                 return {};
@@ -77,12 +78,15 @@ static ShaderInfo compile_shader_module(const DawnSharedContext* sharedContext,
 
 sk_sp<DawnComputePipeline> DawnComputePipeline::Make(const DawnSharedContext* sharedContext,
                                                      const ComputePipelineDesc& pipelineDesc) {
+    SkASSERT(sharedContext);
+    const ComputeStep* step = pipelineDesc.computeStep();
+    SkASSERT(step->matchesCaps(sharedContext->caps()));
+    SkASSERT(step->isValid());
+
     auto [shaderModule, entryPointName] = compile_shader_module(sharedContext, pipelineDesc);
     if (!shaderModule) {
         return nullptr;
     }
-
-    const ComputeStep* step = pipelineDesc.computeStep();
 
     // ComputeStep resources are listed in the order that they must be declared in the shader. This
     // order is then used for the index assignment using an "indexed by order" policy that has

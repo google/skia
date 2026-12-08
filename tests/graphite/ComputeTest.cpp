@@ -123,7 +123,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_SingleDispatchTest,
                                               reporter,
                                               context,
                                               testContext) {
-    if (context->supportsProtectedContent()) {
+    if (!context->priv().caps()->computeSupport() || context->supportsProtectedContent()) {
         return;
     }
 
@@ -140,7 +140,8 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_SingleDispatchTest,
     public:
         // TODO(skbug.com/40045541): SkSL doesn't support std430 layout well, so the buffers
         // below all pack their data into vectors to be compatible with SPIR-V/WGSL.
-        TestComputeStep() : ComputeStep(
+        explicit TestComputeStep(const Caps* caps) : ComputeStep(
+                caps,
                 /*name=*/"TestArrayMultiply",
                 /*localDispatchSize=*/{kWorkgroupSize, 1, 1},
                 /*resources=*/{{
@@ -206,7 +207,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_SingleDispatchTest,
         WorkgroupSize calculateGlobalDispatchSize() const override {
             return WorkgroupSize(1, 1, 1);
         }
-    } step;
+    } step(context->priv().caps());
 
     DispatchGroup::Builder builder(recorder.get());
     if (!builder.appendStep(&step)) {
@@ -259,7 +260,8 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_DispatchGroupTest,
                                               context,
                                               testContext) {
     // TODO(b/315834710): This fails on Dawn D3D11
-    if (testContext->contextType() == skgpu::ContextType::kDawn_D3D11 ||
+    if (!context->priv().caps()->computeSupport() ||
+        testContext->contextType() == skgpu::ContextType::kDawn_D3D11 ||
         context->supportsProtectedContent()) {
         return;
     }
@@ -280,7 +282,8 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_DispatchGroupTest,
     public:
         // TODO(skbug.com/40045541): SkSL doesn't support std430 layout well, so the buffers
         // below all pack their data into vectors to be compatible with SPIR-V/WGSL.
-        TestComputeStep1() : ComputeStep(
+        explicit TestComputeStep1(const Caps* caps) : ComputeStep(
+                caps,
                 /*name=*/"TestArrayMultiplyFirstPass",
                 /*localDispatchSize=*/{kWorkgroupSize, 1, 1},
                 /*resources=*/{{
@@ -361,11 +364,12 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_DispatchGroupTest,
         WorkgroupSize calculateGlobalDispatchSize() const override {
             return WorkgroupSize(1, 1, 1);
         }
-    } step1;
+    } step1(context->priv().caps());
 
     class TestComputeStep2 : public ComputeStep {
     public:
-        TestComputeStep2() : ComputeStep(
+        explicit TestComputeStep2(const Caps* caps) : ComputeStep(
+                caps,
                 /*name=*/"TestArrayMultiplySecondPass",
                 /*localDispatchSize=*/{kWorkgroupSize, 1, 1},
                 /*resources=*/{{
@@ -428,7 +432,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_DispatchGroupTest,
         WorkgroupSize calculateGlobalDispatchSize() const override {
             return WorkgroupSize(1, 1, 1);
         }
-    } step2;
+    } step2(context->priv().caps());
 
     DispatchGroup::Builder builder(recorder.get());
     builder.appendStep(&step1);
@@ -507,7 +511,8 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_UniformBufferTest,
                                               context,
                                               testContext) {
     // TODO(b/315834710): This fails on Dawn D3D11
-    if (testContext->contextType() == skgpu::ContextType::kDawn_D3D11 ||
+    if (!context->priv().caps()->computeSupport() ||
+        testContext->contextType() == skgpu::ContextType::kDawn_D3D11 ||
         context->supportsProtectedContent()) {
         return;
     }
@@ -523,7 +528,8 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_UniformBufferTest,
 
     class TestComputeStep : public ComputeStep {
     public:
-        TestComputeStep() : ComputeStep(
+        explicit TestComputeStep(const Caps* caps) : ComputeStep(
+                caps,
                 /*name=*/"TestArrayMultiply",
                 /*localDispatchSize=*/{kWorkgroupSize, 1, 1},
                 /*resources=*/{{
@@ -604,7 +610,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_UniformBufferTest,
         WorkgroupSize calculateGlobalDispatchSize() const override {
             return WorkgroupSize(1, 1, 1);
         }
-    } step;
+    } step(context->priv().caps());
 
     DispatchGroup::Builder builder(recorder.get());
     if (!builder.appendStep(&step)) {
@@ -656,7 +662,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_ExternallyAssignedBuffer,
                                               reporter,
                                               context,
                                               testContext) {
-    if (context->supportsProtectedContent()) {
+    if (!context->priv().caps()->computeSupport() || context->supportsProtectedContent()) {
         return;
     }
 
@@ -671,7 +677,8 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_ExternallyAssignedBuffer,
 
     class TestComputeStep : public ComputeStep {
     public:
-        TestComputeStep() : ComputeStep(
+        explicit TestComputeStep(const Caps* caps) : ComputeStep(
+                caps,
                 /*name=*/"ExternallyAssignedBuffer",
                 /*localDispatchSize=*/{kWorkgroupSize, 1, 1},
                 /*resources=*/{{
@@ -724,7 +731,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_ExternallyAssignedBuffer,
                 writer.write((float) (i + 1));
             }
         }
-    } step;
+    } step(context->priv().caps());
 
     // We allocate a buffer and directly assign it to the DispatchGroup::Builder. The ComputeStep
     // will not participate in the creation of this buffer.
@@ -779,7 +786,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_StorageTexture,
                                               reporter,
                                               context,
                                               testContext) {
-    if (context->supportsProtectedContent()) {
+    if (!context->priv().caps()->computeSupport() || context->supportsProtectedContent()) {
         return;
     }
 
@@ -791,7 +798,8 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_StorageTexture,
 
     class TestComputeStep : public ComputeStep {
     public:
-        TestComputeStep() : ComputeStep(
+        explicit TestComputeStep(const Caps* caps) : ComputeStep(
+                caps,
                 /*name=*/"TestStorageTexture",
                 /*localDispatchSize=*/{kDim, kDim, 1},
                 /*resources=*/{{
@@ -821,7 +829,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_StorageTexture,
         WorkgroupSize calculateGlobalDispatchSize() const override {
             return WorkgroupSize(1, 1, 1);
         }
-    } step;
+    } step(context->priv().caps());
 
     DispatchGroup::Builder builder(recorder.get());
     if (!builder.appendStep(&step)) {
@@ -888,7 +896,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_StorageTextureReadAndWrite,
                                               reporter,
                                               context,
                                               testContext) {
-    if (context->supportsProtectedContent()) {
+    if (!context->priv().caps()->computeSupport() || context->supportsProtectedContent()) {
         return;
     }
 
@@ -900,7 +908,8 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_StorageTextureReadAndWrite,
 
     class TestComputeStep : public ComputeStep {
     public:
-        TestComputeStep() : ComputeStep(
+        explicit TestComputeStep(const Caps* caps) : ComputeStep(
+                caps,
                 /*name=*/"TestStorageTextureReadAndWrite",
                 /*localDispatchSize=*/{kDim, kDim, 1},
                 /*resources=*/{{
@@ -939,7 +948,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_StorageTextureReadAndWrite,
         WorkgroupSize calculateGlobalDispatchSize() const override {
             return WorkgroupSize(1, 1, 1);
         }
-    } step;
+    } step(context->priv().caps());
 
     // Create and populate an input texture.
     SkBitmap srcBitmap;
@@ -1057,7 +1066,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_ReadOnlyStorageBuffer,
                                               reporter,
                                               context,
                                               testContext) {
-    if (context->supportsProtectedContent()) {
+    if (!context->priv().caps()->computeSupport() || context->supportsProtectedContent()) {
         return;
     }
 
@@ -1069,7 +1078,8 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_ReadOnlyStorageBuffer,
 
     class TestComputeStep : public ComputeStep {
     public:
-        TestComputeStep() : ComputeStep(
+        explicit TestComputeStep(const Caps* caps) : ComputeStep(
+                caps,
                 /*name=*/"TestReadOnlyStorageBuffer",
                 /*localDispatchSize=*/{kDim, kDim, 1},
                 /*resources=*/{{
@@ -1133,7 +1143,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_ReadOnlyStorageBuffer,
         WorkgroupSize calculateGlobalDispatchSize() const override {
             return WorkgroupSize(1, 1, 1);
         }
-    } step;
+    } step(context->priv().caps());
 
     DispatchGroup::Builder builder(recorder.get());
     if (!builder.appendStep(&step)) {
@@ -1204,7 +1214,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_StorageTextureMultipleComputeStep
                                               reporter,
                                               context,
                                               testContext) {
-    if (context->supportsProtectedContent()) {
+    if (!context->priv().caps()->computeSupport() || context->supportsProtectedContent()) {
         return;
     }
 
@@ -1217,7 +1227,8 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_StorageTextureMultipleComputeStep
     // Writes to a texture in slot 0.
     class TestComputeStep1 : public ComputeStep {
     public:
-        TestComputeStep1() : ComputeStep(
+        explicit TestComputeStep1(const Caps* caps) : ComputeStep(
+                caps,
                 /*name=*/"TestStorageTexturesFirstPass",
                 /*localDispatchSize=*/{kDim, kDim, 1},
                 /*resources=*/{{
@@ -1248,12 +1259,13 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_StorageTextureMultipleComputeStep
         WorkgroupSize calculateGlobalDispatchSize() const override {
             return WorkgroupSize(1, 1, 1);
         }
-    } step1;
+    } step1(context->priv().caps());
 
     // Reads from the texture in slot 0 and writes it to another texture in slot 1.
     class TestComputeStep2 : public ComputeStep {
     public:
-        TestComputeStep2() : ComputeStep(
+        explicit TestComputeStep2(const Caps* caps) : ComputeStep(
+                caps,
                 /*name=*/"TestStorageTexturesSecondPass",
                 /*localDispatchSize=*/{kDim, kDim, 1},
                 /*resources=*/{{
@@ -1292,7 +1304,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_StorageTextureMultipleComputeStep
         WorkgroupSize calculateGlobalDispatchSize() const override {
             return WorkgroupSize(1, 1, 1);
         }
-    } step2;
+    } step2(context->priv().caps());
 
     DispatchGroup::Builder builder(recorder.get());
     builder.appendStep(&step1);
@@ -1358,7 +1370,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_SampledTexture,
                                               reporter,
                                               context,
                                               testContext) {
-    if (context->supportsProtectedContent()) {
+    if (!context->priv().caps()->computeSupport() || context->supportsProtectedContent()) {
         return;
     }
 
@@ -1373,7 +1385,8 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_SampledTexture,
 
     class TestComputeStep1 : public ComputeStep {
     public:
-        TestComputeStep1() : ComputeStep(
+        explicit TestComputeStep1(const Caps* caps) : ComputeStep(
+                caps,
                 /*name=*/"Test_SampledTexture_Init",
                 /*localDispatchSize=*/{kSrcDim, kSrcDim, 1},
                 /*resources=*/{{
@@ -1406,11 +1419,12 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_SampledTexture,
         WorkgroupSize calculateGlobalDispatchSize() const override {
             return WorkgroupSize(1, 1, 1);
         }
-    } step1;
+    } step1(context->priv().caps());
 
     class TestComputeStep2 : public ComputeStep {
     public:
-        TestComputeStep2() : ComputeStep(
+        explicit TestComputeStep2(const Caps* caps) : ComputeStep(
+                caps,
                 /*name=*/"Test_SampledTexture_Sample",
                 /*localDispatchSize=*/{kDstDim, kDstDim, 1},
                 /*resources=*/{{
@@ -1466,7 +1480,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_SampledTexture,
         WorkgroupSize calculateGlobalDispatchSize() const override {
             return WorkgroupSize(1, 1, 1);
         }
-    } step2;
+    } step2(context->priv().caps());
 
     DispatchGroup::Builder builder(recorder.get());
     builder.appendStep(&step1);
@@ -1532,7 +1546,8 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_AtomicOperationsTest,
                                               context,
                                               testContext) {
     // This fails on Dawn D3D11, b/315834710
-    if (testContext->contextType() == skgpu::ContextType::kDawn_D3D11 ||
+    if (!context->priv().caps()->computeSupport() ||
+        testContext->contextType() == skgpu::ContextType::kDawn_D3D11 ||
         context->supportsProtectedContent()) {
         return;
     }
@@ -1544,7 +1559,8 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_AtomicOperationsTest,
 
     class TestComputeStep : public ComputeStep {
     public:
-        TestComputeStep() : ComputeStep(
+        explicit TestComputeStep(const Caps* caps) : ComputeStep(
+                caps,
                 /*name=*/"TestAtomicOperations",
                 /*localDispatchSize=*/{kWorkgroupSize, 1, 1},
                 /*resources=*/{{
@@ -1618,7 +1634,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_AtomicOperationsTest,
             SkASSERT(resourceIndex == 0);
             writer.zeroBytes(sizeof(uint32_t));
         }
-    } step;
+    } step(context->priv().caps());
 
     DispatchGroup::Builder builder(recorder.get());
     builder.appendStep(&step);
@@ -1670,7 +1686,8 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_AtomicOperationsOverArrayAndStruc
                                               context,
                                               testContext) {
     // This fails on Dawn D3D11, b/315834710
-    if (testContext->contextType() == skgpu::ContextType::kDawn_D3D11 ||
+    if (!context->priv().caps()->computeSupport() ||
+        testContext->contextType() == skgpu::ContextType::kDawn_D3D11 ||
         context->supportsProtectedContent()) {
         return;
     }
@@ -1682,7 +1699,8 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_AtomicOperationsOverArrayAndStruc
 
     class TestComputeStep : public ComputeStep {
     public:
-        TestComputeStep() : ComputeStep(
+        explicit TestComputeStep(const Caps* caps) : ComputeStep(
+                caps,
                 /*name=*/"TestAtomicOperationsOverArrayAndStruct",
                 /*localDispatchSize=*/{kWorkgroupSize, 1, 1},
                 /*resources=*/{{
@@ -1757,7 +1775,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_AtomicOperationsOverArrayAndStruc
             SkASSERT(resourceIndex == 0);
             writer.zeroBytes(2 * sizeof(uint32_t));
         }
-    } step;
+    } step(context->priv().caps());
 
     DispatchGroup::Builder builder(recorder.get());
     builder.appendStep(&step);
@@ -1811,7 +1829,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_ClearedBuffer,
                                               reporter,
                                               context,
                                               testContext) {
-    if (context->supportsProtectedContent()) {
+    if (!context->priv().caps()->computeSupport() || context->supportsProtectedContent()) {
         return;
     }
 
@@ -1827,7 +1845,8 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_ClearedBuffer,
     // a mapped buffer which test verifies.
     class TestComputeStep : public ComputeStep {
     public:
-        TestComputeStep() : ComputeStep(
+        explicit TestComputeStep(const Caps* caps) : ComputeStep(
+                caps,
                 /*name=*/"TestClearedBuffer",
                 /*localDispatchSize=*/{kWorkgroupSize, 1, 1},
                 /*resources=*/{{
@@ -1873,7 +1892,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_ClearedBuffer,
         WorkgroupSize calculateGlobalDispatchSize() const override {
             return WorkgroupSize(1, 1, 1);
         }
-    } step;
+    } step(context->priv().caps());
 
     DispatchGroup::Builder builder(recorder.get());
     if (!builder.appendStep(&step)) {
@@ -1922,7 +1941,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_ClearOrdering,
                                               reporter,
                                               context,
                                               testContext) {
-    if (context->supportsProtectedContent()) {
+    if (!context->priv().caps()->computeSupport() || context->supportsProtectedContent()) {
         return;
     }
 
@@ -1934,7 +1953,8 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_ClearOrdering,
     // Initialize buffer with non-zero data.
     class FillWithGarbage : public ComputeStep {
     public:
-        FillWithGarbage() : ComputeStep(
+        explicit FillWithGarbage(const Caps* caps) : ComputeStep(
+                caps,
                 /*name=*/"FillWithGarbage",
                 /*localDispatchSize=*/{kWorkgroupSize, 1, 1},
                 /*resources=*/{{
@@ -1955,13 +1975,14 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_ClearOrdering,
                 }
             )";
         }
-    } garbageStep;
+    } garbageStep(context->priv().caps());
 
     // Second stage just copies the data to a destination buffer. This is only to verify that this
     // stage, issued in a separate DispatchGroup, observes the clear.
     class CopyBuffer : public ComputeStep {
     public:
-        CopyBuffer() : ComputeStep(
+        explicit CopyBuffer(const Caps* caps) : ComputeStep(
+                caps,
                 /*name=*/"CopyBuffer",
                 /*localDispatchSize=*/{kWorkgroupSize, 1, 1},
                 /*resources=*/{{
@@ -1989,7 +2010,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_ClearOrdering,
                 }
             )";
         }
-    } copyStep;
+    } copyStep(context->priv().caps());
 
     std::unique_ptr<Recorder> recorder = context->makeRecorder();
     DispatchGroup::Builder builder(recorder.get());
@@ -2040,7 +2061,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_ClearOrderingScratchBuffers,
                                               reporter,
                                               context,
                                               testContext) {
-    if (context->supportsProtectedContent()) {
+    if (!context->priv().caps()->computeSupport() || context->supportsProtectedContent()) {
         return;
     }
 
@@ -2051,7 +2072,8 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_ClearOrderingScratchBuffers,
     // Initialize buffer with non-zero data.
     class FillWithGarbage : public ComputeStep {
     public:
-        FillWithGarbage() : ComputeStep(
+        explicit FillWithGarbage(const Caps* caps) : ComputeStep(
+                caps,
                 /*name=*/"FillWithGarbage",
                 /*localDispatchSize=*/{kWorkgroupSize, 1, 1},
                 /*resources=*/{{
@@ -2072,13 +2094,14 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_ClearOrderingScratchBuffers,
                 }
             )";
         }
-    } garbageStep;
+    } garbageStep(context->priv().caps());
 
     // Second stage just copies the data to a destination buffer. This is only to verify that this
     // stage (issued in a separate DispatchGroup) sees the changes.
     class CopyBuffer : public ComputeStep {
     public:
-        CopyBuffer() : ComputeStep(
+        explicit CopyBuffer(const Caps* caps) : ComputeStep(
+                caps,
                 /*name=*/"CopyBuffer",
                 /*localDispatchSize=*/{kWorkgroupSize, 1, 1},
                 /*resources=*/{{
@@ -2106,7 +2129,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_ClearOrderingScratchBuffers,
                 }
             )";
         }
-    } copyStep;
+    } copyStep(context->priv().caps());
 
     std::unique_ptr<Recorder> recorder = context->makeRecorder();
     DispatchGroup::Builder builder(recorder.get());
@@ -2166,6 +2189,10 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_IndirectDispatch,
                                               reporter,
                                               context,
                                               testContext) {
+    if (!context->priv().caps()->computeSupport()) {
+        return;
+    }
+
     // TODO (thomsmit): Add protected bit to indirect buffers when on protected context.
     if (context->supportsProtectedContent()) {
         return;
@@ -2186,8 +2213,9 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_IndirectDispatch,
     // dispatched according to the values computed by `IndirectStep` on the GPU.
     class IndirectStep : public ComputeStep {
     public:
-        IndirectStep()
+        explicit IndirectStep(const Caps* caps)
                 : ComputeStep(
+                caps,
                           /*name=*/"TestIndirectDispatch_IndirectStep",
                           /*localDispatchSize=*/{kWorkgroupSize, 1, 1},
                           /*resources=*/
@@ -2230,12 +2258,13 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_IndirectDispatch,
         WorkgroupSize calculateGlobalDispatchSize() const override {
             return WorkgroupSize(1, 1, 1);
         }
-    } indirectStep;
+    } indirectStep(context->priv().caps());
 
     class CountStep : public ComputeStep {
     public:
-        CountStep()
+        explicit CountStep(const Caps* caps)
                 : ComputeStep(
+                caps,
                           /*name=*/"TestIndirectDispatch_CountStep",
                           /*localDispatchSize=*/{kWorkgroupSize, 1, 1},
                           /*resources=*/
@@ -2290,7 +2319,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_IndirectDispatch,
             SkASSERT(resourceIndex == 0);
             writer.zeroBytes(sizeof(uint32_t));
         }
-    } countStep;
+    } countStep(context->priv().caps());
 
     DispatchGroup::Builder builder(recorder.get());
     builder.appendStep(&indirectStep);
@@ -2343,6 +2372,10 @@ DEF_GRAPHITE_TEST_FOR_METAL_CONTEXT(Compute_NativeShaderSourceMetal,
                                     reporter,
                                     context,
                                     testContext) {
+    if (!context->priv().caps()->computeSupport()) {
+        return;
+    }
+
     std::unique_ptr<Recorder> recorder = context->makeRecorder();
 
     constexpr uint32_t kWorkgroupCount = 32;
@@ -2350,7 +2383,8 @@ DEF_GRAPHITE_TEST_FOR_METAL_CONTEXT(Compute_NativeShaderSourceMetal,
 
     class TestComputeStep : public ComputeStep {
     public:
-        TestComputeStep() : ComputeStep(
+        explicit TestComputeStep(const Caps* caps) : ComputeStep(
+                caps,
                 /*name=*/"TestAtomicOperationsMetal",
                 /*localDispatchSize=*/{kWorkgroupSize, 1, 1},
                 /*resources=*/{{
@@ -2419,7 +2453,7 @@ DEF_GRAPHITE_TEST_FOR_METAL_CONTEXT(Compute_NativeShaderSourceMetal,
             SkASSERT(resourceIndex == 0);
             writer.zeroBytes(sizeof(uint32_t));
         }
-    } step;
+    } step(context->priv().caps());
 
     DispatchGroup::Builder builder(recorder.get());
     builder.appendStep(&step);
@@ -2465,6 +2499,10 @@ DEF_GRAPHITE_TEST_FOR_METAL_CONTEXT(Compute_WorkgroupBufferDescMetal,
                                     reporter,
                                     context,
                                     testContext) {
+    if (!context->priv().caps()->computeSupport()) {
+        return;
+    }
+
     std::unique_ptr<Recorder> recorder = context->makeRecorder();
 
     constexpr uint32_t kWorkgroupCount = 32;
@@ -2472,7 +2510,8 @@ DEF_GRAPHITE_TEST_FOR_METAL_CONTEXT(Compute_WorkgroupBufferDescMetal,
 
     class TestComputeStep : public ComputeStep {
     public:
-        TestComputeStep() : ComputeStep(
+        explicit TestComputeStep(const Caps* caps) : ComputeStep(
+                caps,
                 /*name=*/"TestAtomicOperationsMetal",
                 /*localDispatchSize=*/{kWorkgroupSize, 1, 1},
                 /*resources=*/{{
@@ -2548,7 +2587,7 @@ DEF_GRAPHITE_TEST_FOR_METAL_CONTEXT(Compute_WorkgroupBufferDescMetal,
             SkASSERT(resourceIndex == 0);
             writer.zeroBytes(sizeof(uint32_t));
         }
-    } step;
+    } step(context->priv().caps());
 
     DispatchGroup::Builder builder(recorder.get());
     builder.appendStep(&step);
@@ -2592,7 +2631,8 @@ DEF_GRAPHITE_TEST_FOR_METAL_CONTEXT(Compute_WorkgroupBufferDescMetal,
 
 DEF_GRAPHITE_TEST_FOR_DAWN_CONTEXT(Compute_NativeShaderSourceWGSL, reporter, context, testContext) {
     // This fails on Dawn D3D11, b/315834710
-    if (testContext->contextType() == skgpu::ContextType::kDawn_D3D11) {
+    if (!context->priv().caps()->computeSupport() ||
+        testContext->contextType() == skgpu::ContextType::kDawn_D3D11) {
         return;
     }
 
@@ -2604,7 +2644,8 @@ DEF_GRAPHITE_TEST_FOR_DAWN_CONTEXT(Compute_NativeShaderSourceWGSL, reporter, con
 
     class TestComputeStep : public ComputeStep {
     public:
-        TestComputeStep() : ComputeStep(
+        explicit TestComputeStep(const Caps* caps) : ComputeStep(
+                caps,
                 /*name=*/"TestAtomicOperationsWGSL",
                 /*localDispatchSize=*/{kWorkgroupSize, 1, 1},
                 /*resources=*/{{
@@ -2671,7 +2712,7 @@ DEF_GRAPHITE_TEST_FOR_DAWN_CONTEXT(Compute_NativeShaderSourceWGSL, reporter, con
             SkASSERT(resourceIndex == 0);
             writer.zeroBytes(sizeof(uint32_t));
         }
-    } step;
+    } step(context->priv().caps());
 
     DispatchGroup::Builder builder(recorder.get());
     builder.appendStep(&step);
@@ -2717,7 +2758,8 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_WorkgroupUniformLoadTest,
                                               reporter,
                                               context,
                                               testContext) {
-    if (testContext->contextType() == skgpu::ContextType::kDawn_D3D11 ||
+    if (!context->priv().caps()->computeSupport() ||
+        testContext->contextType() == skgpu::ContextType::kDawn_D3D11 ||
         context->supportsProtectedContent()) {
         return;
     }
@@ -2729,7 +2771,8 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_WorkgroupUniformLoadTest,
 
     class TestComputeStep : public ComputeStep {
     public:
-        TestComputeStep() : ComputeStep(
+        explicit TestComputeStep(const Caps* caps) : ComputeStep(
+                caps,
                 /*name=*/"TestWorkgroupUniformLoad",
                 /*localDispatchSize=*/{kWorkgroupSize, 1, 1},
                 /*resources=*/{{
@@ -2793,7 +2836,7 @@ DEF_GRAPHITE_TEST_FOR_COMPUTE_CONTEXTS(Compute_WorkgroupUniformLoadTest,
         WorkgroupSize calculateGlobalDispatchSize() const override {
             return WorkgroupSize(1, 1, 1);
         }
-    } step;
+    } step(context->priv().caps());
 
     DispatchGroup::Builder builder(recorder.get());
     if (!builder.appendStep(&step)) {

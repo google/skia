@@ -9,10 +9,13 @@
 
 #include "include/gpu/GpuTypes.h"
 #include "include/gpu/ShaderErrorHandler.h"
+#include "include/private/SkAssert.h"
 #include "include/private/SkLog.h"
+#include "src/gpu/graphite/Caps.h"
 #include "src/gpu/graphite/ComputePipelineDesc.h"
 #include "src/gpu/graphite/ContextUtils.h"
 #include "src/gpu/graphite/ResourceProvider.h"
+#include "src/gpu/graphite/compute/ComputeStep.h"
 #include "src/gpu/graphite/mtl/MtlGraphiteUtils.h"
 #include "src/gpu/graphite/mtl/MtlSharedContext.h"
 #include "src/gpu/mtl/MtlUtilsPriv.h"
@@ -27,16 +30,18 @@ namespace skgpu::graphite {
 // static
 sk_sp<MtlComputePipeline> MtlComputePipeline::Make(const MtlSharedContext* sharedContext,
                                                    const ComputePipelineDesc& pipelineDesc) {
+    const Caps* caps = sharedContext->caps();
+    const ComputeStep* step = pipelineDesc.computeStep();
+    SkASSERT(step->matchesCaps(caps));
+    SkASSERT(step->isValid());
+
     sk_cfp<id<MTLLibrary>> library;
     std::string entryPointName;
-    ShaderErrorHandler* errorHandler = sharedContext->caps()->shaderErrorHandler();
-    if (pipelineDesc.computeStep()->supportsNativeShader()) {
-        auto nativeShader = pipelineDesc.computeStep()->nativeShaderSource(
-                ComputeStep::NativeShaderFormat::kMSL);
-        library = MtlCompileShaderLibrary(sharedContext,
-                                          pipelineDesc.computeStep()->name(),
-                                          nativeShader.fSource,
-                                          errorHandler);
+    ShaderErrorHandler* errorHandler = caps->shaderErrorHandler();
+    if (step->supportsNativeShader()) {
+        auto nativeShader = step->nativeShaderSource(ComputeStep::NativeShaderFormat::kMSL);
+        library = MtlCompileShaderLibrary(
+                sharedContext, step->name(), nativeShader.fSource, errorHandler);
         if (library == nil) {
             return nullptr;
         }
@@ -47,10 +52,8 @@ sk_sp<MtlComputePipeline> MtlComputePipeline::Make(const MtlSharedContext* share
         SkSL::ProgramSettings settings;
 
         SkSL::Compiler skslCompiler;
-        std::string sksl = BuildComputeSkSL(sharedContext->caps(),
-                                            pipelineDesc.computeStep(),
-                                            BackendApi::kMetal);
-        if (!SkSLToMSL(sharedContext->caps()->shaderCaps(),
+        std::string sksl = BuildComputeSkSL(caps, step, BackendApi::kMetal);
+        if (!SkSLToMSL(caps->shaderCaps(),
                        sksl,
                        SkSL::ProgramKind::kCompute,
                        settings,
@@ -59,8 +62,8 @@ sk_sp<MtlComputePipeline> MtlComputePipeline::Make(const MtlSharedContext* share
                        errorHandler)) {
             return nullptr;
         }
-        library = MtlCompileShaderLibrary(
-                sharedContext, pipelineDesc.computeStep()->name(), msl.fText, errorHandler);
+        SkASSERT(!interface.fUseSubgroups || step->requiresSubgroups());
+        library = MtlCompileShaderLibrary(sharedContext, step->name(), msl.fText, errorHandler);
         if (library == nil) {
             return nullptr;
         }
@@ -69,7 +72,7 @@ sk_sp<MtlComputePipeline> MtlComputePipeline::Make(const MtlSharedContext* share
 
     sk_cfp<MTLComputePipelineDescriptor*> psoDescriptor([MTLComputePipelineDescriptor new]);
 
-    (*psoDescriptor).label = @(pipelineDesc.computeStep()->name());
+    (*psoDescriptor).label = @(step->name());
 
     NSString* entryPoint = [NSString stringWithUTF8String:entryPointName.c_str()];
     (*psoDescriptor).computeFunction = [library.get() newFunctionWithName:entryPoint];
@@ -100,14 +103,29 @@ sk_sp<MtlComputePipeline> MtlComputePipeline::Make(const MtlSharedContext* share
     // A pipeline can support fewer threads per threadgroup than the device does, for example when
     // its shader uses many registers. Dispatching the step's workgroup size would then fail, so
     // treat it as a pipeline creation failure.
-    const NSUInteger threadsPerThreadgroup =
-            pipelineDesc.computeStep()->localDispatchSize().scalarSize();
+    const NSUInteger threadsPerThreadgroup = step->localDispatchSize().scalarSize();
     if (pso.get().maxTotalThreadsPerThreadgroup < threadsPerThreadgroup) {
         SKIA_LOG_E("Compute pipeline '%s' supports %lu threads per threadgroup, but needs %lu",
-                   pipelineDesc.computeStep()->name(),
+                   step->name(),
                    (unsigned long)pso.get().maxTotalThreadsPerThreadgroup,
                    (unsigned long)threadsPerThreadgroup);
         return nullptr;
+    }
+
+    // Verify that the compiled pipeline's SIMD-group width falls within any required subgroup size
+    // range.
+    if (std::optional<SubgroupSizeRange> requiredRange = step->requiredSubgroupSizeRange()) {
+        const NSUInteger width = pso.get().threadExecutionWidth;
+        if (width < requiredRange->fMin || width > requiredRange->fMax) {
+            SKIA_LOG_E(
+                    "Compute pipeline '%s' has threadExecutionWidth %lu, outside required "
+                    "[%u, %u]",
+                    step->name(),
+                    (unsigned long)width,
+                    requiredRange->fMin,
+                    requiredRange->fMax);
+            return nullptr;
+        }
     }
 
     return sk_sp<MtlComputePipeline>(new MtlComputePipeline(sharedContext, std::move(pso)));

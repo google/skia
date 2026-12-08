@@ -17,6 +17,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -30,6 +31,7 @@ struct BufferWriter;
 
 namespace skgpu::graphite {
 
+class Caps;
 class UniformManager;
 
 /**
@@ -159,6 +161,15 @@ public:
         uint32_t index;
     };
 
+    // Declarative device requirements validated once against Caps during ComputeStep construction.
+    struct Requirements {
+        // Inclusive range [fMin, fMax] of power-of-two subgroup sizes required by this step to run,
+        // or nothing if it can handle arbitrary or varying subgroup sizes. Use
+        // SubgroupSizeRange::Exact(size) to require a single exact size. When set, must satisfy
+        // SubgroupSizeRange::isValid().
+        std::optional<SubgroupSizeRange> fRequiredSubgroupSizeRange = std::nullopt;
+    };
+
     virtual ~ComputeStep() = default;
 
     // Returns a complete SkSL compute program. The returned SkSL must constitute a complete compute
@@ -253,20 +264,63 @@ public:
     // other backends, this value will be baked into the pipeline.
     WorkgroupSize localDispatchSize() const { return fLocalDispatchSize; }
 
+    // Returns whether the Caps supplied at construction satisfy this step's compute limits,
+    // Flags::kRequiresSubgroups (when set), and declared Requirements. Static `workgroup` variables
+    // in the step's SkSL aren't counted here; steps must keep those within
+    // ComputeCaps::kMinWorkgroupStorageSize.
+    //
+    // Owners (e.g. a compute provider) can check this after constructing a step to discard
+    // unsupported compute paths and choose a fallback renderer. Invalid steps are also rejected by
+    // DispatchGroup::Builder.
+    bool isValid() const { return fIsValid; }
+
+    // Returns the inclusive power-of-two subgroup size range declared at construction, or nothing
+    // if the step accepts arbitrary or varying subgroup sizes.
+    std::optional<SubgroupSizeRange> requiredSubgroupSizeRange() const {
+        return fRequiredSubgroupSizeRange;
+    }
+
+    // Returns the specific subgroup size that Vulkan must lock via
+    // VkPipelineShaderStageRequiredSubgroupSizeCreateInfo for this step, or nothing if the step is
+    // invalid or no explicit lock is needed (when requiredSubgroupSizeRange() is unset, or when the
+    // device's ComputeCaps::fSubgroupSizeRange is already inside the required range).
+    //
+    // Resolved once at construction by picking the smallest power-of-two in the intersection of
+    // requiredSubgroupSizeRange() and ComputeCaps::fSubgroupSizeRange that fits in
+    // ComputeCaps::fMaxWorkgroupSubgroups subgroups.
+    std::optional<uint32_t> requiredSubgroupSize() const { return fRequiredSubgroupSize; }
+
+    SkDEBUGCODE(bool matchesCaps(const Caps* caps) const { return fCaps == caps; })
+
     bool supportsNativeShader() const { return SkToBool(fFlags & Flags::kSupportsNativeShader); }
+    bool requiresSubgroups() const { return SkToBool(fFlags & Flags::kRequiresSubgroups); }
 
 protected:
     enum class Flags : uint8_t {
         kNone                 = 0b00000,
         kSupportsNativeShader = 0b00010,
+        // Indicates this step's shader uses subgroup operations or builtins. Requires
+        // Caps::subgroupSupport(); when valid, subgroups are guaranteed to be full, which requires
+        // localDispatchSize().fWidth to be a multiple of requiredSubgroupSize() (or
+        // ComputeCaps::fSubgroupSizeRange->fMax when unlocked). Independent of
+        // Requirements::fRequiredSubgroupSizeRange.
+        kRequiresSubgroups    = 0b00100,
     };
     SK_DECL_BITMASK_OPS_FRIENDS(Flags)
 
-    ComputeStep(std::string_view name,
+    ComputeStep(const Caps* caps,
+                std::string_view name,
                 WorkgroupSize localDispatchSize,
                 SkSpan<const ResourceDesc> resources,
                 SkSpan<const WorkgroupBufferDesc> workgroupBuffers = {},
-                Flags baseFlags = Flags::kNone);
+                SkEnumBitMask<Flags> baseFlags = Flags::kNone);
+    ComputeStep(const Caps* caps,
+                std::string_view name,
+                WorkgroupSize localDispatchSize,
+                SkSpan<const ResourceDesc> resources,
+                SkSpan<const WorkgroupBufferDesc> workgroupBuffers,
+                SkEnumBitMask<Flags> baseFlags,
+                const Requirements& requirements);
 
 private:
     // Disallow copy and move
@@ -285,6 +339,12 @@ private:
     // dispatch API call. On other backends, we'll use this value to generate the right SkSL
     // workgroup size declaration to avoid any validation failures.
     WorkgroupSize fLocalDispatchSize;
+
+    // Validated and resolved once against Caps in the constructor.
+    std::optional<SubgroupSizeRange> fRequiredSubgroupSizeRange;
+    std::optional<uint32_t> fRequiredSubgroupSize;
+    bool fIsValid = false;
+    SkDEBUGCODE(const Caps* fCaps;)
 };
 SK_MAKE_BITMASK_OPS(ComputeStep::Flags)
 

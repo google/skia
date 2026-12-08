@@ -19,27 +19,33 @@
 #include "src/sksl/SkSLUtil.h"
 #include "src/sksl/ir/SkSLProgram.h"
 
+#include <optional>
+
 namespace skgpu::graphite {
 
 sk_sp<VulkanComputePipeline> VulkanComputePipeline::Make(VulkanSharedContext* sharedContext,
                                                          const ComputePipelineDesc& desc) {
+    const Caps* caps = sharedContext->caps();
     const ComputeStep* step = desc.computeStep();
     // Should never have a compute step without resources.
     SkASSERT(!step->resources().empty());
+    SkASSERT(step->matchesCaps(caps));
+    SkASSERT(step->isValid());
 
-    std::string sksl = BuildComputeSkSL(sharedContext->caps(), step, BackendApi::kVulkan);
+    std::string sksl = BuildComputeSkSL(caps, step, BackendApi::kVulkan);
     SkSL::ProgramSettings settings;
     SkSL::NativeShader spirv;
     SkSL::ProgramInterface outInterface;
-    if (!skgpu::SkSLToSPIRV(sharedContext->caps()->shaderCaps(),
+    if (!skgpu::SkSLToSPIRV(caps->shaderCaps(),
                             sksl,
                             SkSL::ProgramKind::kCompute,
                             settings,
                             &spirv,
                             &outInterface,
-                            sharedContext->caps()->shaderErrorHandler())) {
+                            caps->shaderErrorHandler())) {
         return nullptr;
     }
+    SkASSERT(!outInterface.fUseSubgroups || step->requiresSubgroups());
 
     VkShaderModule shaderModule =
             CreateVulkanShaderModule(sharedContext, spirv, VK_SHADER_STAGE_COMPUTE_BIT);
@@ -134,18 +140,43 @@ sk_sp<VulkanComputePipeline> VulkanComputePipeline::Make(VulkanSharedContext* sh
     pipelineInfo.stage.module = shaderModule;
     pipelineInfo.stage.pName = "main";
     pipelineInfo.layout = pipelineLayout;
-    if (outInterface.fUseSubgroups) {
-        // This flag is required for correctness, not performance. Without it (and without a
-        // required subgroup size), a SPIR-V module older than 1.6 sees SubgroupSize equal to the
-        // device-wide VkPhysicalDeviceSubgroupProperties::subgroupSize, but drivers that compile
-        // at several widths don't actually run at that size. For example, Intel advertises 32 but
-        // may compile SIMD8 or SIMD16 and still report 32, so sk_SubgroupSize would overstate the
-        // number of invocations in a subgroup. With the flag, sk_SubgroupSize reports the size the
-        // driver really picked. SPIR-V 1.6 modules get this behavior implicitly, but SkSL emits
-        // SPIR-V 1.3. The flag requires subgroupSizeControl, which fSubgroupSupport requires, and
-        // SkSL only compiles subgroup use when fSubgroupSupport is set.
-        SkASSERT(sharedContext->caps()->shaderCaps()->fSubgroupSupport);
-        pipelineInfo.stage.flags |= VK_PIPELINE_SHADER_STAGE_CREATE_ALLOW_VARYING_SUBGROUP_SIZE_BIT;
+    // A required subgroup size applies whether or not the shader uses subgroup operations, because
+    // it also affects performance (e.g. register allocation). We only lock a specific size when
+    // the device's ComputeCaps::fSubgroupSizeRange isn't already contained in the required range;
+    // when we do, sk_SubgroupSize reports it, so ALLOW_VARYING_SUBGROUP_SIZE isn't needed (Vulkan
+    // forbids combining the two).
+    const std::optional<uint32_t> requiredSubgroupSize = step->requiredSubgroupSize();
+    VkPipelineShaderStageRequiredSubgroupSizeCreateInfo requiredSubgroupSizeInfo = {};
+    if (requiredSubgroupSize) {
+        // Safe through step->requiredSubgroupSize(), which ComputeStep only populates when
+        // ComputeCaps::supportsSubgroupSizeControl() is true (requiring subgroupSizeControl and
+        // VK_SHADER_STAGE_COMPUTE_BIT in requiredSubgroupSizeStages).
+        SkASSERT(caps->computeCaps() && caps->computeCaps()->supportsSubgroupSizeControl());
+        requiredSubgroupSizeInfo.sType =
+                VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO;
+        requiredSubgroupSizeInfo.requiredSubgroupSize = *requiredSubgroupSize;
+        pipelineInfo.stage.pNext = &requiredSubgroupSizeInfo;
+    }
+    if (step->requiresSubgroups()) {
+        SkASSERT(caps->subgroupSupport());
+        // Full subgroups are guaranteed for all subgroup steps: ComputeStep validates that
+        // localDispatchSize().fWidth is a multiple of requiredSubgroupSize() (or
+        // ComputeCaps::fSubgroupSizeRange->fMax when unlocked), and Caps::subgroupSupport()
+        // requires computeFullSubgroups on Vulkan.
+        pipelineInfo.stage.flags |= VK_PIPELINE_SHADER_STAGE_CREATE_REQUIRE_FULL_SUBGROUPS_BIT;
+        if (!requiredSubgroupSize) {
+            // This flag is required for correctness, not performance. Without it (and without a
+            // required subgroup size), a SPIR-V module older than 1.6 sees SubgroupSize equal to
+            // the device-wide VkPhysicalDeviceSubgroupProperties::subgroupSize, but drivers that
+            // compile at several widths don't actually run at that size. For example, Intel
+            // advertises 32 but may compile SIMD8 or SIMD16 and still report 32, so sk_SubgroupSize
+            // would overstate the number of invocations in a subgroup. With the flag,
+            // sk_SubgroupSize reports the size the driver really picked. SPIR-V 1.6 modules get
+            // this behavior implicitly, but SkSL emits SPIR-V 1.3. The flag requires
+            // subgroupSizeControl, which fSubgroupSupport requires.
+            pipelineInfo.stage.flags |=
+                    VK_PIPELINE_SHADER_STAGE_CREATE_ALLOW_VARYING_SUBGROUP_SIZE_BIT;
+        }
     }
 
     VkPipeline pipeline = VK_NULL_HANDLE;

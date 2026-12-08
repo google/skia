@@ -15,7 +15,6 @@
 #include "include/gpu/vk/VulkanExtensions.h"
 #include "include/gpu/vk/VulkanTypes.h"
 #include "include/private/SkAttributes.h"
-#include "include/private/SkMath.h"
 #include "src/gpu/SwizzlePriv.h"
 #include "src/gpu/graphite/ComputePipelineDesc.h"
 #include "src/gpu/graphite/ContextUtils.h"
@@ -161,15 +160,36 @@ void VulkanCaps::init(const ContextOptions& contextOptions,
     // These are guaranteed to be supported on Vulkan 1.0+.
     SkASSERT(deviceLimits.maxComputeWorkGroupInvocations > 0);
     SkASSERT(deviceLimits.maxPerStageDescriptorStorageBuffers > 0);
-    fComputeSupport = false;
     fStorageBufferSupportForCompute = true;
     // Vulkan guarantees at least 128 invocations, (128, 128, 64) and 16 KB. Caps checks these
-    // against its minimums in finishInitialization().
-    fMaxComputeWorkgroupSize = WorkgroupSize(deviceLimits.maxComputeWorkGroupSize[0],
-                                             deviceLimits.maxComputeWorkGroupSize[1],
-                                             deviceLimits.maxComputeWorkGroupSize[2]);
-    fMaxComputeInvocationsPerWorkgroup = deviceLimits.maxComputeWorkGroupInvocations;
-    fMaxComputeWorkgroupStorageSize = deviceLimits.maxComputeSharedMemorySize;
+    // against ComputeCaps' minimums in finishInitialization().
+    ComputeCaps& compute = fComputeCaps.emplace();
+    compute.fMaxWorkgroupSize = WorkgroupSize(deviceLimits.maxComputeWorkGroupSize[0],
+                                              deviceLimits.maxComputeWorkGroupSize[1],
+                                              deviceLimits.maxComputeWorkGroupSize[2]);
+    compute.fMaxInvocationsPerWorkgroup = deviceLimits.maxComputeWorkGroupInvocations;
+    compute.fMaxWorkgroupStorageSize = deviceLimits.maxComputeSharedMemorySize;
+
+    // Subgroup size bounds come from VkPhysicalDeviceSubgroupSizeControlProperties when
+    // subgroupSizeControl is enabled (without it, VkPhysicalDeviceSubgroupProperties::subgroupSize
+    // is not a reliable execution-width bound on varying-width drivers, and subgroupSupport() is
+    // disabled). Explicitly locking a subgroup size within a step's required range additionally
+    // needs the compute stage in requiredSubgroupSizeStages.
+    if (enabledFeatures.fSubgroupSizeControl) {
+        const VkPhysicalDeviceSubgroupSizeControlProperties& sizeControl =
+                deviceProperties.fSubgroupSizeControl;
+        if (SubgroupSizeRange range{sizeControl.minSubgroupSize, sizeControl.maxSubgroupSize};
+            range.isValid()) {
+            compute.fSubgroupSizeRange = range;
+            if ((sizeControl.requiredSubgroupSizeStages & VK_SHADER_STAGE_COMPUTE_BIT) &&
+                sizeControl.maxComputeWorkgroupSubgroups > 0) {
+                compute.fMaxWorkgroupSubgroups = sizeControl.maxComputeWorkgroupSubgroups;
+            }
+        }
+    }
+
+    // Compute is currently disabled on Vulkan.
+    fComputeCaps.reset();
 
     VkPhysicalDeviceMemoryProperties deviceMemoryProperties;
     VULKAN_CALL(vkInterface, GetPhysicalDeviceMemoryProperties(physDev, &deviceMemoryProperties));
@@ -340,7 +360,7 @@ void VulkanCaps::init(const ContextOptions& contextOptions,
     this->finishInitialization(contextOptions);
 
     fShaderReadOnlyLayoutSrcStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
-    if (fComputeSupport) {
+    if (fComputeCaps) {
         fShaderReadOnlyLayoutSrcStageMask |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
     }
 }
@@ -374,6 +394,7 @@ VulkanCaps::EnabledFeatures VulkanCaps::getEnabledFeatures(
                             reinterpret_cast<const VkPhysicalDeviceVulkan13Features*>(pNext);
                     enabled.fPipelineCreationCacheControl = feature->pipelineCreationCacheControl;
                     enabled.fSubgroupSizeControl = feature->subgroupSizeControl;
+                    enabled.fComputeFullSubgroups = feature->computeFullSubgroups;
                     break;
                 }
                 case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES: {
@@ -395,6 +416,7 @@ VulkanCaps::EnabledFeatures VulkanCaps::getEnabledFeatures(
                             reinterpret_cast<const VkPhysicalDeviceSubgroupSizeControlFeatures*>(
                                     pNext);
                     enabled.fSubgroupSizeControl = feature->subgroupSizeControl;
+                    enabled.fComputeFullSubgroups = feature->computeFullSubgroups;
                     break;
                 }
                 case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_MAXIMAL_RECONVERGENCE_FEATURES_KHR: {
@@ -544,6 +566,15 @@ void VulkanCaps::getProperties(const skgpu::VulkanInterface* vkInterface,
     props->fSubgroup = {};
     props->fSubgroup.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES;
     AddToPNextChain(&props->fBase, &props->fSubgroup);
+
+    // The feature can only be enabled with VK_EXT_subgroup_size_control or Vulkan 1.3, either of
+    // which provides this struct.
+    props->fSubgroupSizeControl = {};
+    props->fSubgroupSizeControl.sType =
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_PROPERTIES;
+    if (features.fSubgroupSizeControl) {
+        AddToPNextChain(&props->fBase, &props->fSubgroupSizeControl);
+    }
 
     const bool hasDriverProperties =
             physicalDeviceVersion >= VK_API_VERSION_1_2 ||
@@ -795,9 +826,10 @@ void VulkanCaps::initShaderCaps(const EnabledFeatures enabledFeatures,
     // - fSubgroupSupport covers every operation family that SkSL can emit, so all of them are
     //   required. Quad and relative-shuffle operations are not exposed by SkSL and not required
     //   (Dawn requires both for WGSL).
-    // - subgroupSizeControl (VK_EXT_subgroup_size_control or Vulkan 1.3) is mandatory so that
-    //   compute pipelines can control and query the subgroup size, matching Dawn.
-    //   VulkanPreferredFeatures enables it when available. computeFullSubgroups is not required.
+    // - subgroupSizeControl and computeFullSubgroups (VK_EXT_subgroup_size_control or Vulkan 1.3)
+    //   are both mandatory so that compute pipelines can control/query the subgroup size and
+    //   require full subgroups, matching Dawn/Metal. VulkanPreferredFeatures enables both when
+    //   available.
     // - SkSL's half lowers to 32-bit float with RelaxedPrecision in SPIR-V, so
     //   shaderSubgroupExtendedTypes is not needed (Dawn needs it for f16).
     constexpr VkSubgroupFeatureFlags kRequiredSubgroupOps =
@@ -805,7 +837,7 @@ void VulkanCaps::initShaderCaps(const EnabledFeatures enabledFeatures,
             VK_SUBGROUP_FEATURE_ARITHMETIC_BIT | VK_SUBGROUP_FEATURE_BALLOT_BIT |
             VK_SUBGROUP_FEATURE_SHUFFLE_BIT;
     fShaderCaps->fSubgroupSupport =
-            fComputeSupport && enabledFeatures.fSubgroupSizeControl &&
+            enabledFeatures.fSubgroupSizeControl && enabledFeatures.fComputeFullSubgroups &&
             (subgroupProperties.supportedStages & VK_SHADER_STAGE_COMPUTE_BIT) &&
             (subgroupProperties.supportedOperations & kRequiredSubgroupOps) == kRequiredSubgroupOps;
 

@@ -76,16 +76,16 @@ ComputeStep::NativeShaderSource VelloNativeShaderSource(vello_cpp::ShaderStage s
         }
 
 // PathtagReduce
-VelloPathtagReduceStep::VelloPathtagReduceStep()
-        : VelloStep({
+VelloPathtagReduceStep::VelloPathtagReduceStep(const Caps* caps)
+        : VelloStep(caps, {
                   BUFFER_BINDING(ConfigUniform,       Uniform, Mapped),
                   BUFFER_BINDING(Scene,               ReadOnlyStorage, Mapped),
                   BUFFER_BINDING(PathtagReduceOutput, Storage, None),
           }) {}
 
 // PathtagScanSmall
-VelloPathtagScanSmallStep::VelloPathtagScanSmallStep()
-        : VelloStep({
+VelloPathtagScanSmallStep::VelloPathtagScanSmallStep(const Caps* caps)
+        : VelloStep(caps, {
                   BUFFER_BINDING(ConfigUniform,       Uniform, None),
                   BUFFER_BINDING(Scene,               ReadOnlyStorage, None),
                   BUFFER_BINDING(PathtagReduceOutput, ReadOnlyStorage, None),
@@ -93,23 +93,23 @@ VelloPathtagScanSmallStep::VelloPathtagScanSmallStep()
           }) {}
 
 // PathtagReduce2
-VelloPathtagReduce2Step::VelloPathtagReduce2Step()
-        : VelloStep({
+VelloPathtagReduce2Step::VelloPathtagReduce2Step(const Caps* caps)
+        : VelloStep(caps, {
                   BUFFER_BINDING(LargePathtagReduceFirstPassOutput,  ReadOnlyStorage, None),
                   BUFFER_BINDING(LargePathtagReduceSecondPassOutput, Storage, None),
           }) {}
 
 // PathtagScan1
-VelloPathtagScan1Step::VelloPathtagScan1Step()
-        : VelloStep({
+VelloPathtagScan1Step::VelloPathtagScan1Step(const Caps* caps)
+        : VelloStep(caps, {
                   BUFFER_BINDING(LargePathtagReduceFirstPassOutput,  ReadOnlyStorage, None),
                   BUFFER_BINDING(LargePathtagReduceSecondPassOutput, ReadOnlyStorage, None),
                   BUFFER_BINDING(LargePathtagScanFirstPassOutput,    Storage, None),
           }) {}
 
 // PathtagScanLarge
-VelloPathtagScanLargeStep::VelloPathtagScanLargeStep()
-        : VelloStep({
+VelloPathtagScanLargeStep::VelloPathtagScanLargeStep(const Caps* caps)
+        : VelloStep(caps, {
                   BUFFER_BINDING(ConfigUniform,                   Uniform, None),
                   BUFFER_BINDING(Scene,                           ReadOnlyStorage, None),
                   BUFFER_BINDING(LargePathtagScanFirstPassOutput, ReadOnlyStorage, None),
@@ -117,15 +117,15 @@ VelloPathtagScanLargeStep::VelloPathtagScanLargeStep()
           }) {}
 
 // BboxClear
-VelloBboxClearStep::VelloBboxClearStep()
-        : VelloStep({
+VelloBboxClearStep::VelloBboxClearStep(const Caps* caps)
+        : VelloStep(caps, {
                   BUFFER_BINDING(ConfigUniform, Uniform, None),
                   BUFFER_BINDING(PathBBoxes,    Storage, None),
           }) {}
 
 // Flatten
-VelloFlattenStep::VelloFlattenStep()
-        : VelloStep({
+VelloFlattenStep::VelloFlattenStep(const Caps* caps)
+        : VelloStep(caps, {
                   BUFFER_BINDING(ConfigUniform, Uniform, None),
                   BUFFER_BINDING(Scene,         ReadOnlyStorage, None),
                   BUFFER_BINDING(TagMonoid,     ReadOnlyStorage, None),
@@ -135,16 +135,16 @@ VelloFlattenStep::VelloFlattenStep()
           }) {}
 
 // DrawReduce
-VelloDrawReduceStep::VelloDrawReduceStep()
-        : VelloStep({
+VelloDrawReduceStep::VelloDrawReduceStep(const Caps* caps)
+        : VelloStep(caps, {
                   BUFFER_BINDING(ConfigUniform,    Uniform, None),
                   BUFFER_BINDING(Scene,            ReadOnlyStorage, None),
                   BUFFER_BINDING(DrawReduceOutput, Storage, None),
           }) {}
 
 // DrawLeaf
-VelloDrawLeafStep::VelloDrawLeafStep()
-        : VelloStep({
+VelloDrawLeafStep::VelloDrawLeafStep(const Caps* caps)
+        : VelloStep(caps, {
                   BUFFER_BINDING(ConfigUniform,    Uniform, None),
                   BUFFER_BINDING(Scene,            ReadOnlyStorage, None),
                   BUFFER_BINDING(DrawReduceOutput, ReadOnlyStorage, None),
@@ -155,8 +155,8 @@ VelloDrawLeafStep::VelloDrawLeafStep()
           }) {}
 
 // ClipReduce
-VelloClipReduceStep::VelloClipReduceStep()
-        : VelloStep({
+VelloClipReduceStep::VelloClipReduceStep(const Caps* caps)
+        : VelloStep(caps, {
                   BUFFER_BINDING(ClipInput,    ReadOnlyStorage, None),
                   BUFFER_BINDING(PathBBoxes,   ReadOnlyStorage, None),
                   BUFFER_BINDING(ClipBicyclic, Storage, None),
@@ -164,8 +164,8 @@ VelloClipReduceStep::VelloClipReduceStep()
           }) {}
 
 // ClipLeaf
-VelloClipLeafStep::VelloClipLeafStep()
-        : VelloStep({
+VelloClipLeafStep::VelloClipLeafStep(const Caps* caps)
+        : VelloStep(caps, {
                   BUFFER_BINDING(ConfigUniform, Uniform, None),
                   BUFFER_BINDING(ClipInput,     ReadOnlyStorage, None),
                   BUFFER_BINDING(PathBBoxes,    ReadOnlyStorage, None),
@@ -176,8 +176,8 @@ VelloClipLeafStep::VelloClipLeafStep()
           }) {}
 
 // Binning
-VelloBinningStep::VelloBinningStep()
-        : VelloStep({
+VelloBinningStep::VelloBinningStep(const Caps* caps)
+        : VelloStep(caps, {
                   BUFFER_BINDING(ConfigUniform, Uniform, None),
                   BUFFER_BINDING(DrawMonoid,    ReadOnlyStorage, None),
                   BUFFER_BINDING(PathBBoxes,    ReadOnlyStorage, None),
@@ -189,8 +189,8 @@ VelloBinningStep::VelloBinningStep()
           }) {}
 
 // TileAlloc
-VelloTileAllocStep::VelloTileAllocStep()
-        : VelloStep({
+VelloTileAllocStep::VelloTileAllocStep(const Caps* caps)
+        : VelloStep(caps, {
                   BUFFER_BINDING(ConfigUniform, Uniform, None),
                   BUFFER_BINDING(Scene,         ReadOnlyStorage, None),
                   BUFFER_BINDING(DrawBBoxes,    ReadOnlyStorage, None),
@@ -200,15 +200,15 @@ VelloTileAllocStep::VelloTileAllocStep()
           }) {}
 
 // PathCountSetup
-VelloPathCountSetupStep::VelloPathCountSetupStep()
-        : VelloStep({
+VelloPathCountSetupStep::VelloPathCountSetupStep(const Caps* caps)
+        : VelloStep(caps, {
                   BUFFER_BINDING(BumpAlloc,     Storage, None),
                   BUFFER_BINDING(IndirectCount, Storage, None),
           }) {}
 
 // PathCount
-VelloPathCountStep::VelloPathCountStep()
-        : VelloStep({
+VelloPathCountStep::VelloPathCountStep(const Caps* caps)
+        : VelloStep(caps, {
                   BUFFER_BINDING(ConfigUniform, Uniform, None),
                   BUFFER_BINDING(BumpAlloc,     Storage, None),
                   BUFFER_BINDING(Lines,         ReadOnlyStorage, None),
@@ -218,8 +218,8 @@ VelloPathCountStep::VelloPathCountStep()
           }) {}
 
 // BackdropDyn
-VelloBackdropDynStep::VelloBackdropDynStep()
-        : VelloStep({
+VelloBackdropDynStep::VelloBackdropDynStep(const Caps* caps)
+        : VelloStep(caps, {
                   BUFFER_BINDING(ConfigUniform, Uniform, None),
                   BUFFER_BINDING(BumpAlloc,     Storage, None),
                   BUFFER_BINDING(Path, ReadOnlyStorage, None),
@@ -227,8 +227,8 @@ VelloBackdropDynStep::VelloBackdropDynStep()
           }) {}
 
 // Coarse
-VelloCoarseStep::VelloCoarseStep()
-        : VelloStep({
+VelloCoarseStep::VelloCoarseStep(const Caps* caps)
+        : VelloStep(caps, {
                   BUFFER_BINDING(ConfigUniform, Uniform, None),
                   BUFFER_BINDING(Scene,         ReadOnlyStorage, None),
                   BUFFER_BINDING(DrawMonoid,    ReadOnlyStorage, None),
@@ -241,16 +241,16 @@ VelloCoarseStep::VelloCoarseStep()
           }) {}
 
 // PathTilingSetup
-VelloPathTilingSetupStep::VelloPathTilingSetupStep()
-        : VelloStep({
+VelloPathTilingSetupStep::VelloPathTilingSetupStep(const Caps* caps)
+        : VelloStep(caps, {
                   BUFFER_BINDING(BumpAlloc,     Storage, None),
                   BUFFER_BINDING(IndirectCount, Storage, None),
                   BUFFER_BINDING(PTCL,          Storage, None),
           }) {}
 
 // PathTiling
-VelloPathTilingStep::VelloPathTilingStep()
-        : VelloStep({
+VelloPathTilingStep::VelloPathTilingStep(const Caps* caps)
+        : VelloStep(caps, {
                   BUFFER_BINDING(BumpAlloc,     Storage, None),
                   BUFFER_BINDING(SegmentCounts, ReadOnlyStorage, None),
                   BUFFER_BINDING(Lines,         ReadOnlyStorage, None),
@@ -277,17 +277,22 @@ static constexpr ComputeStep::ResourceDesc kFineMsaaResources[] = {
         BUFFER_BINDING(MaskLUT, ReadOnlyStorage, Mapped),
 };
 
-VelloFineAreaStep::VelloFineAreaStep() : VelloFineStepBase(kFineAreaResources) {}
+VelloFineAreaStep::VelloFineAreaStep(const Caps* caps)
+        : VelloFineStepBase(caps, kFineAreaResources) {}
 
-VelloFineMsaa16Step::VelloFineMsaa16Step() : VelloFineMsaaStepBase(kFineMsaaResources) {}
+VelloFineMsaa16Step::VelloFineMsaa16Step(const Caps* caps)
+        : VelloFineMsaaStepBase(caps, kFineMsaaResources) {}
 
-VelloFineMsaa8Step::VelloFineMsaa8Step() : VelloFineMsaaStepBase(kFineMsaaResources) {}
+VelloFineMsaa8Step::VelloFineMsaa8Step(const Caps* caps)
+        : VelloFineMsaaStepBase(caps, kFineMsaaResources) {}
 
-VelloFineAreaAlpha8Step::VelloFineAreaAlpha8Step() : VelloFineStepBase(kFineAreaResources) {}
+VelloFineAreaAlpha8Step::VelloFineAreaAlpha8Step(const Caps* caps)
+        : VelloFineStepBase(caps, kFineAreaResources) {}
 
-VelloFineMsaa16Alpha8Step::VelloFineMsaa16Alpha8Step()
-        : VelloFineMsaaStepBase(kFineMsaaResources) {}
+VelloFineMsaa16Alpha8Step::VelloFineMsaa16Alpha8Step(const Caps* caps)
+        : VelloFineMsaaStepBase(caps, kFineMsaaResources) {}
 
-VelloFineMsaa8Alpha8Step::VelloFineMsaa8Alpha8Step() : VelloFineMsaaStepBase(kFineMsaaResources) {}
+VelloFineMsaa8Alpha8Step::VelloFineMsaa8Alpha8Step(const Caps* caps)
+        : VelloFineMsaaStepBase(caps, kFineMsaaResources) {}
 
 }  // namespace skgpu::graphite

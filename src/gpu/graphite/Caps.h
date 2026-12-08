@@ -26,6 +26,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -98,6 +99,47 @@ struct ResourceBindingRequirements {
     int fMaxFallbackTextureSize                         = kUnassigned;
     int fMaxFallbackTextureBytes                        = kUnassigned;
     int fMaxStorageBufferBytes                          = kDefaultMaxStorageBufferBytes;
+};
+
+struct ComputeCaps {
+    /**
+     * The minimum compute limits Graphite requires to enable compute. Every ComputeStep must fit
+     * within them. They match WebGPU's default limits, so they hold on any core WebGPU device.
+     * Vulkan only guarantees 128 invocations (and 128 along x), WebGPU's compatibility mode
+     * defaults to 128, and Metal guarantees at least 512 (512 on Apple2-3, 1024 on Apple4+ and
+     * Mac2). Every backend guarantees at least 16 KB of workgroup memory, so that check shouldn't
+     * fail.
+     */
+    static constexpr uint32_t kMinInvocationsPerWorkgroup = 256;
+    static constexpr uint32_t kMinWorkgroupSizeX = 256;
+    static constexpr uint32_t kMinWorkgroupStorageSize = 16384;
+
+    WorkgroupSize fMaxWorkgroupSize = {0, 0, 0};
+    uint32_t fMaxInvocationsPerWorkgroup = 0;
+    uint32_t fMaxWorkgroupStorageSize = 0;
+
+    /**
+     * The range of subgroup sizes the device can execute, or std::nullopt if unknown. Populated
+     * across backends where available (Vulkan, Dawn, Metal). Required for Caps::subgroupSupport().
+     */
+    std::optional<SubgroupSizeRange> fSubgroupSizeRange;
+
+    /**
+     * When set, a compute pipeline's subgroup size can be explicitly locked via Vulkan's subgroup
+     * size control (VK_EXT_subgroup_size_control or Vulkan 1.3; Metal and WebGPU have no
+     * equivalent). The value is the most subgroups a workgroup may contain when locking a size
+     * (VkPhysicalDeviceSubgroupSizeControlProperties::maxComputeWorkgroupSubgroups, always > 0).
+     * Implies fSubgroupSizeRange.has_value().
+     */
+    std::optional<uint32_t> fMaxWorkgroupSubgroups;
+
+    bool meetsMinimumLimits() const {
+        return fMaxInvocationsPerWorkgroup >= kMinInvocationsPerWorkgroup &&
+               fMaxWorkgroupSize.fWidth >= kMinWorkgroupSizeX &&
+               fMaxWorkgroupStorageSize >= kMinWorkgroupStorageSize;
+    }
+
+    bool supportsSubgroupSizeControl() const { return fMaxWorkgroupSubgroups.has_value(); }
 };
 
 class Caps {
@@ -345,36 +387,21 @@ public:
     bool bufferMapsAreAsync() const { return fBufferMapsAreAsync; }
 
     /**
-     * Returns whether compute shaders are supported. Graphite only enables compute when the device
-     * meets the minimum limits below, so ComputeSteps can rely on them. Subgroup support is
-     * tracked separately (see subgroupSupport()).
+     * Returns the device's compute capabilities if compute shaders are supported, or std::nullopt
+     * otherwise. Graphite only enables compute when the device meets ComputeCaps' minimum limits,
+     * so ComputeSteps can rely on them. Subgroup operations support is tracked separately (see
+     * subgroupSupport()).
      */
-    bool computeSupport() const { return fComputeSupport; }
+    const std::optional<ComputeCaps>& computeCaps() const { return fComputeCaps; }
+    bool computeSupport() const { return fComputeCaps.has_value(); }
 
     /**
      * Returns whether compute shaders may use subgroup builtins and intrinsics (mirrors
-     * SkSL::ShaderCaps::fSubgroupSupport). Only true when computeSupport() is also true.
+     * SkSL::ShaderCaps::fSubgroupSupport). Only true when computeSupport() is true and
+     * computeCaps()->fSubgroupSizeRange is set. When true, full subgroups are supported
+     * (ComputeSteps that declare Flags::kRequiresSubgroups always run with full subgroups).
      */
     bool subgroupSupport() const;
-
-    /**
-     * The minimum compute limits Graphite requires to enable compute. Every ComputeStep must fit
-     * within them. They match WebGPU's default limits, so they hold on any core WebGPU device.
-     * Vulkan only guarantees 128 invocations (and 128 along x), WebGPU's compatibility mode
-     * defaults to 128, and Metal guarantees at least 512 (512 on Apple2-3, 1024 on Apple4+ and
-     * Mac2). Every backend guarantees at least 16 KB of workgroup memory, so that check shouldn't
-     * fail.
-     */
-    static constexpr uint32_t kMinComputeInvocationsPerWorkgroup = 256;
-    static constexpr uint32_t kMinComputeWorkgroupSizeX = 256;
-    static constexpr uint32_t kMinComputeWorkgroupStorageSize = 16384;
-
-    /* The device's compute limits. They're only meaningful when computeSupport() is true. */
-    WorkgroupSize maxComputeWorkgroupSize() const { return fMaxComputeWorkgroupSize; }
-    uint32_t maxComputeInvocationsPerWorkgroup() const {
-        return fMaxComputeInvocationsPerWorkgroup;
-    }
-    uint32_t maxComputeWorkgroupStorageSize() const { return fMaxComputeWorkgroupStorageSize; }
 
     /**
      * Returns true if the given backend supports importing AHardwareBuffers. This will only
@@ -523,12 +550,10 @@ protected:
     bool fDrawListLayer = false;
     bool fAvoidDepthMode = false;
 
-    bool fComputeSupport = false;
+    // Populated by each backend when compute is enabled; finishInitialization() resets it if the
+    // limits don't meet ComputeCaps' minimums.
+    std::optional<ComputeCaps> fComputeCaps;
     bool fStorageBufferSupportForCompute = false;
-    // Set by each backend; finishInitialization() disables compute if they're below the minimums.
-    WorkgroupSize fMaxComputeWorkgroupSize = {0, 0, 0};
-    uint32_t fMaxComputeInvocationsPerWorkgroup = 0;
-    uint32_t fMaxComputeWorkgroupStorageSize = 0;
     bool fSupportsAHardwareBufferImages = false;
     bool fFullCompressedUploadSizeMustAlignToBlockDims = false;
 

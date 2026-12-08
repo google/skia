@@ -123,18 +123,28 @@ void MtlCaps::initCaps(const id<MTLDevice> device) {
     fStorageBufferSupport = true;
     SkASSERT(fStorageBufferSupport);
 
-    fComputeSupport = true;
     // The per-dimension limit and the threadgroup memory size come from the device. The total
     // number of threads per threadgroup is 1024 on Apple4+ and Mac2, and 512 before that (see the
     // feature set tables linked below). A specific pipeline may support fewer threads, which
     // MtlComputePipeline checks when it's created.
     const MTLSize maxThreadsPerThreadgroup = device.maxThreadsPerThreadgroup;
-    fMaxComputeWorkgroupSize = WorkgroupSize(SkToU32(maxThreadsPerThreadgroup.width),
-                                             SkToU32(maxThreadsPerThreadgroup.height),
-                                             SkToU32(maxThreadsPerThreadgroup.depth));
-    fMaxComputeInvocationsPerWorkgroup =
+    ComputeCaps& compute = fComputeCaps.emplace();
+    compute.fMaxWorkgroupSize = WorkgroupSize(SkToU32(maxThreadsPerThreadgroup.width),
+                                              SkToU32(maxThreadsPerThreadgroup.height),
+                                              SkToU32(maxThreadsPerThreadgroup.depth));
+    compute.fMaxInvocationsPerWorkgroup =
             (this->isMac() || fGPUFamily >= MTLGPUFamilyApple4) ? 1024 : 512;
-    fMaxComputeWorkgroupStorageSize = SkToU32(device.maxThreadgroupMemoryLength);
+    compute.fMaxWorkgroupStorageSize = SkToU32(device.maxThreadgroupMemoryLength);
+    if (this->isApple()) {
+        // All Apple GPUs have a fixed SIMD-group width of 32 (matching Dawn's
+        // PhysicalDeviceMTL). MtlComputePipeline also validates threadExecutionWidth for steps
+        // with a required subgroup size range.
+        compute.fSubgroupSizeRange = SubgroupSizeRange::Exact(32);
+    } else {
+        // Non-Apple Mac GPUs (e.g. AMD) can execute at varying SIMD widths depending on the
+        // shader; 4..64 matches MSL's hardware range and Dawn's Metal caps.
+        compute.fSubgroupSizeRange = SubgroupSizeRange{4, 64};
+    }
 
     // See https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf, and what Dawn does at
     // https://crsrc.org/c/third_party/dawn/src/dawn/native/metal/PhysicalDeviceMTL.mm?q=maxInterStageShaderVariables
@@ -169,8 +179,7 @@ void MtlCaps::initCaps(const id<MTLDevice> device) {
     // https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf. fSubgroupSupport covers both.
     // Intel Gen-9 GPUs miscompute simd_broadcast on half values (crbug.com/391680973), and Dawn
     // disables subgroups there by default; we conservatively skip all Intel Macs.
-    shaderCaps->fSubgroupSupport =
-            fComputeSupport && !isIntel && (this->isMac() || fGPUFamily >= MTLGPUFamilyApple7);
+    shaderCaps->fSubgroupSupport = !isIntel && (this->isMac() || fGPUFamily >= MTLGPUFamilyApple7);
 
     // Metal has no reconvergence model to query or opt into. We assume the GPUs above reconverge
     // SIMD-groups where structured control flow merges (i.e. maximal reconvergence, which also

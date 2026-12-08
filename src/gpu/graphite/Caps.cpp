@@ -45,17 +45,23 @@ void Caps::setDefaultShaderCaps() {
 void Caps::finishInitialization(const ContextOptions& options) {
     // Graphite's compute work assumes the minimum limits, so compute is only enabled when the
     // device meets them. Subgroup support is optional and tracked separately.
-    fComputeSupport = fComputeSupport &&
-                      fMaxComputeInvocationsPerWorkgroup >= kMinComputeInvocationsPerWorkgroup &&
-                      fMaxComputeWorkgroupSize.fWidth >= kMinComputeWorkgroupSizeX &&
-                      fMaxComputeWorkgroupStorageSize >= kMinComputeWorkgroupStorageSize;
-    // Subgroups are only exposed in compute shaders.
-    fShaderCaps->fSubgroupSupport = fShaderCaps->fSubgroupSupport && fComputeSupport;
+    if (fComputeCaps && !fComputeCaps->meetsMinimumLimits()) {
+        fComputeCaps.reset();
+    }
+    // Subgroups are only exposed in compute shaders and require known subgroup size bounds (and
+    // full subgroups support, enforced by each backend when setting fSubgroupSupport).
+    fShaderCaps->fSubgroupSupport &= fComputeCaps.has_value() &&
+                                     fComputeCaps->fSubgroupSizeRange.has_value();
     fShaderCaps->fSubgroupMaximalReconvergence =
             fShaderCaps->fSubgroupMaximalReconvergence && fShaderCaps->fSubgroupSupport;
     fShaderCaps->fSubgroupUniformControlFlow = (fShaderCaps->fSubgroupUniformControlFlow ||
                                                 fShaderCaps->fSubgroupMaximalReconvergence) &&
                                                fShaderCaps->fSubgroupSupport;
+    SkASSERT(!fComputeCaps || !fComputeCaps->fSubgroupSizeRange ||
+             fComputeCaps->fSubgroupSizeRange->isValid());
+    SkASSERT(!fComputeCaps || !fComputeCaps->fMaxWorkgroupSubgroups ||
+             (fComputeCaps->fSubgroupSizeRange.has_value() &&
+              *fComputeCaps->fMaxWorkgroupSubgroups > 0));
 
     fCapabilities->initSkCaps(fShaderCaps.get());
 

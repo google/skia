@@ -140,24 +140,31 @@ struct Subgroup {
 class SubgroupTestStep final : public ComputeStep {
 public:
     // `body` must assign the uint `result`. It may read `inData[i]`, which holds `input[i]`.
-    SubgroupTestStep(ValueType type, std::vector<uint32_t> input, std::string body)
-            : ComputeStep(
-                      /*name=*/"SubgroupTestStep",
-                      /*localDispatchSize=*/{kWorkgroupSize, 1, 1},
-                      /*resources=*/
-                      {{
-                              /*type=*/ResourceType::kStorageBuffer,
-                              /*flow=*/DataFlow::kPrivate,
-                              /*policy=*/ResourcePolicy::kMapped,
-                              /*sksl=*/sksl_input_block(type),
-                       },
-                       {
-                               /*type=*/ResourceType::kStorageBuffer,
-                               /*flow=*/DataFlow::kShared,
-                               /*policy=*/ResourcePolicy::kMapped,  // mappable for read-back
-                               /*slot=*/0,
-                               /*sksl=*/"outputBlock { uint4 outData[]; }",
-                       }})
+    SubgroupTestStep(const Caps* caps,
+                     ValueType type,
+                     std::vector<uint32_t> input,
+                     std::string body,
+                     std::optional<SubgroupSizeRange> requiredSubgroupSizeRange = std::nullopt)
+            : ComputeStep(caps,
+                          /*name=*/"SubgroupTestStep",
+                          /*localDispatchSize=*/{kWorkgroupSize, 1, 1},
+                          /*resources=*/
+                          {{
+                                   /*type=*/ResourceType::kStorageBuffer,
+                                   /*flow=*/DataFlow::kPrivate,
+                                   /*policy=*/ResourcePolicy::kMapped,
+                                   /*sksl=*/sksl_input_block(type),
+                           },
+                           {
+                                   /*type=*/ResourceType::kStorageBuffer,
+                                   /*flow=*/DataFlow::kShared,
+                                   /*policy=*/ResourcePolicy::kMapped,  // mappable for read-back
+                                   /*slot=*/0,
+                                   /*sksl=*/"outputBlock { uint4 outData[]; }",
+                           }},
+                          /*workgroupBuffers=*/{},
+                          Flags::kRequiresSubgroups,
+                          Requirements{requiredSubgroupSizeRange})
             , fInput(std::move(input))
             , fBody(std::move(body)) {
         SkASSERT(fInput.size() == kWorkgroupSize);
@@ -369,10 +376,11 @@ void run_subgroup_test(skiatest::Reporter* reporter,
                        const std::vector<uint32_t>& input,
                        const std::string& body,
                        const ExpectedFn& expected) {
-    if (!context->priv().caps()->subgroupSupport()) {
+    const Caps* caps = context->priv().caps();
+    if (!caps->subgroupSupport()) {
         return;
     }
-    SubgroupTestStep step(type, input, body);
+    SubgroupTestStep step(caps, type, input, body);
     std::vector<InvocationResult> results = dispatch(reporter, context, testContext, &step);
     if (results.empty()) {
         return;
@@ -666,7 +674,7 @@ DEF_SUBGROUP_TEST(SubgroupUniformControlFlowTest, reporter, context, testContext
             });
 }
 
-// Graphite only enables compute when the device meets Caps' minimum compute limits. Subgroup
+// Graphite only enables compute when the device meets ComputeCaps' minimum limits. Subgroup
 // support is optional on top of compute, and is never exposed when compute is disabled.
 DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(ComputeSupportRequirementsTest,
                                    reporter,
@@ -674,22 +682,192 @@ DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(ComputeSupportRequirementsTest,
                                    CtsEnforcement::kNever) {
     const Caps* caps = context->priv().caps();
     const SkSL::ShaderCaps* shaderCaps = caps->shaderCaps();
+    const std::optional<ComputeCaps>& compute = caps->computeCaps();
     const bool subgroupSupport = caps->subgroupSupport();
+    REPORTER_ASSERT(reporter, caps->computeSupport() == compute.has_value());
     REPORTER_ASSERT(reporter, subgroupSupport == shaderCaps->fSubgroupSupport);
-    REPORTER_ASSERT(reporter, !subgroupSupport || caps->computeSupport());
+    REPORTER_ASSERT(reporter, !subgroupSupport || compute.has_value());
+    REPORTER_ASSERT(reporter, !subgroupSupport || compute->fSubgroupSizeRange.has_value());
     REPORTER_ASSERT(reporter, !shaderCaps->fSubgroupUniformControlFlow || subgroupSupport);
     REPORTER_ASSERT(reporter, !shaderCaps->fSubgroupMaximalReconvergence || subgroupSupport);
     REPORTER_ASSERT(
             reporter,
             !shaderCaps->fSubgroupMaximalReconvergence || shaderCaps->fSubgroupUniformControlFlow);
-    if (caps->computeSupport()) {
+    if (compute) {
+        REPORTER_ASSERT(reporter, compute->meetsMinimumLimits());
         REPORTER_ASSERT(reporter,
-                        caps->maxComputeInvocationsPerWorkgroup() >=
-                                Caps::kMinComputeInvocationsPerWorkgroup);
+                        !compute->fSubgroupSizeRange || compute->fSubgroupSizeRange->isValid());
         REPORTER_ASSERT(reporter,
-                        caps->maxComputeWorkgroupSize().fWidth >= Caps::kMinComputeWorkgroupSizeX);
-        REPORTER_ASSERT(
-                reporter,
-                caps->maxComputeWorkgroupStorageSize() >= Caps::kMinComputeWorkgroupStorageSize);
+                        !compute->fMaxWorkgroupSubgroups ||
+                                (compute->fSubgroupSizeRange.has_value() &&
+                                 *compute->fMaxWorkgroupSubgroups > 0));
+    }
+}
+
+// A required subgroup size range is supported when the device's ComputeCaps::fSubgroupSizeRange is
+// already inside it (no locking needed), or on Vulkan with subgroup size control when a valid
+// power-of-two in the intersection fits within ComputeCaps::fMaxWorkgroupSubgroups. Unsupported
+// ranges are flagged invalid by ComputeStep::isValid() and rejected by DispatchGroup::Builder.
+DEF_SUBGROUP_TEST(SubgroupRequiredSizeRangeTest, reporter, context, testContext) {
+    for (SubgroupSizeRange invalid : {SubgroupSizeRange{0, 0},
+                                      SubgroupSizeRange{0, 32},
+                                      SubgroupSizeRange{32, 16},
+                                      SubgroupSizeRange{24, 24},
+                                      SubgroupSizeRange{16, 24}}) {
+        REPORTER_ASSERT(reporter, !invalid.isValid());
+    }
+    for (SubgroupSizeRange valid : {SubgroupSizeRange::Exact(32), SubgroupSizeRange{8, 64}}) {
+        REPORTER_ASSERT(reporter, valid.isValid());
+    }
+
+    const Caps* caps = context->priv().caps();
+    const std::optional<ComputeCaps>& compute = caps->computeCaps();
+    const std::optional<SubgroupSizeRange> devRange =
+            compute ? compute->fSubgroupSizeRange : std::nullopt;
+    const bool sizeControl = compute && compute->supportsSubgroupSizeControl();
+
+    // Test supported ranges and verify the GPU executes with full subgroups whose sizes fall
+    // inside the range (and at the exact locked size whenever Vulkan locks a size).
+    if (caps->subgroupSupport()) {
+        SkASSERT(devRange);
+        std::vector<SubgroupSizeRange> ranges = {
+                *devRange,
+                {std::max(1u, devRange->fMin / 2), devRange->fMax * 2},
+        };
+        if (sizeControl && devRange->fMin < devRange->fMax) {
+            ranges.push_back(SubgroupSizeRange::Exact(devRange->fMin));
+            ranges.push_back(SubgroupSizeRange::Exact(devRange->fMax));
+            if (devRange->fMin * 2 <= devRange->fMax) {
+                ranges.push_back({devRange->fMin * 2, devRange->fMax});
+            }
+        }
+
+        for (SubgroupSizeRange required : ranges) {
+            SubgroupTestStep step(caps,
+                                  ValueType::kUInt,
+                                  test_values(ValueType::kUInt),
+                                  "result = sk_SubgroupSize;",
+                                  required);
+            REPORTER_ASSERT(reporter, step.requiresSubgroups());
+            if (!step.isValid()) {
+                continue;
+            }
+            const bool alreadyContained = required.contains(*devRange);
+            const std::optional<uint32_t> resolved = step.requiredSubgroupSize();
+            if (alreadyContained || !sizeControl) {
+                REPORTER_ASSERT(reporter, !resolved.has_value());
+            } else {
+                REPORTER_ASSERT(reporter, resolved.has_value() && required.contains(*resolved));
+            }
+            std::vector<InvocationResult> results = dispatch(reporter, context, testContext, &step);
+            if (results.empty()) {
+                return;
+            }
+            for (const auto& [subgroupID, subgroup] : group_by_subgroup(reporter, results)) {
+                REPORTER_ASSERT(reporter,
+                                required.contains(subgroup.fSize),
+                                "required [%u, %u]: subgroup %u has size %u",
+                                required.fMin,
+                                required.fMax,
+                                subgroupID,
+                                subgroup.fSize);
+                if (resolved) {
+                    REPORTER_ASSERT(reporter,
+                                    subgroup.fSize == *resolved,
+                                    "required [%u, %u]: subgroup %u has size %u, expected %u",
+                                    required.fMin,
+                                    required.fMax,
+                                    subgroupID,
+                                    subgroup.fSize,
+                                    *resolved);
+                }
+                REPORTER_ASSERT(reporter,
+                                subgroup.fInvocations.size() == subgroup.fSize,
+                                "required [%u, %u]: subgroup %u has %zu of %u invocations",
+                                required.fMin,
+                                required.fMax,
+                                subgroupID,
+                                subgroup.fInvocations.size(),
+                                subgroup.fSize);
+            }
+        }
+    } else {
+        // Without subgroupSupport(), a step with Flags::kRequiresSubgroups must be rejected even
+        // when no subgroup size range is specified.
+        SubgroupTestStep step(
+                caps, ValueType::kUInt, test_values(ValueType::kUInt), "result = 0u;");
+        REPORTER_ASSERT(reporter, step.requiresSubgroups());
+        REPORTER_ASSERT(reporter, !step.isValid());
+        REPORTER_ASSERT(reporter, !step.requiredSubgroupSize().has_value());
+        std::unique_ptr<Recorder> recorder = context->makeRecorder();
+        DispatchGroup::Builder builder(recorder.get());
+        REPORTER_ASSERT(reporter, !builder.appendStep(&step));
+    }
+
+    // A required subgroup size range is independent of Flags::kRequiresSubgroups: a non-subgroup
+    // step may declare one even with a workgroup width that isn't a multiple of the subgroup size.
+    if (devRange) {
+        class NonSubgroupRangeStep final : public ComputeStep {
+        public:
+            NonSubgroupRangeStep(const Caps* c, SubgroupSizeRange range)
+                    : ComputeStep(c,
+                                  /*name=*/"NonSubgroupRangeStep",
+                                  /*localDispatchSize=*/{4, 1, 1},
+                                  /*resources=*/{{
+                                          /*type=*/ResourceType::kStorageBuffer,
+                                          /*flow=*/DataFlow::kShared,
+                                          /*policy=*/ResourcePolicy::kMapped,
+                                          /*slot=*/0,
+                                          /*sksl=*/"outputBlock { uint outData[]; }",
+                                  }},
+                                  /*workgroupBuffers=*/{},
+                                  Flags::kNone,
+                                  Requirements{range}) {}
+
+            std::string computeSkSL() const override {
+                return "void main() { outData[sk_LocalInvocationIndex] = 1u; }\n";
+            }
+            size_t calculateBufferSize(int, const ResourceDesc&) const override {
+                return 4 * sizeof(uint32_t);
+            }
+        };
+
+        NonSubgroupRangeStep step(caps, *devRange);
+        REPORTER_ASSERT(reporter, !step.requiresSubgroups());
+        REPORTER_ASSERT(reporter, step.isValid());
+        REPORTER_ASSERT(reporter, !step.requiredSubgroupSize().has_value());
+        if (sizeControl && devRange->fMin < devRange->fMax) {
+            NonSubgroupRangeStep lockedStep(caps, SubgroupSizeRange::Exact(devRange->fMin));
+            REPORTER_ASSERT(reporter, !lockedStep.requiresSubgroups());
+            REPORTER_ASSERT(reporter, lockedStep.isValid());
+            REPORTER_ASSERT(reporter, lockedStep.requiredSubgroupSize() == devRange->fMin);
+        }
+    }
+
+    // Test valid but unsupported ranges: ComputeStep and DispatchGroup::Builder must reject them.
+    std::vector<SubgroupSizeRange> unsupported;
+    if (!devRange) {
+        unsupported.push_back(SubgroupSizeRange::Exact(32));
+    } else {
+        if (devRange->fMax < 1024) {
+            unsupported.push_back(SubgroupSizeRange::Exact(1024));
+        }
+        if (devRange->fMin > 1) {
+            unsupported.push_back(SubgroupSizeRange::Exact(devRange->fMin / 2));
+        }
+        unsupported.push_back(SubgroupSizeRange::Exact(devRange->fMax * 2));
+        if (!sizeControl && devRange->fMin < devRange->fMax) {
+            unsupported.push_back(SubgroupSizeRange::Exact(devRange->fMin));
+            unsupported.push_back(SubgroupSizeRange::Exact(devRange->fMax));
+        }
+    }
+    for (SubgroupSizeRange badRange : unsupported) {
+        SubgroupTestStep step(
+                caps, ValueType::kUInt, test_values(ValueType::kUInt), "result = 0u;", badRange);
+        REPORTER_ASSERT(reporter, !step.isValid());
+        REPORTER_ASSERT(reporter, !step.requiredSubgroupSize().has_value());
+        std::unique_ptr<Recorder> recorder = context->makeRecorder();
+        DispatchGroup::Builder builder(recorder.get());
+        REPORTER_ASSERT(reporter, !builder.appendStep(&step));
     }
 }

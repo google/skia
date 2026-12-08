@@ -1067,19 +1067,20 @@ void VulkanPreferredFeatures::addFeaturesToEnable(std::vector<const char*>& appE
         fVulkan13.privateData = VK_FALSE;
         fVulkan13.shaderDemoteToHelperInvocation = VK_FALSE;
         fVulkan13.shaderTerminateInvocation = VK_FALSE;
-        fVulkan13.computeFullSubgroups = VK_FALSE;
         fVulkan13.textureCompressionASTC_HDR = VK_FALSE;
         fVulkan13.shaderZeroInitializeWorkgroupMemory = VK_FALSE;
         fVulkan13.shaderIntegerDotProduct = VK_FALSE;
         fVulkan13.maintenance4 = VK_FALSE;
 
-        // synchronization2, dynamicRendering, pipelineCreationCacheControl and subgroupSizeControl
-        // are required features of Vulkan 1.3. Graphite requires subgroupSizeControl to expose
-        // subgroup operations in compute shaders.
+        // synchronization2, dynamicRendering, pipelineCreationCacheControl, subgroupSizeControl,
+        // and computeFullSubgroups are required features of Vulkan 1.3. Graphite requires both
+        // subgroupSizeControl and computeFullSubgroups to expose subgroup operations in compute
+        // shaders.
         fVulkan13.synchronization2 = VK_TRUE;
         fVulkan13.dynamicRendering = VK_TRUE;
         fVulkan13.pipelineCreationCacheControl = VK_TRUE;
         fVulkan13.subgroupSizeControl = VK_TRUE;
+        fVulkan13.computeFullSubgroups = VK_TRUE;
     }
     if (toEnable.fVulkan14) {
         // Disable all features not used by Skia
@@ -1127,9 +1128,6 @@ void VulkanPreferredFeatures::addFeaturesToEnable(std::vector<const char*>& appE
     // If chained by Skia, disable dynamic state that is unused by Skia.
     fExtendedDynamicState2.extendedDynamicState2LogicOp = VK_FALSE;
     fExtendedDynamicState2.extendedDynamicState2PatchControlPoints = VK_FALSE;
-
-    // If chained by Skia, only enable subgroupSizeControl; Skia does not require full subgroups.
-    fSubgroupSizeControl.computeFullSubgroups = VK_FALSE;
 
 // Helper to enable a feature in the feature aggregate struct if it's enabled in the
 // extension-specific struct.  It reduces code verbosity but more importantly ensures the feature

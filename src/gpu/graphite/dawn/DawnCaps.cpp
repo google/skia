@@ -374,15 +374,20 @@ void DawnCaps::initCaps(const DawnBackendContext& backendContext, const ContextO
 
     fDrawBufferCanBeMapped = false;
 
-    fComputeSupport = true;
     // These are the device's limits, so they only exceed WebGPU's defaults if the client requested
     // higher limits when creating the device. Compatibility mode defaults to 128 invocations (and
-    // 128 along x), below Caps' minimums. Caps checks them in finishInitialization().
-    fMaxComputeWorkgroupSize = WorkgroupSize(limits.maxComputeWorkgroupSizeX,
-                                             limits.maxComputeWorkgroupSizeY,
-                                             limits.maxComputeWorkgroupSizeZ);
-    fMaxComputeInvocationsPerWorkgroup = limits.maxComputeInvocationsPerWorkgroup;
-    fMaxComputeWorkgroupStorageSize = limits.maxComputeWorkgroupStorageSize;
+    // 128 along x), below ComputeCaps' minimums. Caps checks them in finishInitialization().
+    ComputeCaps& compute = fComputeCaps.emplace();
+    compute.fMaxWorkgroupSize = WorkgroupSize(limits.maxComputeWorkgroupSizeX,
+                                              limits.maxComputeWorkgroupSizeY,
+                                              limits.maxComputeWorkgroupSizeZ);
+    compute.fMaxInvocationsPerWorkgroup = limits.maxComputeInvocationsPerWorkgroup;
+    compute.fMaxWorkgroupStorageSize = limits.maxComputeWorkgroupStorageSize;
+#if !defined(__EMSCRIPTEN__)
+    if (SubgroupSizeRange range{info.subgroupMinSize, info.subgroupMaxSize}; range.isValid()) {
+        compute.fSubgroupSizeRange = range;
+    }
+#endif
 
     // TODO: support clamp to border.
     fClampToBorderSupport = false;
@@ -499,8 +504,10 @@ void DawnCaps::initShaderCaps(const wgpu::Device& device) {
 #endif
 
     // Dawn only exposes Subgroups when vote, ballot, shuffle, and arithmetic operations are all
-    // available in compute, which matches what fSubgroupSupport promises. The client must request
-    // the feature when creating the device.
+    // available in compute, which matches what fSubgroupSupport promises. Full subgroups are
+    // assumed when the workgroup width is a multiple of the subgroup size (Dawn enables
+    // computeFullSubgroups on Vulkan where supported). The client must request the feature when
+    // creating the device.
     //
     // sk_SubgroupID lowers to @builtin(subgroup_id), which additionally needs the subgroup_id WGSL
     // language feature. It has shipped but can be disabled by a killswitch, so check for it. The

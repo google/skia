@@ -247,15 +247,34 @@ void VelloScene::append(const VelloScene& other) {
     fEncoding->append(*other.fEncoding);
 }
 
-VelloRenderer::VelloRenderer(const Caps* caps) {
+VelloRenderer::VelloRenderer(const Caps* caps)
+        : fBackdrop(caps)
+        , fBboxClear(caps)
+        , fBinning(caps)
+        , fClipLeaf(caps)
+        , fClipReduce(caps)
+        , fCoarse(caps)
+        , fDrawLeaf(caps)
+        , fDrawReduce(caps)
+        , fFlatten(caps)
+        , fPathCount(caps)
+        , fPathCountSetup(caps)
+        , fPathTiling(caps)
+        , fPathTilingSetup(caps)
+        , fPathtagReduce(caps)
+        , fPathtagReduce2(caps)
+        , fPathtagScan1(caps)
+        , fPathtagScanLarge(caps)
+        , fPathtagScanSmall(caps)
+        , fTileAlloc(caps) {
     if (ComputeShaderCoverageMaskTargetFormat(caps) == kAlpha_8_SkColorType) {
-        fFineArea = std::make_unique<VelloFineAreaAlpha8Step>();
-        fFineMsaa16 = std::make_unique<VelloFineMsaa16Alpha8Step>();
-        fFineMsaa8 = std::make_unique<VelloFineMsaa8Alpha8Step>();
+        fFineArea = std::make_unique<VelloFineAreaAlpha8Step>(caps);
+        fFineMsaa16 = std::make_unique<VelloFineMsaa16Alpha8Step>(caps);
+        fFineMsaa8 = std::make_unique<VelloFineMsaa8Alpha8Step>(caps);
     } else {
-        fFineArea = std::make_unique<VelloFineAreaStep>();
-        fFineMsaa16 = std::make_unique<VelloFineMsaa16Step>();
-        fFineMsaa8 = std::make_unique<VelloFineMsaa8Step>();
+        fFineArea = std::make_unique<VelloFineAreaStep>(caps);
+        fFineMsaa16 = std::make_unique<VelloFineMsaa16Step>(caps);
+        fFineMsaa8 = std::make_unique<VelloFineMsaa8Step>(caps);
     }
 }
 
