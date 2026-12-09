@@ -24,7 +24,11 @@
 #include "include/gpu/graphite/precompile/PrecompileShader.h"
 #include "src/core/SkRuntimeEffectPriv.h"
 #include "src/gpu/graphite/ContextPriv.h"
+#include "src/gpu/graphite/GraphicsPipelineDesc.h"
 #include "src/gpu/graphite/PrecompileContextPriv.h"
+#include "src/gpu/graphite/RenderPassDesc.h"
+#include "src/gpu/graphite/Renderer.h"
+#include "src/gpu/graphite/SerializationUtils.h"
 #include "src/gpu/graphite/ShaderCodeDictionary.h"
 #include "tools/graphite/ContextFactory.h"
 #include "tools/graphite/GraphiteToolUtils.h"
@@ -561,6 +565,42 @@ DEF_CONDITIONAL_GRAPHITE_TEST_FOR_CONTEXTS(UserDefinedStableKeyTest_Overflow,
 
     REPORTER_ASSERT(reporter, shaderCodeDictionary->numUserDefinedKnownRuntimeEffects() ==
                               SkKnownRuntimeEffects::kUserDefinedKnownRuntimeEffectsReservedCnt);
+}
+
+// Test that PrecompileContext::precompile rejects serialized keys whose RenderStepID is absent
+// from the current build's RendererProvider instead of dereferencing a null RenderStep.
+DEF_CONDITIONAL_GRAPHITE_TEST_FOR_CONTEXTS(UserDefinedStableKeyTest_UnsupportedRenderStep,
+                                           skgpu::IsRenderingContext,
+                                           reporter,
+                                           context,
+                                           testContext,
+                                           origOptions,
+                                           /* optionsProc= */ nullptr,
+                                           /* condition= */ true,
+                                           CtsEnforcement::kNever) {
+    std::unique_ptr<PrecompileContext> precompileContext = context->makePrecompileContext();
+    const skgpu::graphite::Caps* caps = context->priv().caps();
+    ShaderCodeDictionary* shaderCodeDictionary = context->priv().shaderCodeDictionary();
+
+    RenderPassDesc renderPassDesc;
+    renderPassDesc.fColorAttachment.fFormat = TextureFormat::kRGBA8;
+
+#if defined(SK_SUPPORT_LEGACY_GRAPHITE_RRECT_BLUR)
+    constexpr RenderStep::RenderStepID kDisabledBlurStep =
+            RenderStep::RenderStepID::kAnalyticRRectBlur;
+#else
+    constexpr RenderStep::RenderStepID kDisabledBlurStep = RenderStep::RenderStepID::kAnalyticBlur;
+#endif
+
+    for (RenderStep::RenderStepID stepID :
+         {RenderStep::RenderStepID::kInvalid, kDisabledBlurStep}) {
+        GraphicsPipelineDesc pipelineDesc(stepID, UniquePaintParamsID::Invalid());
+        sk_sp<SkData> serializedKey =
+                PipelineDescToData(caps, shaderCodeDictionary, pipelineDesc, renderPassDesc);
+        REPORTER_ASSERT(reporter, serializedKey != nullptr);
+        REPORTER_ASSERT(reporter, precompileContext->getPipelineLabel(serializedKey).empty());
+        REPORTER_ASSERT(reporter, !precompileContext->precompile(serializedKey));
+    }
 }
 
 #endif // SK_GRAPHITE

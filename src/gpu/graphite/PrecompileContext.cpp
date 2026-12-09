@@ -74,6 +74,10 @@ bool PrecompileContext::precompile(sk_sp<SkData> serializedPipelineKey) {
         return false;
     }
 
+    if (!fSharedContext->rendererProvider()->lookup(pipelineDesc.renderStepID())) {
+        return false;
+    }
+
     GraphicsPipelineHandle handle = pipelineManager->createHandle(
             fSharedContext.get(),
             rtEffectDict,
