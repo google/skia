@@ -400,9 +400,9 @@ DEF_TEST(Rect_QuadContainsRect, reporter) {
 // both x and y are large (but still exactly representable) this used to lose enough precision to
 // report sub-pixel or even whole-pixel overreach as contained (see b/580868051). This mirrors how
 // FilterResult::analyzeBounds() uses it: 'a' is the image inset by 1/2px, 'b' is the integer dst
-// bounds, and the 1/2px pixel-center inset is passed as part of 'tol'.
+// bounds, and the 1/2px pixel-center inset is passed as 'tol'.
 DEF_TEST(Rect_QuadContainsRect_LargeCoords, reporter) {
-    static constexpr float kTol = 0.5f + 1e-3f;
+    static constexpr float kTol = 0.5f;
     static constexpr int kBases[] = {1 << 14, 1 << 18, 1 << 22, (1 << 24) - 1024};
     // NOTE: Heights are at least 2 so that 'a' is not empty after the 1/2px inset.
     static constexpr int kHeights[] = {2, 7};
@@ -537,6 +537,97 @@ DEF_TEST(Rect_QuadContainsRect_LargeCoords, reporter) {
         REPORTER_ASSERT(reporter,
                         all(SkRectPriv::QuadContainsRectMask(id, aAlignedY, bOverY) ==
                             skvx::int4{~0, 0, 0, ~0}));
+    }
+
+    // Strong minification and ill-conditioned shears must retain sub-texel precision and reject
+    // collapsed/degenerate edges (b/584291467).
+    {
+        const SkRect safe = SkRect::MakeLTRB(0.501f, 0.501f, 2048.499f, 2056.499f);
+        const SkRect dst2 = SkRect::MakeWH(2.f, 2.f);
+        const SkRect dst1 = SkRect::MakeWH(1.f, 1.f);
+
+        // b/584291467 POC matrix: with tol = 0.5f (exact pixel centers), left and right edges fail.
+        const SkM44 pocM{SkMatrix::MakeAll(0.00048754326f,  0.f, 0.5005124f,
+                                          -0.99999988079f,  1.f, -1.5f,
+                                           0.f,             0.f, 1.f)};
+        REPORTER_ASSERT(reporter,
+                        all(SkRectPriv::QuadContainsRectMask(pocM, safe, dst2, 0.5f) ==
+                            skvx::int4{~0, 0, ~0, 0}));
+
+        // Extreme minification on a 1x1 dst: float32 swallowed 1e-8 * 0.501 into -0.5 and falsely
+        // passed the left edge even with tol = 0.5f.
+        const SkM44 minM{SkMatrix::MakeAll(1e-8f, 0.f, 0.5f,
+                                          -1.f,   1.f, -0.5f,
+                                           0.f,   0.f, 1.f)};
+        REPORTER_ASSERT(reporter,
+                        all(SkRectPriv::QuadContainsRectMask(minM, safe, dst1, 0.5f) ==
+                            skvx::int4{~0, ~0, ~0, 0}));
+
+        // Ill-conditioned large-scale shear: float32 suffered ~0.125 device-px cancellation in
+        // mapped corners and falsely passed the top edge (where actual min_y_tex == 0.0).
+        const SkRect safe513 = SkRect::MakeLTRB(0.501f, 0.501f, 512.499f, 512.499f);
+        const SkM44 shearM{SkMatrix::MakeAll(4000.f, 4000.008f, -1271999.5f,
+                                             4000.f, 3999.992f, -1271998.5f,
+                                             0.f,    0.f,       1.f)};
+        REPORTER_ASSERT(reporter,
+                        all(SkRectPriv::QuadContainsRectMask(shearM, safe513, dst2, 0.5f) ==
+                            skvx::int4{0, ~0, ~0, ~0}));
+
+        // Collapsed/degenerate edges: float32 collapsed s=1e-12 to a point (lA=lB=lC=0) and
+        // falsely returned all-true for any 'b'; s=1e-18 collapses even in double and must still
+        // return all-false via the zero-normal edge guard.
+        const SkM44 tiny12{SkMatrix::MakeAll(1e-12f, 0.f,    0.5f,
+                                             0.f,    1e-12f, 0.5f,
+                                             0.f,    0.f,    1.f)};
+        REPORTER_ASSERT(reporter,
+                        !SkRectPriv::QuadContainsRect(tiny12, safe,
+                                                       SkRect::MakeWH(100.f, 100.f), 0.5f));
+        const SkM44 tiny18{SkMatrix::MakeAll(1e-18f, 0.f,    0.5f,
+                                             0.f,    1e-18f, 0.5f,
+                                             0.f,    0.f,    1.f)};
+        REPORTER_ASSERT(reporter,
+                        all(SkRectPriv::QuadContainsRectMask(tiny18,
+                                                             SkRect::MakeWH(1.f, 1.f),
+                                                             dst2, 0.5f) == skvx::int4(0)));
+
+        // 1D collapse: X collapses in double (Top/Bottom normals vanish) while Y does not (Left
+        // and Right collapse onto the same line x = 0.5). None of the 4 lanes may be trusted.
+        const SkM44 tiny18X{SkMatrix::MakeAll(1e-18f, 0.f, 0.5f,
+                                              0.f,    1.f, 0.f,
+                                              0.f,    0.f, 1.f)};
+        REPORTER_ASSERT(reporter,
+                        all(SkRectPriv::QuadContainsRectMask(tiny18X,
+                                                             SkRect::MakeWH(1.f, 2.f),
+                                                             dst1, 0.5f) == skvx::int4(0)));
+
+        // Perspective where corner 1 has w < 0 and only corner 2 has w > 0: w = 0.5x + 0.5y - 6.
+        // Corner (9, 9) projects to (3, 3) with w = +3 (inside), while (0, 0) is outside.
+        SkM44 pNegCorner1;
+        pNegCorner1.setRow(3, {0.5f, 0.5f, 0.f, -6.f});
+        const SkRect aPersp = SkRect::MakeWH(10.f, 10.f);
+        REPORTER_ASSERT(reporter,
+                        SkRectPriv::QuadContainsRect(pNegCorner1, aPersp,
+                                                     SkRect::MakeLTRB(2.9f, 2.9f, 3.1f, 3.1f)));
+        REPORTER_ASSERT(reporter,
+                        !SkRectPriv::QuadContainsRect(pNegCorner1, aPersp,
+                                                      SkRect::MakeLTRB(-0.1f, -0.1f, 0.1f, 0.1f)));
+
+        // Dst corners whose preimage has w' < 0 (behind the projection plane) must return all-false
+        // rather than inverting per-edge lanes (which could falsely pass a non-HW edge when OR'd
+        // with hwEdge). Tested for both det > 0 and det < 0:
+        // - det > 0: (0, 20) is outside only Left (1.83) with W_fwd = -4 -> projects to (0, -5).
+        // - det < 0: (-1, 5) is outside only Left (0) with W_fwd = -4 -> projects to (0.25, -1.25).
+        SkM44 pPosDet;
+        pPosDet.setRow(3, {-0.2f, -0.6f, 0.f, 8.f});
+        const SkRect aPosDet = SkRect::MakeLTRB(1.83f, -0.48f, 15.53f, 30.68f);
+        REPORTER_ASSERT(reporter,
+                        all(SkRectPriv::QuadContainsRectMask(
+                                pPosDet, aPosDet,
+                                SkRect::MakeLTRB(-0.1f, -5.1f, 0.1f, -4.9f)) == skvx::int4(0)));
+        REPORTER_ASSERT(reporter,
+                        all(SkRectPriv::QuadContainsRectMask(
+                                pNegCorner1, aPersp,
+                                SkRect::MakeLTRB(0.2f, -1.3f, 0.3f, -1.2f)) == skvx::int4(0)));
     }
 }
 

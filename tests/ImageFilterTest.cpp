@@ -1527,6 +1527,97 @@ void test_morphology_saturated_bounds(
                     leakedPixels);
 }
 
+// b/584291467: End-to-end reproduction of the minified periodic blur leak. Both columns of the
+// shear CTM have float32 length 1.0 so SkMatrix::decomposeScale() keeps the filter at 1:1 layer
+// resolution (1025x1033 inside a 1536x1536 kApprox blur scratch texture), while layer->device
+// minifies X by ~1/1026 so Step 3's prior device-space kRoundEpsilon inset fell inside
+// safeImageBounds while true fragment centers sampled unwritten scratch columns.
+void test_minified_periodic_blur_subset_clamp(
+        skiatest::Reporter* reporter,
+        const std::function<sk_sp<SkSurface>(int, int)>& makeSurface,
+        const std::function<void()>& flush) {
+    constexpr int kW = 1025;
+    constexpr int kH = 1033;
+    constexpr int kApproxSize = 1536; // skgpu::GetApproxSize({1025, 1033})
+
+    // Seed two kApprox-sized render targets with red and flush so they return to the GPU resource
+    // cache as reusable scratch textures.
+    {
+        sk_sp<SkSurface> s0 = makeSurface(kApproxSize, kApproxSize);
+        sk_sp<SkSurface> s1 = makeSurface(kApproxSize, kApproxSize);
+        if (s0) {
+            s0->getCanvas()->clear(kLeakMarkerColor);
+        }
+        if (s1) {
+            s1->getCanvas()->clear(kLeakMarkerColor);
+        }
+    }
+    flush();
+
+    SkBitmap blackBm;
+    blackBm.allocPixels(SkImageInfo::Make(kW, kH, kRGBA_8888_SkColorType, kPremul_SkAlphaType));
+    blackBm.eraseColor(SK_ColorBLACK);
+    blackBm.setImmutable();
+    sk_sp<SkImage> blackImg = SkImages::RasterFromBitmap(blackBm);
+    REPORTER_ASSERT(reporter, blackImg);
+    if (!blackImg) {
+        return;
+    }
+
+    const SkRect srcRect = SkRect::MakeWH(kW, kH);
+    sk_sp<SkImageFilter> filter =
+            SkImageFilters::Image(std::move(blackImg), SkSamplingOptions(SkFilterMode::kLinear));
+    filter = SkImageFilters::Crop(srcRect, SkTileMode::kRepeat, std::move(filter));
+    filter = SkImageFilters::Blur(1.f, 0.f, std::move(filter));
+    filter = SkImageFilters::Tile(srcRect, SkRect::MakeLTRB(-20000.f, -20000.f, 50000.f, 50000.f),
+                                  std::move(filter));
+    REPORTER_ASSERT(reporter, filter);
+
+    sk_sp<SkSurface> surface = makeSurface(2, 2);
+    if (!surface) {
+        ERRORF(reporter, "Could not create target surface");
+        return;
+    }
+    SkCanvas* canvas = surface->getCanvas();
+    canvas->clear(SK_ColorTRANSPARENT);
+
+    // Column 0 = (0.0009747046, -0.99999952) has float32 length 1.0; column 1 = (0, 1).
+    // Fragment centers at x = 0.5 / 1.5 map to texel x = -0.476 / 1025.476 (outside [0, 1025)),
+    // while 0.001-device-px-inset corners map to +0.55 / 1024.45 (inside [0.501, 1024.499]).
+    const SkMatrix shear = SkMatrix::MakeAll(0.0009747046f, 0.f, 0.5004639f,
+                                            -0.99999952f,   1.f, -1.5f,
+                                             0.f,           0.f, 1.f);
+    canvas->concat(shear);
+
+    SkPaint layerPaint;
+    layerPaint.setImageFilter(std::move(filter));
+    canvas->saveLayer(nullptr, &layerPaint);
+    canvas->restore();
+
+    SkBitmap bm;
+    bm.allocPixels(SkImageInfo::Make(2, 2, kRGBA_8888_SkColorType, kPremul_SkAlphaType));
+    if (!surface->readPixels(bm, 0, 0)) {
+        ERRORF(reporter, "Could not read back target surface");
+        return;
+    }
+
+    int leakedPixels = 0;
+    SkColor firstBad = 0;
+    for (int y = 0; y < 2; ++y) {
+        for (int x = 0; x < 2; ++x) {
+            SkColor c = bm.getColor(x, y);
+            if (c != SK_ColorBLACK) {
+                if (leakedPixels == 0) {
+                    firstBad = c;
+                }
+                ++leakedPixels;
+            }
+        }
+    }
+    REPORTER_ASSERT(reporter, leakedPixels == 0,
+                    "%d pixels were not opaque black (first = 0x%08x)", leakedPixels, firstBad);
+}
+
 void run_saturated_bounds_tests(
         skiatest::Reporter* reporter,
         const std::function<sk_sp<SkSurface>(int, int)>& makeSurface,
@@ -1538,6 +1629,10 @@ void run_saturated_bounds_tests(
     {
         skiatest::ReporterContext subtest(reporter, SkString("Morphology"));
         test_morphology_saturated_bounds(reporter, makeSurface, flush);
+    }
+    {
+        skiatest::ReporterContext subtest(reporter, SkString("MinifiedPeriodicBlur"));
+        test_minified_periodic_blur_subset_clamp(reporter, makeSurface, flush);
     }
 }
 

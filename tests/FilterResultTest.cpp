@@ -3396,4 +3396,268 @@ DEF_TEST_SUITE(RescaleDeferredTilingSubsetClamp,
 }
 DEF_GRAPHITE_TEST_SUITE(RescaleDeferredTilingSubsetClamp, CtsEnforcement::kNextRelease)
 
+// b/584291467: FilterResult::analyzeBounds() Step 3 must not inset past exact fragment centers in
+// device space, and must guard against float32 precision loss in both QuadContainsRectMask() and
+// the GPU's inv(imageToDst) evaluation under strong minification or ill-conditioned shears.
+DEF_TEST_SUITE(MinifiedSubsetClamp,
+               r,
+               CtsEnforcement::kNextRelease,
+               CtsEnforcement::kNextRelease) {
+    if (r.supportsProtectedContent()) {
+        return;
+    }
+
+    sk_sp<SkColorSpace> colorSpace = SkColorSpace::MakeSRGB();
+
+    // Returns a blue subset of a larger red backing store to detect out-of-subset sampling.
+    auto makePaddedSubset = [&](SkISize subsetSize, SkISize backingSize) -> sk_sp<SkSpecialImage> {
+        sk_sp<SkDevice> dev = r.backend()->makeDevice(backingSize, colorSpace);
+        REPORTER_ASSERT(r, dev);
+        if (!dev) {
+            return nullptr;
+        }
+        {
+            SkCanvas canvas(dev);
+            canvas.clear(SK_ColorRED);
+            SkPaint bluePaint;
+            bluePaint.setColor(SK_ColorBLUE);
+            bluePaint.setBlendMode(SkBlendMode::kSrc);
+            canvas.drawIRect(SkIRect::MakeSize(subsetSize), bluePaint);
+            dev->setImmutable();
+        }
+        sk_sp<SkSpecialImage> backing = dev->snapSpecial(SkIRect::MakeSize(backingSize));
+        REPORTER_ASSERT(r, backing);
+        if (!backing) {
+            return nullptr;
+        }
+        sk_sp<SkSpecialImage> subset = backing->makeSubset(SkIRect::MakeSize(subsetSize));
+        REPORTER_ASSERT(r, subset && !subset->isExactFit());
+        return subset;
+    };
+
+    auto checkNoRedPixels = [&](SkCanvas* dstCanvas, SkISize size, bool requireOpaqueBlue,
+                                const char* label) {
+        SkBitmap bm;
+        bm.allocPixels(SkImageInfo::Make(size, kRGBA_8888_SkColorType, kPremul_SkAlphaType));
+        REPORTER_ASSERT(r, dstCanvas->readPixels(bm, 0, 0));
+        int badPixels = 0;
+        int firstX = -1, firstY = -1;
+        SkColor firstColor = 0;
+        for (int y = 0; y < bm.height(); ++y) {
+            for (int x = 0; x < bm.width(); ++x) {
+                SkColor c = bm.getColor(x, y);
+                bool bad = requireOpaqueBlue ? (c != SK_ColorBLUE) : (SkColorGetR(c) != 0);
+                if (bad) {
+                    if (badPixels == 0) {
+                        firstX = x;
+                        firstY = y;
+                        firstColor = c;
+                    }
+                    ++badPixels;
+                }
+            }
+        }
+        REPORTER_ASSERT(r,
+                        badPixels == 0,
+                        "%s: %d bad pixels (first at (%d, %d) = 0x%08x)",
+                        label,
+                        badPixels,
+                        firstX,
+                        firstY,
+                        firstColor);
+    };
+
+    static constexpr SkISize kSubsetSize = {2049, 16};
+    static constexpr SkISize kBackingSize = {3072, 16};
+    sk_sp<SkSpecialImage> srcImage = makePaddedSubset(kSubsetSize, kBackingSize);
+    if (!srcImage) {
+        return;
+    }
+
+    const LayerSpace<SkIRect> largeOutput{SkIRect::MakeLTRB(-20000, -20000, 50000, 50000)};
+    Context baseCtx{r.refBackend(),
+                    Mapping(),
+                    largeOutput,
+                    /*source=*/{},
+                    colorSpace.get(),
+                    /*stats=*/nullptr};
+    FilterResult decalResult{std::move(srcImage), LayerSpace<SkIPoint>({0, 0})};
+    FilterResult repeatResult = decalResult.applyCrop(
+            baseCtx, LayerSpace<SkIRect>(SkIRect::MakeSize(kSubsetSize)), SkTileMode::kRepeat);
+    REPORTER_ASSERT(r, repeatResult.image() && repeatResult.tileMode() == SkTileMode::kRepeat);
+
+    // Case 1: Direct b/584291467 reproduction — minified kRepeat draw swept across the
+    // 0.001-device-px window where inset test corners [0.501, 1.499] stay inside safeImageBounds
+    // [0.501, 2048.499] while true fragment centers [0.5, 1.5] sample outside [0, 2049].
+    {
+        static constexpr float kScale = 0.00048754326f; // ~1/2051
+        for (float rightTex : {2049.5f, 2050.0f, 2050.5f}) {
+            Stats stats;
+            Context drawCtx = baseCtx.withNewDesiredOutput(
+                    LayerSpace<SkIRect>(SkIRect::MakeWH(2, 2)));
+            FilterResultTestAccess::TrackStats(&drawCtx, &stats);
+
+            sk_sp<SkDevice> dstDev = r.backend()->makeDevice({2, 2}, colorSpace);
+            SkCanvas dstCanvas(dstDev);
+            dstCanvas.clear(SK_ColorBLACK);
+            SkMatrix m = SkMatrix::Scale(kScale, 1.f);
+            m.postTranslate(1.5f - kScale * rightTex, -2.f);
+            dstCanvas.concat(m);
+            FilterResultTestAccess::Draw(
+                    drawCtx, dstDev.get(), repeatResult, /*preserveDeviceState=*/true);
+
+            REPORTER_ASSERT(r, stats.fNumShaderBasedTilingDraws == 1);
+            checkNoRedPixels(&dstCanvas, {2, 2}, /*requireOpaqueBlue=*/true,
+                             "Case 1 (minified kRepeat)");
+        }
+    }
+
+    // Case 2: Minified kDecal direct draw (drawSpecial path, kHasLayerFillingEffect == false).
+    {
+        static constexpr float kScale = 0.00048754326f;
+        Stats stats;
+        Context drawCtx = baseCtx.withNewDesiredOutput(LayerSpace<SkIRect>(SkIRect::MakeWH(2, 2)));
+        FilterResultTestAccess::TrackStats(&drawCtx, &stats);
+
+        sk_sp<SkDevice> dstDev = r.backend()->makeDevice({2, 2}, colorSpace);
+        SkCanvas dstCanvas(dstDev);
+        dstCanvas.clear(SK_ColorBLACK);
+        SkMatrix m = SkMatrix::Scale(kScale, 1.f);
+        m.postTranslate(1.5f - kScale * 2050.0f, -2.f);
+        dstCanvas.concat(m);
+        FilterResultTestAccess::Draw(
+                drawCtx, dstDev.get(), decalResult, /*preserveDeviceState=*/true);
+
+        REPORTER_ASSERT(r, stats.fNumShaderClampedDraws == 1);
+        checkNoRedPixels(&dstCanvas, {2, 2}, /*requireOpaqueBlue=*/false,
+                         "Case 2 (minified kDecal direct draw)");
+    }
+
+    // Case 3: Extreme minification on a 1x1 destination.
+    // 3a: s = 1e-8, tx = 0.5 -> float32 QuadContainsRectMask() swallowed s * 0.501 into -0.5f,
+    //     while actual x_tex = 0.0 samples texel -1 (red backing column 3071) at 50% weight.
+    // 3b: s = 1e-9, tx = 0.5 - 2^-25 -> exact x_tex = 29.8 is inside safeImageBounds, but GPU
+    //     float32 inv(imageToDst) rounds itx to -5e8 (ULP = 32 texels) and evaluates x_tex = 0.0.
+    {
+        // Use layer bounds wide enough that s * layerBounds covers [0, 1] even at s = 1e-9, so
+        // Step 1 does not clip the 1x1 destination to subpixel AA coverage.
+        const LayerSpace<SkIRect> wideOutput{SkIRect::MakeLTRB(-1000000000, -1000,
+                                                                1000000000,  1000)};
+        Context wideCtx = baseCtx.withNewDesiredOutput(wideOutput);
+        FilterResult wideRepeat = decalResult.applyCrop(
+                wideCtx, LayerSpace<SkIRect>(SkIRect::MakeSize(kSubsetSize)), SkTileMode::kRepeat);
+
+        const SkMatrix extremeMatrices[] = {
+            SkMatrix::MakeAll(1e-8f, 0.f, 0.5f,
+                              0.f,   1.f, -2.f,
+                              0.f,   0.f, 1.f),
+            SkMatrix::MakeAll(1e-9f, 0.f, 0.5f - std::ldexp(1.f, -25),
+                              0.f,   1.f, -2.f,
+                              0.f,   0.f, 1.f),
+        };
+        for (const SkMatrix& m : extremeMatrices) {
+            Stats stats;
+            Context drawCtx = wideCtx.withNewDesiredOutput(
+                    LayerSpace<SkIRect>(SkIRect::MakeWH(1, 1)));
+            FilterResultTestAccess::TrackStats(&drawCtx, &stats);
+
+            sk_sp<SkDevice> dstDev = r.backend()->makeDevice({1, 1}, colorSpace);
+            SkCanvas dstCanvas(dstDev);
+            dstCanvas.clear(SK_ColorBLACK);
+            dstCanvas.concat(m);
+            FilterResultTestAccess::Draw(
+                    drawCtx, dstDev.get(), wideRepeat, /*preserveDeviceState=*/true);
+
+            REPORTER_ASSERT(r, stats.fNumShaderBasedTilingDraws == 1);
+            checkNoRedPixels(&dstCanvas, {1, 1}, /*requireOpaqueBlue=*/true,
+                             "Case 3 (extreme 1x1 minification)");
+        }
+    }
+
+    // Case 4: Ill-conditioned large-scale shear on a 2x2 destination where float32
+    // QuadContainsRectMask() suffered catastrophic cancellation (~0.125 device px ULP) while
+    // actual min_y_tex == 0.0 (sampling red backing row outside [0, 513)).
+    {
+        sk_sp<SkSpecialImage> squareSrc = makePaddedSubset({513, 513}, {544, 544});
+        if (!squareSrc) {
+            return;
+        }
+        FilterResult squareDecal{std::move(squareSrc), LayerSpace<SkIPoint>({0, 0})};
+        FilterResult squareRepeat = squareDecal.applyCrop(
+                baseCtx, LayerSpace<SkIRect>(SkIRect::MakeWH(513, 513)), SkTileMode::kRepeat);
+
+        Stats stats;
+        Context drawCtx = baseCtx.withNewDesiredOutput(LayerSpace<SkIRect>(SkIRect::MakeWH(2, 2)));
+        FilterResultTestAccess::TrackStats(&drawCtx, &stats);
+
+        sk_sp<SkDevice> dstDev = r.backend()->makeDevice({2, 2}, colorSpace);
+        SkCanvas dstCanvas(dstDev);
+        dstCanvas.clear(SK_ColorBLACK);
+        const SkMatrix shear = SkMatrix::MakeAll(4000.f, 4000.008f, -1271999.5f,
+                                                 4000.f, 3999.992f, -1271998.5f,
+                                                 0.f,    0.f,       1.f);
+        dstCanvas.concat(shear);
+        FilterResultTestAccess::Draw(
+                drawCtx, dstDev.get(), squareRepeat, /*preserveDeviceState=*/true);
+
+        REPORTER_ASSERT(r, stats.fNumShaderBasedTilingDraws == 1);
+        checkNoRedPixels(&dstCanvas, {2, 2}, /*requireOpaqueBlue=*/true,
+                         "Case 4 (ill-conditioned shear)");
+    }
+
+    // Case 5 (positive non-regression): Minified kRepeat draw whose fragment centers [0.5, 1.5]
+    // map strictly inside safeImageBounds [0.501, 2048.499] still avoids shader-based tiling.
+    {
+        Stats stats;
+        Context drawCtx = baseCtx.withNewDesiredOutput(LayerSpace<SkIRect>(SkIRect::MakeWH(2, 2)));
+        FilterResultTestAccess::TrackStats(&drawCtx, &stats);
+
+        sk_sp<SkDevice> dstDev = r.backend()->makeDevice({2, 2}, colorSpace);
+        SkCanvas dstCanvas(dstDev);
+        dstCanvas.clear(SK_ColorBLACK);
+        const SkMatrix safeMatrix = SkMatrix::RectToRect(SkRect::MakeLTRB(1.f, 2.f, 2048.f, 14.f),
+                                                         SkRect::MakeLTRB(0.5f, 0.5f, 1.5f, 1.5f));
+        dstCanvas.concat(safeMatrix);
+        FilterResultTestAccess::Draw(
+                drawCtx, dstDev.get(), repeatResult, /*preserveDeviceState=*/true);
+
+        REPORTER_ASSERT(r, stats.fNumShaderBasedTilingDraws == 0);
+        REPORTER_ASSERT(r, stats.fNumShaderClampedDraws == 0);
+        checkNoRedPixels(&dstCanvas, {2, 2}, /*requireOpaqueBlue=*/true,
+                         "Case 5 (minified kRepeat inside safeImageBounds)");
+    }
+
+    // Case 6 (positive non-regression): Exact 1:1 pixel-aligned unpadded subset sampled as a
+    // shader over matching bounds still avoids unnecessary shader-based clamping.
+    {
+        sk_sp<SkSpecialImage> smallSrc = makePaddedSubset({64, 16}, {128, 16});
+        if (!smallSrc) {
+            return;
+        }
+        FilterResult smallResult{std::move(smallSrc), LayerSpace<SkIPoint>({0, 0})};
+
+        Stats stats;
+        const LayerSpace<SkIRect> exactBounds{SkIRect::MakeWH(64, 16)};
+        Context shaderCtx = baseCtx.withNewDesiredOutput(exactBounds);
+        FilterResultTestAccess::TrackStats(&shaderCtx, &stats);
+
+        sk_sp<SkShader> shader = FilterResultTestAccess::AsShader(
+                shaderCtx, smallResult, exactBounds);
+        REPORTER_ASSERT(r, shader);
+        REPORTER_ASSERT(r, stats.fNumShaderBasedTilingDraws == 0);
+        REPORTER_ASSERT(r, stats.fNumShaderClampedDraws == 0);
+
+        sk_sp<SkDevice> dstDev = r.backend()->makeDevice({64, 16}, colorSpace);
+        SkCanvas dstCanvas(dstDev);
+        dstCanvas.clear(SK_ColorRED);
+        SkPaint paint;
+        paint.setShader(std::move(shader));
+        paint.setBlendMode(SkBlendMode::kSrc);
+        dstCanvas.drawPaint(paint);
+        checkNoRedPixels(&dstCanvas, {64, 16}, /*requireOpaqueBlue=*/true,
+                         "Case 6 (exact 1:1 unpadded subset shader)");
+    }
+}
+DEF_GRAPHITE_TEST_SUITE(MinifiedSubsetClamp, CtsEnforcement::kNextRelease)
+
 } // anonymous namespace
