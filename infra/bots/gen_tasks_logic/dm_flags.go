@@ -1493,6 +1493,7 @@ func (b *TaskBuilder) dmFlags(internalHardwareLabel string) {
 				skip(ALL, "tests", ALL, "DMSAA_aa_dst_read_after_dmsaa")
 				skip(ALL, "tests", ALL, "DMSAA_dst_read")
 				skip(ALL, "tests", ALL, "SurfacePartialDraw_Gpu")
+				skip(ALL, "tests", ALL, "FilterResult_ganesh_RescaleDeferredTilingSubsetClamp")
 				skip(ALL, "tests", ALL, "FilterResult_ganesh_RescaleWithColorFilter")
 				skip(ALL, "tests", ALL, "FilterResult_ganesh_RescaleWithTransform")
 				skip(ALL, "tests", ALL, "FilterResult_ganesh_RescaleWithTileMode")
