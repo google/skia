@@ -5925,12 +5925,40 @@ void SPIRVCodeGenerator::writeInstructions(const Program& program, SPIRVBlob& ou
     this->writeCapabilities(out);
     // On Vulkan, maximal reconvergence and subgroup uniform control flow only apply to entry points
     // that opt in, so this is what makes ShaderCaps::fSubgroupMaximalReconvergence and
-    // fSubgroupUniformControlFlow hold. Subgroups are only exposed in compute, and maximal
-    // reconvergence supersedes subgroup uniform control flow when both caps are set.
+    // fSubgroupUniformControlFlow hold. Subgroups are only exposed in compute. When
+    // fSubgroupReconvergence is set in ProgramSettings, emit only the requested mode so shaders
+    // that don't need stronger reconvergence don't pay its optimization cost; otherwise (e.g.
+    // standalone skslc), emit the strongest mode supported by ShaderCaps.
     const bool isCompute = ProgramConfig::IsCompute(program.fConfig->fKind);
-    const bool maximallyReconverges = isCompute && fCaps->fSubgroupMaximalReconvergence;
-    const bool subgroupUniformControlFlow =
-            isCompute && !maximallyReconverges && fCaps->fSubgroupUniformControlFlow;
+    bool maximallyReconverges = false;
+    bool subgroupUniformControlFlow = false;
+    if (isCompute) {
+        const std::optional<SubgroupReconvergence> requested =
+                program.fConfig->fSettings.fSubgroupReconvergence;
+        if (!requested.has_value()) {
+            maximallyReconverges = fCaps->fSubgroupMaximalReconvergence;
+            subgroupUniformControlFlow =
+                    !maximallyReconverges && fCaps->fSubgroupUniformControlFlow;
+        } else {
+            switch (*requested) {
+                case SubgroupReconvergence::kNone:
+                    break;
+                case SubgroupReconvergence::kUniformControlFlow:
+                    SkASSERT(fCaps->fSubgroupUniformControlFlow ||
+                             fCaps->fSubgroupMaximalReconvergence);
+                    if (fCaps->fSubgroupUniformControlFlow) {
+                        subgroupUniformControlFlow = true;
+                    } else if (fCaps->fSubgroupMaximalReconvergence) {
+                        maximallyReconverges = true;
+                    }
+                    break;
+                case SubgroupReconvergence::kMaximal:
+                    SkASSERT(fCaps->fSubgroupMaximalReconvergence);
+                    maximallyReconverges = fCaps->fSubgroupMaximalReconvergence;
+                    break;
+            }
+        }
+    }
     if (maximallyReconverges) {
         this->writeInstruction(SpvOpExtension, "SPV_KHR_maximal_reconvergence", out);
     } else if (subgroupUniformControlFlow) {

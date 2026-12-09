@@ -9,11 +9,14 @@
 #define skgpu_graphite_ComputeTypes_DEFINED
 
 #include "include/private/SkMath.h"
+#include "src/sksl/SkSLUtil.h"
 
 #include <cstddef>
 #include <cstdint>
 
 namespace skgpu::graphite {
+
+using SubgroupReconvergence = SkSL::SubgroupReconvergence;
 
 // The maximum number of shared resource binding slots permitted for ComputeSteps of a DispatchGroup
 constexpr int kMaxComputeDataFlowSlots = 28;

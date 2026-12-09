@@ -16,6 +16,7 @@
 #include "tests/Test.h"
 
 #include <memory>
+#include <optional>
 #include <string>
 
 static void test(skiatest::Reporter* r,
@@ -117,4 +118,68 @@ DEF_TEST(SkSLWGSLSubgroupIdParam, r) {
                     r, output.fText.find("fn _skslMain(sk_SubgroupID: u32)") != std::string::npos);
         }
     }
+}
+
+DEF_TEST(SkSLWGSLSubgroupReconvergence, r) {
+    const char* kComputeSrc = R"__SkSL__(
+        layout(local_size_x = 64) in;
+        layout(set=0, binding=0) buffer outputBlock { uint[] values; };
+        void main() {
+            uint i = sk_LocalInvocationID.x;
+            values[i] = subgroupAdd(values[i]);
+        }
+    )__SkSL__";
+
+    auto check = [&](const SkSL::ShaderCaps& caps,
+                     std::optional<SkSL::SubgroupReconvergence> requested,
+                     bool expectDiagnosticOff) {
+        SkSL::Compiler compiler;
+        SkSL::ProgramSettings settings;
+        settings.fSubgroupReconvergence = requested;
+        std::unique_ptr<SkSL::Program> program =
+                compiler.convertProgram(SkSL::ProgramKind::kCompute, kComputeSrc, settings);
+        REPORTER_ASSERT(r, program);
+        if (!program) {
+            return;
+        }
+        SkSL::NativeShader output;
+        REPORTER_ASSERT(r, SkSL::ToWGSL(*program, &caps, &output));
+        REPORTER_ASSERT(r, output.fText.find("enable subgroups;") != std::string::npos);
+        const bool hasDiagnosticOff =
+                output.fText.find("diagnostic(off, subgroup_uniformity);") != std::string::npos;
+        REPORTER_ASSERT(r, hasDiagnosticOff == expectDiagnosticOff);
+    };
+
+    // Device supporting maximal reconvergence: only disable subgroup_uniformity when kMaximal is
+    // requested (or unset); keep the diagnostic on for kNone and kUniformControlFlow.
+    SkSL::ShaderCaps maximalCaps = *SkSL::ShaderCapsFactory::Default();
+    maximalCaps.fSubgroupSupport = true;
+    maximalCaps.fSubgroupMaximalReconvergence = true;
+    maximalCaps.fSubgroupUniformControlFlow = true;
+
+    check(maximalCaps, std::nullopt, /*expectDiagnosticOff=*/true);
+    check(maximalCaps, SkSL::SubgroupReconvergence::kNone, /*expectDiagnosticOff=*/false);
+    check(maximalCaps,
+          SkSL::SubgroupReconvergence::kUniformControlFlow,
+          /*expectDiagnosticOff=*/false);
+    check(maximalCaps, SkSL::SubgroupReconvergence::kMaximal, /*expectDiagnosticOff=*/true);
+
+    // Device supporting only subgroup uniform control flow: never disable subgroup_uniformity.
+    SkSL::ShaderCaps ucfOnlyCaps = maximalCaps;
+    ucfOnlyCaps.fSubgroupMaximalReconvergence = false;
+
+    check(ucfOnlyCaps, std::nullopt, /*expectDiagnosticOff=*/false);
+    check(ucfOnlyCaps, SkSL::SubgroupReconvergence::kNone, /*expectDiagnosticOff=*/false);
+    check(ucfOnlyCaps,
+          SkSL::SubgroupReconvergence::kUniformControlFlow,
+          /*expectDiagnosticOff=*/false);
+
+    // Device supporting subgroups with neither reconvergence cap: never disable
+    // subgroup_uniformity.
+    SkSL::ShaderCaps noReconvCaps = maximalCaps;
+    noReconvCaps.fSubgroupMaximalReconvergence = false;
+    noReconvCaps.fSubgroupUniformControlFlow = false;
+
+    check(noReconvCaps, std::nullopt, /*expectDiagnosticOff=*/false);
+    check(noReconvCaps, SkSL::SubgroupReconvergence::kNone, /*expectDiagnosticOff=*/false);
 }

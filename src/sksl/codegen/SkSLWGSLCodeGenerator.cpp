@@ -4763,11 +4763,14 @@ void WGSLCodeGenerator::writeEnables() {
         // `subgroup_id` additionally needs the `subgroup_id` language feature. Language features
         // need no directive; DawnCaps only reports subgroup support when it is available.
         this->writeLine("enable subgroups;");
-        if (fCaps->fSubgroupMaximalReconvergence) {
+        const std::optional<SubgroupReconvergence> requested =
+                fContext.fConfig->fSettings.fSubgroupReconvergence;
+        if (fCaps->fSubgroupMaximalReconvergence &&
+            (!requested.has_value() || *requested == SubgroupReconvergence::kMaximal)) {
             // WGSL's subgroup_uniformity analysis accepts subgroup-uniform branches on
             // sk_SubgroupID (passed outside CSIn), while rejecting intra-subgroup divergent
-            // branches. Keep the diagnostic enabled for fSubgroupUniformControlFlow and only
-            // disable it when maximal reconvergence is supported.
+            // branches. Keep the diagnostic enabled for kNone and kUniformControlFlow, and only
+            // disable it when maximal reconvergence is supported and requested (or unset).
             this->writeLine("diagnostic(off, subgroup_uniformity);");
         }
     }

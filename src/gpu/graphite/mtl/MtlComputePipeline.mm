@@ -50,6 +50,7 @@ sk_sp<MtlComputePipeline> MtlComputePipeline::Make(const MtlSharedContext* share
         SkSL::NativeShader msl;
         SkSL::Program::Interface interface;
         SkSL::ProgramSettings settings;
+        settings.fSubgroupReconvergence = step->requiredSubgroupReconvergence();
 
         SkSL::Compiler skslCompiler;
         std::string sksl = BuildComputeSkSL(caps, step, BackendApi::kMetal);

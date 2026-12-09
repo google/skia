@@ -12,6 +12,7 @@
 #include "include/sksl/SkSLVersion.h"
 #include "src/sksl/SkSLGLSL.h"
 
+#include <cstdint>
 #include <memory>
 
 enum class SkSLType : char;
@@ -22,6 +23,22 @@ class Context;
 class OutputStream;
 class StringStream;
 class Type;
+
+/**
+ * Subgroup reconvergence guarantees for compute shaders, ordered from weakest to strongest so
+ * levels can be compared directly (e.g. supported >= required).
+ */
+enum class SubgroupReconvergence : uint8_t {
+    // No reconvergence guarantee after divergence; subgroup operations may only rely on
+    // workgroup-uniform control flow.
+    kNone = 0,
+    // Subgroup-uniform branches keep active invocations in a subgroup converged
+    // (VK_KHR_shader_subgroup_uniform_control_flow).
+    kUniformControlFlow = 1,
+    // Invocations that diverge at a branch reconverge where structured control flow merges
+    // (VK_KHR_shader_maximal_reconvergence). Strictly stronger than kUniformControlFlow.
+    kMaximal = 2,
+};
 
 struct ShaderCaps {
     /**
@@ -128,22 +145,33 @@ struct ShaderCaps {
      * diverge at a branch reconverge where its control flow merges (after an if/else or switch, or
      * once every invocation has left a loop), so a subgroup operation after divergent code sees the
      * same invocations as one before it. When false, which invocations are active after divergence
-     * is implementation-defined, and compute shaders must force reconvergence (e.g. with a barrier)
-     * before subgroup operations that depend on it. Only set if fSubgroupSupport is set. Vulkan
-     * requires shaders to opt in, which the SPIR-V generator does for compute programs when this is
-     * set.
+     * is implementation-defined, so subgroup operations cannot rely on reconvergence after
+     * divergent control flow (only workgroup-uniform or, when fSubgroupUniformControlFlow is set,
+     * subgroup-uniform control flow). Only set if fSubgroupSupport is set. Vulkan requires shaders
+     * to opt in, which the SPIR-V generator does for compute programs when requested (or unset).
      */
     bool fSubgroupMaximalReconvergence = false;
     /**
      * Subgroup-uniform branches in compute shaders keep active invocations in a subgroup converged
      * (e.g. when every active invocation in the subgroup takes the same branch or exits a loop on
      * the same iteration), without guaranteeing reconvergence after intra-subgroup divergence.
-     * Maximal reconvergence is strictly stronger and implies this cap. Only set if fSubgroupSupport
-     * is set. On Vulkan, the SPIR-V generator opts compute programs into
-     * SubgroupUniformControlFlowKHR when this is set and fSubgroupMaximalReconvergence is not
-     * (maximal reconvergence supersedes it).
+     * Tracked independently of fSubgroupMaximalReconvergence (on Vulkan this reflects
+     * VK_KHR_shader_subgroup_uniform_control_flow), so SPIR-V codegen can emit the lighter
+     * SubgroupUniformControlFlowKHR mode when a program only requests kUniformControlFlow and fall
+     * back to MaximallyReconvergesKHR if only maximal reconvergence is enabled. Only set if
+     * fSubgroupSupport is set. Use subgroupReconvergence() for the combined capability level.
      */
     bool fSubgroupUniformControlFlow = false;
+
+    SubgroupReconvergence subgroupReconvergence() const {
+        if (fSubgroupMaximalReconvergence) {
+            return SubgroupReconvergence::kMaximal;
+        }
+        if (fSubgroupUniformControlFlow) {
+            return SubgroupReconvergence::kUniformControlFlow;
+        }
+        return SubgroupReconvergence::kNone;
+    }
 
     /** isinf() is defined + floating point infinities are handled according to IEEE standards. */
     bool fInfinitySupport = false;

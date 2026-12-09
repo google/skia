@@ -181,11 +181,11 @@ void MtlCaps::initCaps(const id<MTLDevice> device) {
     // disables subgroups there by default; we conservatively skip all Intel Macs.
     shaderCaps->fSubgroupSupport = !isIntel && (this->isMac() || fGPUFamily >= MTLGPUFamilyApple7);
 
-    // Metal has no reconvergence model to query or opt into. We assume the GPUs above reconverge
-    // SIMD-groups where structured control flow merges (i.e. maximal reconvergence, which also
-    // implies subgroup uniform control flow), so compute shaders don't need barriers to force it.
-    // Clear these if a device turns out not to.
-    shaderCaps->fSubgroupMaximalReconvergence = shaderCaps->fSubgroupSupport;
+    // Metal has no reconvergence model to query or opt into. Its shader compiler can hoist or sink
+    // identical simd_* operations out of intra-subgroup divergent branches (violating maximal
+    // reconvergence), so only expose subgroup uniform control flow rather than maximal
+    // reconvergence.
+    shaderCaps->fSubgroupMaximalReconvergence = false;
     shaderCaps->fSubgroupUniformControlFlow = shaderCaps->fSubgroupSupport;
 }
 

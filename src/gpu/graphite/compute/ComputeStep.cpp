@@ -9,7 +9,6 @@
 
 #include "include/core/SkColorType.h"
 #include "include/core/SkSize.h"
-#include "include/core/SkTileMode.h"
 #include "include/private/SkAssert.h"
 #include "include/private/SkDebug.h"
 #include "src/gpu/graphite/Caps.h"
@@ -64,6 +63,83 @@ ComputeStep::ComputeStep(const Caps* caps,
                          SkEnumBitMask<Flags> baseFlags)
         : ComputeStep(caps, name, localDispatchSize, resources, workgroupBuffers, baseFlags, {}) {}
 
+ComputeStep::ResolvedRequirements ComputeStep::Validate(
+        const Caps* caps,
+        WorkgroupSize localDispatchSize,
+        SkSpan<const WorkgroupBufferDesc> workgroupBuffers,
+        SkEnumBitMask<Flags> baseFlags,
+        const Requirements& requirements) {
+    SkASSERT(caps);
+    SkASSERT(!requirements.fRequiredSubgroupSizeRange ||
+             requirements.fRequiredSubgroupSizeRange->isValid());
+    SkASSERT(requirements.fRequiredSubgroupReconvergence == SubgroupReconvergence::kNone ||
+             SkToBool(baseFlags & Flags::kRequiresSubgroups));
+
+    ResolvedRequirements resolved;
+    // Force kRequiresSubgroups as defense-in-depth for release builds where the SkASSERT above is
+    // compiled out.
+    resolved.fFlags = baseFlags |
+                      (requirements.fRequiredSubgroupReconvergence > SubgroupReconvergence::kNone
+                               ? Flags::kRequiresSubgroups
+                               : Flags::kNone);
+    resolved.fRequiredSubgroupSizeRange = requirements.fRequiredSubgroupSizeRange;
+    resolved.fRequiredSubgroupReconvergence = requirements.fRequiredSubgroupReconvergence;
+
+    const bool requiresSubgroups = SkToBool(resolved.fFlags & Flags::kRequiresSubgroups);
+    const std::optional<ComputeCaps>& compute = caps->computeCaps();
+    if (!compute) {
+        return resolved;
+    }
+    if (requiresSubgroups && !caps->subgroupSupport()) {
+        return resolved;
+    }
+    if (caps->subgroupReconvergence() < resolved.fRequiredSubgroupReconvergence) {
+        return resolved;
+    }
+    const WorkgroupSize maxLocalSize = compute->fMaxWorkgroupSize;
+    uint64_t workgroupBufferBytes = 0;
+    for (const WorkgroupBufferDesc& buffer : workgroupBuffers) {
+        workgroupBufferBytes += buffer.size;
+    }
+    if (localDispatchSize.fWidth > maxLocalSize.fWidth ||
+        localDispatchSize.fHeight > maxLocalSize.fHeight ||
+        localDispatchSize.fDepth > maxLocalSize.fDepth ||
+        uint64_t{localDispatchSize.fWidth} * localDispatchSize.fHeight *
+                 localDispatchSize.fDepth > compute->fMaxInvocationsPerWorkgroup ||
+        workgroupBufferBytes > compute->fMaxWorkgroupStorageSize) {
+        return resolved;
+    }
+    std::optional<uint32_t> requiredSubgroupSize;
+    if (resolved.fRequiredSubgroupSizeRange &&
+        (!compute->fSubgroupSizeRange ||
+         !resolved.fRequiredSubgroupSizeRange->contains(*compute->fSubgroupSizeRange))) {
+        requiredSubgroupSize = find_locked_subgroup_size(
+            *resolved.fRequiredSubgroupSizeRange, localDispatchSize, *compute);
+        if (!requiredSubgroupSize) {
+            return resolved;
+        }
+    }
+
+    // Any step that requires subgroups must run with full subgroups (REQUIRE_FULL_SUBGROUPS on
+    // Vulkan), even if it doesn't specify a subgroup size range. This requires the workgroup's X
+    // dimension to be a multiple of the locked subgroup size, or fSubgroupSizeRange->fMax when
+    // unlocked.
+    if (requiresSubgroups) {
+        SkASSERT(compute->fSubgroupSizeRange);
+        const uint32_t alignment =
+                requiredSubgroupSize.value_or(compute->fSubgroupSizeRange->fMax);
+        SkASSERT(alignment != 0);
+        SkASSERT(localDispatchSize.fWidth % alignment == 0);
+        if (alignment == 0 || localDispatchSize.fWidth % alignment != 0) {
+            return resolved;
+        }
+    }
+
+    resolved.fRequiredSubgroupSize = requiredSubgroupSize;
+    resolved.fIsValid = true;
+    return resolved;
+}
+
 ComputeStep::ComputeStep(const Caps* caps,
                          std::string_view name,
                          WorkgroupSize localDispatchSize,
@@ -72,15 +148,14 @@ ComputeStep::ComputeStep(const Caps* caps,
                          SkEnumBitMask<Flags> baseFlags,
                          const Requirements& requirements)
         : fUniqueID(next_id())
-        , fFlags(baseFlags)
         , fName(name)
         , fResources(resources.data(), resources.size())
         , fWorkgroupBuffers(workgroupBuffers.data(), workgroupBuffers.size())
         , fLocalDispatchSize(localDispatchSize)
-        , fRequiredSubgroupSizeRange(requirements.fRequiredSubgroupSizeRange)
+        , fResolvedRequirements(ComputeStep::Validate(
+                  caps, localDispatchSize, workgroupBuffers, baseFlags, requirements))
         SkDEBUGCODE(, fCaps(caps)) {
     SkASSERT(caps);
-    SkASSERT(!fRequiredSubgroupSizeRange || fRequiredSubgroupSizeRange->isValid());
 #ifdef SK_DEBUG
     std::unordered_set<int> slots;
     for (const ResourceDesc& r : fResources) {
@@ -93,55 +168,6 @@ ComputeStep::ComputeStep(const Caps* caps,
         }
     }
 #endif  // SK_DEBUG
-
-    const std::optional<ComputeCaps>& compute = caps->computeCaps();
-    if (!compute) {
-        return;
-    }
-    if (this->requiresSubgroups() && !caps->subgroupSupport()) {
-        return;
-    }
-    const WorkgroupSize maxLocalSize = compute->fMaxWorkgroupSize;
-    uint64_t workgroupBufferBytes = 0;
-    for (const WorkgroupBufferDesc& buffer : fWorkgroupBuffers) {
-        workgroupBufferBytes += buffer.size;
-    }
-    if (fLocalDispatchSize.fWidth > maxLocalSize.fWidth ||
-        fLocalDispatchSize.fHeight > maxLocalSize.fHeight ||
-        fLocalDispatchSize.fDepth > maxLocalSize.fDepth ||
-        uint64_t{fLocalDispatchSize.fWidth} * fLocalDispatchSize.fHeight *
-                 fLocalDispatchSize.fDepth > compute->fMaxInvocationsPerWorkgroup ||
-        workgroupBufferBytes > compute->fMaxWorkgroupStorageSize) {
-        return;
-    }
-    std::optional<uint32_t> requiredSubgroupSize;
-    if (fRequiredSubgroupSizeRange &&
-        (!compute->fSubgroupSizeRange ||
-         !fRequiredSubgroupSizeRange->contains(*compute->fSubgroupSizeRange))) {
-        requiredSubgroupSize = find_locked_subgroup_size(
-            *fRequiredSubgroupSizeRange, fLocalDispatchSize, *compute);
-        if (!requiredSubgroupSize) {
-            return;
-        }
-    }
-
-    // Any step that requires subgroups must run with full subgroups (REQUIRE_FULL_SUBGROUPS on
-    // Vulkan), even if it doesn't specify a subgroup size range. This requires the workgroup's X
-    // dimension to be a multiple of the locked subgroup size, or fSubgroupSizeRange->fMax when
-    // unlocked.
-    if (this->requiresSubgroups()) {
-        SkASSERT(compute->fSubgroupSizeRange);
-        const uint32_t alignment =
-                requiredSubgroupSize.value_or(compute->fSubgroupSizeRange->fMax);
-        SkASSERT(alignment != 0);
-        SkASSERT(fLocalDispatchSize.fWidth % alignment == 0);
-        if (alignment == 0 || fLocalDispatchSize.fWidth % alignment != 0) {
-            return;
-        }
-    }
-
-    fRequiredSubgroupSize = requiredSubgroupSize;
-    fIsValid = true;
 }
 
 void ComputeStep::prepareStorageBuffer(int, const ResourceDesc&, BufferWriter&&) const {

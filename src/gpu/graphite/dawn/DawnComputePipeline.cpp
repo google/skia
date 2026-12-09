@@ -53,6 +53,7 @@ static ShaderInfo compile_shader_module(const DawnSharedContext* sharedContext,
         SkSL::Program::Interface interface;
         SkSL::ProgramSettings settings;
         settings.fForceHighPrecision = !caps->supportsHalfPrecision();
+        settings.fSubgroupReconvergence = step->requiredSubgroupReconvergence();
 
         std::string sksl = BuildComputeSkSL(caps, step, BackendApi::kDawn);
         if (skgpu::SkSLToWGSL(caps->shaderCaps(),

@@ -34,6 +34,7 @@ sk_sp<VulkanComputePipeline> VulkanComputePipeline::Make(VulkanSharedContext* sh
 
     std::string sksl = BuildComputeSkSL(caps, step, BackendApi::kVulkan);
     SkSL::ProgramSettings settings;
+    settings.fSubgroupReconvergence = step->requiredSubgroupReconvergence();
     SkSL::NativeShader spirv;
     SkSL::ProgramInterface outInterface;
     if (!skgpu::SkSLToSPIRV(caps->shaderCaps(),

@@ -404,6 +404,12 @@ public:
     bool subgroupSupport() const;
 
     /**
+     * Returns the strongest subgroup reconvergence guarantee supported in compute shaders.
+     * Always SubgroupReconvergence::kNone when subgroupSupport() is false.
+     */
+    SubgroupReconvergence subgroupReconvergence() const;
+
+    /**
      * Returns true if the given backend supports importing AHardwareBuffers. This will only
      * ever be supported on Android devices with API level >= 26.
      */

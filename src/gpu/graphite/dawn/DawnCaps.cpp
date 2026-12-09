@@ -530,8 +530,11 @@ void DawnCaps::initShaderCaps(const wgpu::Device& device) {
     // - D3D12: HLSL's wave model requires the active lanes to exactly match the programmer's view
     //   of flow control (https://github.com/microsoft/DirectXShaderCompiler/wiki/Wave-Intrinsics).
     //   Dawn requires DXC for subgroups on D3D12.
-    // - Metal: assumed, as in MtlCaps.
-    // WASM can't query the backend, so compute shaders there force reconvergence with barriers.
+    // - Metal: only subgroup uniform control flow, as in MtlCaps (Metal's compiler can hoist or
+    //   sink identical simd_* operations out of divergent branches, violating maximal
+    //   reconvergence).
+    // WASM can't query the backend, so compute shaders there may only rely on workgroup-uniform
+    // control flow for subgroup operations.
     shaderCaps->fSubgroupMaximalReconvergence = false;
     shaderCaps->fSubgroupUniformControlFlow = false;
 #if !defined(__EMSCRIPTEN__)
@@ -540,9 +543,9 @@ void DawnCaps::initShaderCaps(const wgpu::Device& device) {
                 wgpu::WGSLLanguageFeatureName::SubgroupUniformity)) {
         wgpu::AdapterInfo info;
         device.GetAdapter().GetInfo(&info);
-        shaderCaps->fSubgroupMaximalReconvergence = info.backendType == wgpu::BackendType::D3D12 ||
-                                                    info.backendType == wgpu::BackendType::Metal;
-        shaderCaps->fSubgroupUniformControlFlow = shaderCaps->fSubgroupMaximalReconvergence;
+        shaderCaps->fSubgroupMaximalReconvergence = info.backendType == wgpu::BackendType::D3D12;
+        shaderCaps->fSubgroupUniformControlFlow = info.backendType == wgpu::BackendType::D3D12 ||
+                                                  info.backendType == wgpu::BackendType::Metal;
     }
 #endif
 }

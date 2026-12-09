@@ -54,9 +54,8 @@ void Caps::finishInitialization(const ContextOptions& options) {
                                      fComputeCaps->fSubgroupSizeRange.has_value();
     fShaderCaps->fSubgroupMaximalReconvergence =
             fShaderCaps->fSubgroupMaximalReconvergence && fShaderCaps->fSubgroupSupport;
-    fShaderCaps->fSubgroupUniformControlFlow = (fShaderCaps->fSubgroupUniformControlFlow ||
-                                                fShaderCaps->fSubgroupMaximalReconvergence) &&
-                                               fShaderCaps->fSubgroupSupport;
+    fShaderCaps->fSubgroupUniformControlFlow =
+            fShaderCaps->fSubgroupUniformControlFlow && fShaderCaps->fSubgroupSupport;
     SkASSERT(!fComputeCaps || !fComputeCaps->fSubgroupSizeRange ||
              fComputeCaps->fSubgroupSizeRange->isValid());
     SkASSERT(!fComputeCaps || !fComputeCaps->fMaxWorkgroupSubgroups ||
@@ -107,6 +106,10 @@ void Caps::finishInitialization(const ContextOptions& options) {
 }
 
 bool Caps::subgroupSupport() const { return fShaderCaps->fSubgroupSupport; }
+
+SubgroupReconvergence Caps::subgroupReconvergence() const {
+    return fShaderCaps->subgroupReconvergence();
+}
 
 sk_sp<SkCapabilities> Caps::capabilities() const { return fCapabilities; }
 

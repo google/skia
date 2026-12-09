@@ -168,6 +168,10 @@ public:
         // SubgroupSizeRange::Exact(size) to require a single exact size. When set, must satisfy
         // SubgroupSizeRange::isValid().
         std::optional<SubgroupSizeRange> fRequiredSubgroupSizeRange = std::nullopt;
+
+        // Minimum subgroup reconvergence guarantee required by this step. Any level above kNone
+        // requires Flags::kRequiresSubgroups (and Caps::subgroupSupport()).
+        SubgroupReconvergence fRequiredSubgroupReconvergence = SubgroupReconvergence::kNone;
     };
 
     virtual ~ComputeStep() = default;
@@ -272,12 +276,12 @@ public:
     // Owners (e.g. a compute provider) can check this after constructing a step to discard
     // unsupported compute paths and choose a fallback renderer. Invalid steps are also rejected by
     // DispatchGroup::Builder.
-    bool isValid() const { return fIsValid; }
+    bool isValid() const { return fResolvedRequirements.fIsValid; }
 
     // Returns the inclusive power-of-two subgroup size range declared at construction, or nothing
     // if the step accepts arbitrary or varying subgroup sizes.
     std::optional<SubgroupSizeRange> requiredSubgroupSizeRange() const {
-        return fRequiredSubgroupSizeRange;
+        return fResolvedRequirements.fRequiredSubgroupSizeRange;
     }
 
     // Returns the specific subgroup size that Vulkan must lock via
@@ -288,12 +292,24 @@ public:
     // Resolved once at construction by picking the smallest power-of-two in the intersection of
     // requiredSubgroupSizeRange() and ComputeCaps::fSubgroupSizeRange that fits in
     // ComputeCaps::fMaxWorkgroupSubgroups subgroups.
-    std::optional<uint32_t> requiredSubgroupSize() const { return fRequiredSubgroupSize; }
+    std::optional<uint32_t> requiredSubgroupSize() const {
+        return fResolvedRequirements.fRequiredSubgroupSize;
+    }
+
+    // Returns the minimum subgroup reconvergence guarantee declared at construction. Passed to
+    // SkSL codegen so SPIR-V / WGSL only opts into the mode this step requires.
+    SubgroupReconvergence requiredSubgroupReconvergence() const {
+        return fResolvedRequirements.fRequiredSubgroupReconvergence;
+    }
 
     SkDEBUGCODE(bool matchesCaps(const Caps* caps) const { return fCaps == caps; })
 
-    bool supportsNativeShader() const { return SkToBool(fFlags & Flags::kSupportsNativeShader); }
-    bool requiresSubgroups() const { return SkToBool(fFlags & Flags::kRequiresSubgroups); }
+    bool supportsNativeShader() const {
+        return SkToBool(fResolvedRequirements.fFlags & Flags::kSupportsNativeShader);
+    }
+    bool requiresSubgroups() const {
+        return SkToBool(fResolvedRequirements.fFlags & Flags::kRequiresSubgroups);
+    }
 
 protected:
     enum class Flags : uint8_t {
@@ -323,28 +339,39 @@ protected:
                 const Requirements& requirements);
 
 private:
+    struct ResolvedRequirements {
+        SkEnumBitMask<Flags> fFlags = Flags::kNone;
+        std::optional<SubgroupSizeRange> fRequiredSubgroupSizeRange = std::nullopt;
+        std::optional<uint32_t> fRequiredSubgroupSize = std::nullopt;
+        SubgroupReconvergence fRequiredSubgroupReconvergence = SubgroupReconvergence::kNone;
+        bool fIsValid = false;
+    };
+
+    static ResolvedRequirements Validate(const Caps* caps,
+                                         WorkgroupSize localDispatchSize,
+                                         SkSpan<const WorkgroupBufferDesc> workgroupBuffers,
+                                         SkEnumBitMask<Flags> baseFlags,
+                                         const Requirements& requirements);
+
     // Disallow copy and move
     ComputeStep(const ComputeStep&) = delete;
     ComputeStep(ComputeStep&&)      = delete;
 
-    uint32_t fUniqueID;
-    SkEnumBitMask<Flags> fFlags;
-    std::string fName;
-    skia_private::TArray<ResourceDesc> fResources;
-    skia_private::TArray<WorkgroupBufferDesc> fWorkgroupBuffers;
+    const uint32_t fUniqueID;
+    const std::string fName;
+    const skia_private::TArray<ResourceDesc> fResources;
+    const skia_private::TArray<WorkgroupBufferDesc> fWorkgroupBuffers;
 
     // TODO(b/240615224): Subclasses should simply specify the workgroup size that they need.
     // The ComputeStep constructor should check and reduce that number based on the maximum
     // supported workgroup size stored in Caps. In Metal, we'll pass this number directly to the
     // dispatch API call. On other backends, we'll use this value to generate the right SkSL
     // workgroup size declaration to avoid any validation failures.
-    WorkgroupSize fLocalDispatchSize;
+    const WorkgroupSize fLocalDispatchSize;
 
     // Validated and resolved once against Caps in the constructor.
-    std::optional<SubgroupSizeRange> fRequiredSubgroupSizeRange;
-    std::optional<uint32_t> fRequiredSubgroupSize;
-    bool fIsValid = false;
-    SkDEBUGCODE(const Caps* fCaps;)
+    const ResolvedRequirements fResolvedRequirements;
+    SkDEBUGCODE(const Caps* const fCaps;)
 };
 SK_MAKE_BITMASK_OPS(ComputeStep::Flags)
 

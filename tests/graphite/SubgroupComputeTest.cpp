@@ -48,8 +48,8 @@ using namespace skiatest::graphite;
 // sk_SubgroupID, sk_SubgroupInvocationID and sk_SubgroupSize next to its result, and the expected
 // values are computed from the subgroups as the GPU actually formed them.
 //
-// Every subgroup operation is called from uniform control flow. Without maximal reconvergence,
-// which invocations are active under divergence is implementation-defined, so it isn't tested.
+// Subgroup operations outside the reconvergence tests are called from uniform control flow, so
+// they run without requiring subgroup uniform control flow or maximal reconvergence.
 
 namespace {
 
@@ -144,7 +144,7 @@ public:
                      ValueType type,
                      std::vector<uint32_t> input,
                      std::string body,
-                     std::optional<SubgroupSizeRange> requiredSubgroupSizeRange = std::nullopt)
+                     Requirements requirements = {})
             : ComputeStep(caps,
                           /*name=*/"SubgroupTestStep",
                           /*localDispatchSize=*/{kWorkgroupSize, 1, 1},
@@ -164,7 +164,7 @@ public:
                            }},
                           /*workgroupBuffers=*/{},
                           Flags::kRequiresSubgroups,
-                          Requirements{requiredSubgroupSizeRange})
+                          requirements)
             , fInput(std::move(input))
             , fBody(std::move(body)) {
         SkASSERT(fInput.size() == kWorkgroupSize);
@@ -375,12 +375,12 @@ void run_subgroup_test(skiatest::Reporter* reporter,
                        ValueType type,
                        const std::vector<uint32_t>& input,
                        const std::string& body,
-                       const ExpectedFn& expected) {
-    const Caps* caps = context->priv().caps();
-    if (!caps->subgroupSupport()) {
+                       const ExpectedFn& expected,
+                       ComputeStep::Requirements requirements = {}) {
+    SubgroupTestStep step(context->priv().caps(), type, input, body, requirements);
+    if (!step.isValid()) {
         return;
     }
-    SubgroupTestStep step(caps, type, input, body);
     std::vector<InvocationResult> results = dispatch(reporter, context, testContext, &step);
     if (results.empty()) {
         return;
@@ -623,9 +623,10 @@ DEF_SUBGROUP_TEST(SubgroupShuffleTest, reporter, context, testContext) {
 }
 
 // Exercises subgroup operations inside subgroup-uniform branches and loops (requiring
-// ShaderCaps::fSubgroupUniformControlFlow).
+// SubgroupReconvergence::kUniformControlFlow).
 DEF_SUBGROUP_TEST(SubgroupUniformControlFlowTest, reporter, context, testContext) {
-    if (!context->priv().caps()->shaderCaps()->fSubgroupUniformControlFlow) {
+    if (context->priv().caps()->subgroupReconvergence() <
+        SubgroupReconvergence::kUniformControlFlow) {
         return;
     }
     const std::vector<uint32_t> input = test_values(ValueType::kUInt);
@@ -641,6 +642,8 @@ DEF_SUBGROUP_TEST(SubgroupUniformControlFlowTest, reporter, context, testContext
             "    v += subgroupExclusiveAdd(uint(1)) + 16u;\n"
             "}\n"
             "result = v;";
+    ComputeStep::Requirements reqs;
+    reqs.fRequiredSubgroupReconvergence = SubgroupReconvergence::kUniformControlFlow;
     run_subgroup_test(
             reporter,
             context,
@@ -671,7 +674,53 @@ DEF_SUBGROUP_TEST(SubgroupUniformControlFlowTest, reporter, context, testContext
                     }
                 }
                 return vals.at(invocationID);
-            });
+            },
+            reqs);
+}
+
+// Exercises subgroup operations inside an intra-subgroup divergent branch and after its merge
+// point (requiring SubgroupReconvergence::kMaximal). Both arms intentionally execute an identical
+// `subgroupAdd(v)`: maximal reconvergence forbids hoisting or sinking the call out of the branch
+// (which would sum all lanes together and double the outer `subgroupAdd(v)` — a failure observed
+// with Metal's shader compiler, so MtlCaps/DawnCaps only advertise kUniformControlFlow on Metal),
+// while the outer `subgroupAdd(v)` requires all lanes to have reconverged after the merge point.
+DEF_SUBGROUP_TEST(SubgroupMaximalReconvergenceTest, reporter, context, testContext) {
+    if (context->priv().caps()->subgroupReconvergence() < SubgroupReconvergence::kMaximal) {
+        return;
+    }
+    const std::vector<uint32_t> input = test_values(ValueType::kUInt);
+    const std::string body =
+            "uint v = inData[i];\n"
+            "if ((sk_SubgroupInvocationID & 1u) == 0u) {\n"
+            "    v = subgroupAdd(v);\n"
+            "} else {\n"
+            "    v = subgroupAdd(v);\n"
+            "}\n"
+            "result = subgroupAdd(v);";
+    ComputeStep::Requirements reqs;
+    reqs.fRequiredSubgroupReconvergence = SubgroupReconvergence::kMaximal;
+    run_subgroup_test(
+            reporter,
+            context,
+            testContext,
+            ValueType::kUInt,
+            input,
+            body,
+            [&](const Subgroup& subgroup, uint32_t) -> std::optional<uint32_t> {
+                uint32_t evenSum = 0, evenCount = 0;
+                uint32_t oddSum = 0, oddCount = 0;
+                for (const auto& [id, idx] : subgroup.fInvocations) {
+                    if ((id & 1u) == 0u) {
+                        evenSum += input[idx];
+                        ++evenCount;
+                    } else {
+                        oddSum += input[idx];
+                        ++oddCount;
+                    }
+                }
+                return evenCount * evenSum + oddCount * oddSum;
+            },
+            reqs);
 }
 
 // Graphite only enables compute when the device meets ComputeCaps' minimum limits. Subgroup
@@ -690,9 +739,14 @@ DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(ComputeSupportRequirementsTest,
     REPORTER_ASSERT(reporter, !subgroupSupport || compute->fSubgroupSizeRange.has_value());
     REPORTER_ASSERT(reporter, !shaderCaps->fSubgroupUniformControlFlow || subgroupSupport);
     REPORTER_ASSERT(reporter, !shaderCaps->fSubgroupMaximalReconvergence || subgroupSupport);
-    REPORTER_ASSERT(
-            reporter,
-            !shaderCaps->fSubgroupMaximalReconvergence || shaderCaps->fSubgroupUniformControlFlow);
+    const SubgroupReconvergence reconv = caps->subgroupReconvergence();
+    if (shaderCaps->fSubgroupMaximalReconvergence) {
+        REPORTER_ASSERT(reporter, reconv == SubgroupReconvergence::kMaximal);
+    } else if (shaderCaps->fSubgroupUniformControlFlow) {
+        REPORTER_ASSERT(reporter, reconv == SubgroupReconvergence::kUniformControlFlow);
+    } else {
+        REPORTER_ASSERT(reporter, reconv == SubgroupReconvergence::kNone);
+    }
     if (compute) {
         REPORTER_ASSERT(reporter, compute->meetsMinimumLimits());
         REPORTER_ASSERT(reporter,
@@ -743,11 +797,13 @@ DEF_SUBGROUP_TEST(SubgroupRequiredSizeRangeTest, reporter, context, testContext)
         }
 
         for (SubgroupSizeRange required : ranges) {
+            ComputeStep::Requirements reqs;
+            reqs.fRequiredSubgroupSizeRange = required;
             SubgroupTestStep step(caps,
                                   ValueType::kUInt,
                                   test_values(ValueType::kUInt),
                                   "result = sk_SubgroupSize;",
-                                  required);
+                                  reqs);
             REPORTER_ASSERT(reporter, step.requiresSubgroups());
             if (!step.isValid()) {
                 continue;
@@ -862,12 +918,47 @@ DEF_SUBGROUP_TEST(SubgroupRequiredSizeRangeTest, reporter, context, testContext)
         }
     }
     for (SubgroupSizeRange badRange : unsupported) {
+        ComputeStep::Requirements reqs;
+        reqs.fRequiredSubgroupSizeRange = badRange;
         SubgroupTestStep step(
-                caps, ValueType::kUInt, test_values(ValueType::kUInt), "result = 0u;", badRange);
+                caps, ValueType::kUInt, test_values(ValueType::kUInt), "result = 0u;", reqs);
         REPORTER_ASSERT(reporter, !step.isValid());
         REPORTER_ASSERT(reporter, !step.requiredSubgroupSize().has_value());
         std::unique_ptr<Recorder> recorder = context->makeRecorder();
         DispatchGroup::Builder builder(recorder.get());
         REPORTER_ASSERT(reporter, !builder.appendStep(&step));
+    }
+}
+
+// Verifies that ComputeStep validates Requirements::fRequiredSubgroupReconvergence against
+// Caps::subgroupReconvergence() and causes DispatchGroup::Builder to reject unsupported steps.
+DEF_SUBGROUP_TEST(SubgroupRequiredReconvergenceTest, reporter, context, testContext) {
+    const Caps* caps = context->priv().caps();
+    const std::optional<ComputeCaps>& compute = caps->computeCaps();
+    const std::vector<uint32_t> input = test_values(ValueType::kUInt);
+    const bool hasCompute = caps->computeSupport();
+    const bool hasSubgroups = caps->subgroupSupport();
+    const bool fullSubgroupsAligned =
+            !hasSubgroups || (compute && compute->fSubgroupSizeRange &&
+                              kWorkgroupSize % compute->fSubgroupSizeRange->fMax == 0);
+    const SubgroupReconvergence devReconv = caps->subgroupReconvergence();
+
+    for (SubgroupReconvergence required : {SubgroupReconvergence::kNone,
+                                           SubgroupReconvergence::kUniformControlFlow,
+                                           SubgroupReconvergence::kMaximal}) {
+        ComputeStep::Requirements reqs;
+        reqs.fRequiredSubgroupReconvergence = required;
+        SubgroupTestStep step(caps, ValueType::kUInt, input, "result = 0u;", reqs);
+        const bool expectedValid =
+                hasCompute && hasSubgroups && fullSubgroupsAligned && devReconv >= required;
+        REPORTER_ASSERT(reporter, step.requiresSubgroups());
+        REPORTER_ASSERT(reporter, step.requiredSubgroupReconvergence() == required);
+        REPORTER_ASSERT(reporter, step.isValid() == expectedValid);
+        if (!expectedValid) {
+            REPORTER_ASSERT(reporter, !step.requiredSubgroupSize().has_value());
+            std::unique_ptr<Recorder> recorder = context->makeRecorder();
+            DispatchGroup::Builder builder(recorder.get());
+            REPORTER_ASSERT(reporter, !builder.appendStep(&step));
+        }
     }
 }

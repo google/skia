@@ -12,6 +12,7 @@
 #include "src/sksl/SkSLDefines.h"
 #include "src/sksl/SkSLModule.h"
 #include "src/sksl/SkSLProgramKind.h"
+#include "src/sksl/SkSLUtil.h"
 
 #include <optional>
 #include <vector>
@@ -77,6 +78,12 @@ struct ProgramSettings {
     // investigating memory corruption. (This controls behavior of the SkSL compiler, not the code
     // we generate.)
     bool fUseMemoryPool = true;
+    // Controls the subgroup reconvergence mode emitted for compute shaders. When unset (the
+    // default, e.g. for standalone skslc), codegen emits the strongest mode supported by
+    // ShaderCaps. When set, codegen emits only the requested level (falling back to
+    // MaximallyReconvergesKHR in SPIR-V if kUniformControlFlow is requested on a device that only
+    // enables maximal reconvergence).
+    std::optional<SubgroupReconvergence> fSubgroupReconvergence = std::nullopt;
 };
 
 /**
