@@ -117,7 +117,7 @@ deps = {
   '_agents/chromium-shared': 'https://chromium.googlesource.com/chromium/agents/@b6ef8c67383e536f4a7c3f842ea99a9fdadac7cc',
 
   '_agents/chromium-internal': {
-    'url': 'https://chrome-internal.googlesource.com/chrome/agents-internal/@dadf5b353b0a9c7f4d8dcee0418ed67244e38bc6',
+    'url': 'https://chrome-internal.googlesource.com/chrome/agents-internal/@48b1133c196feeb4884fc9b2c09d171345953b75',
     'condition': 'checkout_agents_internal',
   },
 }
