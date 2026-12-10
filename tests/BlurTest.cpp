@@ -1018,3 +1018,84 @@ DEF_TEST(blur_b508075339, reporter) {
     // completes without triggering an SkASSERT in SkBitmap::getAddr.
     canvas->drawRect(SkRect::MakeWH(kCanvasSize, kCanvasSize), paint);
 }
+
+struct PrepareDestinationCase {
+    SkIRect src;
+    int radius;
+    SkIRect expected;
+};
+
+static void check_prepare_destination(skiatest::Reporter* reporter,
+                                      SkSpan<const PrepareDestinationCase> cases) {
+    for (size_t i = 0; i < cases.size(); ++i) {
+        const PrepareDestinationCase& c = cases[i];
+        uint32_t srcRowBytes = c.src.isEmpty() ? 0 : SkToU32(c.src.width());
+        SkMask src(nullptr, c.src, srcRowBytes, SkMask::kA8_Format);
+        SkMaskBuilder dst = SkMaskBuilder::PrepareDestination(c.radius, c.radius, src);
+        const SkIRect& b = dst.fBounds;
+        const SkIRect& e = c.expected;
+        REPORTER_ASSERT(reporter,
+                        b == e,
+                        "case %zu: got [%d %d %d %d], expected [%d %d %d %d]",
+                        i,
+                        b.fLeft,
+                        b.fTop,
+                        b.fRight,
+                        b.fBottom,
+                        e.fLeft,
+                        e.fTop,
+                        e.fRight,
+                        e.fBottom);
+        const int64_t width = b.width64();
+        REPORTER_ASSERT(reporter,
+                        int64_t{dst.fRowBytes} == width,
+                        "case %zu: rowBytes %u, width %lld",
+                        i,
+                        dst.fRowBytes,
+                        static_cast<long long>(width));
+    }
+}
+
+// PrepareDestination grows src bounds by the radius on each side with rowBytes == width, or
+// returns empty bounds when an edge does not fit in int32 (no saturation near INT32_MAX/MIN)
+DEF_TEST(BlurMaskPrepareDestinationBounds, reporter) {
+    constexpr int kMax = SK_MaxS32;
+    constexpr int kMin = SK_MinS32;
+    const auto cases = std::to_array<PrepareDestinationCase>({
+            {{10, 20, 30, 40}, 2, {8, 18, 32, 42}},
+            // Grown bounds fit in int32, but the old code overflowed fRight when it offset [0, w]
+            // by src.fLeft before subtracting the radius
+            {{kMax - 100, 0, kMax - 30, 10}, 20, {kMax - 120, -20, kMax - 10, 30}},
+            {{kMax - 10, 0, kMax, 10}, 20, SkIRect::MakeEmpty()},
+            {{kMin, 0, kMin + 10, 10}, 20, SkIRect::MakeEmpty()},
+            // Empty or inverted src builds nothing although no edge overflows
+            {{0, 0, 0, 10}, 2, SkIRect::MakeEmpty()},
+            {{0, 0, -5, 10}, 10, SkIRect::MakeEmpty()},
+    });
+    check_prepare_destination(reporter, cases);
+#ifndef SK_DEBUG
+    // A debug assert rejects a negative radius; release must still return an empty mask
+    const auto releaseOnlyCases = std::to_array<PrepareDestinationCase>({
+            {{0, 0, 10, 10}, -2, SkIRect::MakeEmpty()},
+    });
+    check_prepare_destination(reporter, releaseOnlyCases);
+#endif
+}
+
+// Public API path that hands PrepareDestination an empty src (inner-style emboss on a zero-width
+// rect), so PrepareDestination must reject an empty src instead of asserting on it
+DEF_TEST(EmbossFastBoundsZeroWidthRect, reporter) {
+    static constexpr SkEmbossMaskFilter::Light kLight = {{1, 1, 1}, 0, 127, 127};
+    SkPaint paint;
+    paint.setMaskFilter(SkEmbossMaskFilter::Make(2, kLight));
+    const SkRect src = SkRect::MakeLTRB(10, 10, 10, 50);
+    SkRect storage;
+    const SkRect& bounds = paint.computeFastBounds(src, &storage);
+    REPORTER_ASSERT(reporter,
+                    bounds == src,
+                    "got [%g %g %g %g]",
+                    bounds.fLeft,
+                    bounds.fTop,
+                    bounds.fRight,
+                    bounds.fBottom);
+}
