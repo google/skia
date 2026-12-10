@@ -9,6 +9,7 @@
 #include "include/core/SkTraceMemoryDump.h"
 #include "include/gpu/GpuTypes.h"
 #include "include/gpu/ganesh/GrDirectContext.h"
+#include "include/private/SkAssert.h"
 #include "include/private/SkDebug.h"
 #include "src/gpu/ganesh/GrDirectContextPriv.h"
 #include "src/gpu/ganesh/GrGpu.h"
@@ -16,6 +17,7 @@
 #include "src/gpu/ganesh/GrResourceCache.h"
 
 #include <atomic>
+#include <cstdint>
 
 static inline GrResourceCache* get_resource_cache(GrGpu* gpu) {
     SkASSERT(gpu);
@@ -118,7 +120,7 @@ bool GrGpuResource::hasNoCommandBufferUsages() const {
 SkString GrGpuResource::getResourceName() const {
     // Dump resource as "skia/gpu_resources/resource_#".
     SkString resourceName("skia/gpu_resources/resource_");
-    resourceName.appendU32(this->uniqueID().asUInt());
+    resourceName.appendU64(this->uniqueID().asUInt());
     return resourceName;
 }
 
@@ -207,14 +209,22 @@ void GrGpuResource::makeUnbudgeted() {
     }
 }
 
-uint32_t GrGpuResource::CreateUniqueID() {
-    static std::atomic<uint32_t> nextID{1};
-    uint32_t id;
-    do {
-        id = nextID.fetch_add(1, std::memory_order_relaxed);
-    } while (id == SK_InvalidUniqueID);
-    return id;
+static uint64_t advance_unique_id(uint64_t delta) {
+    static std::atomic<uint64_t> nextID{1};
+    const uint64_t prev = nextID.fetch_add(delta, std::memory_order_relaxed);
+    SkASSERT_RELEASE(prev != SK_InvalidUniqueID && prev <= UINT64_MAX - delta);
+    return prev;
 }
+
+uint64_t GrGpuResource::CreateUniqueID() {
+    return advance_unique_id(1);
+}
+
+#if defined(GPU_TEST_UTILS)
+void GrGpuResource::TestingOnly_AdvanceUniqueID(uint64_t delta) {
+    (void)advance_unique_id(delta);
+}
+#endif
 
 //////////////////////////////////////////////////////////////////////////////
 

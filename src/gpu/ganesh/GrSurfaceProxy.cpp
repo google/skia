@@ -12,6 +12,7 @@
 #include "include/core/SkPoint.h"
 #include "include/gpu/GpuTypes.h"
 #include "include/gpu/ganesh/GrRecordingContext.h"
+#include "include/private/SkTo.h"
 #include "src/gpu/SkBackingFit.h"
 #include "src/gpu/Swizzle.h"
 #include "src/gpu/ganesh/GrCaps.h"
@@ -29,6 +30,8 @@
 #include "src/gpu/ganesh/SurfaceContext.h"
 #include "src/gpu/ganesh/SurfaceFillContext.h"
 
+#include <cinttypes>
+#include <cstdint>
 #include <memory>
 
 #ifdef SK_DEBUG
@@ -394,10 +397,10 @@ GrInternalSurfaceFlags GrSurfaceProxy::testingOnly_getFlags() const {
 SkString GrSurfaceProxy::dump() const {
     SkString tmp;
 
-    tmp.appendf("proxyID: %u - surfaceID: %u",
+    tmp.appendf("proxyID: %" PRIu64 " - surfaceID: %" PRId64,
                 this->uniqueID().asUInt(),
-                this->peekSurface() ? this->peekSurface()->uniqueID().asUInt()
-                                    : -1);
+                this->peekSurface() ? SkToS64(this->peekSurface()->uniqueID().asUInt())
+                                    : int64_t{-1});
     return tmp;
 }
 

@@ -197,7 +197,7 @@ void GrAuditTrail::Op::toJson(SkJSONWriter& writer) const {
 
 void GrAuditTrail::OpNode::toJson(SkJSONWriter& writer) const {
     writer.beginObject();
-    writer.appendU32("ProxyID", fProxyUniqueID.asUInt());
+    writer.appendU64("ProxyID", fProxyUniqueID.asUInt());
     skrect_to_json(writer, "Bounds", fBounds);
     JsonifyTArray(writer, "Ops", fChildren);
     writer.endObject();
