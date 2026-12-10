@@ -15,6 +15,7 @@
 #include "include/core/SkFontParameters.h"
 #include "include/core/SkFontScanner.h"
 #include "include/core/SkFontStyle.h"
+#include "include/core/SkFontTypes.h"
 #include "include/core/SkPaint.h"
 #include "include/core/SkPoint.h"
 #include "include/core/SkRefCnt.h"
@@ -1573,4 +1574,45 @@ DEF_TEST_SCANNERS(SkTypefaceProxyCmapScannerParity, reporter) {
             REPORTER_ASSERT(reporter, makeCount == 2);
         }
     }
+}
+
+DEF_TEST_SCANNERS(SkTypeface_Make_AndroidSystem, reporter) {
+    REPORTER_ASSERT(reporter, SkTypeface_Make_AndroidSystem(nullptr, "sans-serif") == nullptr);
+
+    std::unique_ptr<SkStreamAsset> stream = GetResourceAsStream("fonts/Roboto-Regular.ttf");
+    if (!stream) {
+        ERRORF(reporter, "file missing: fonts/Roboto-Regular.ttf\n");
+        return;
+    }
+    sk_sp<SkTypeface> realTypeface = fs->MakeFromStream(std::move(stream), {});
+    REPORTER_ASSERT(reporter, realTypeface != nullptr);
+    if (!realTypeface) {
+        return;
+    }
+
+    // Empty family name returns the original typeface unchanged.
+    sk_sp<SkTypeface> unchanged = SkTypeface_Make_AndroidSystem(realTypeface, "");
+    REPORTER_ASSERT(reporter, unchanged.get() == realTypeface.get());
+
+    constexpr char kOverrideName[] = "91##fallback";
+    sk_sp<SkTypeface> wrapped = SkTypeface_Make_AndroidSystem(realTypeface, kOverrideName);
+    REPORTER_ASSERT(reporter, wrapped != nullptr);
+    if (!wrapped) {
+        return;
+    }
+
+    SkString familyName;
+    wrapped->getFamilyName(&familyName);
+    REPORTER_ASSERT(reporter, familyName.equals(kOverrideName),
+                    "expected '%s', got '%s'", kOverrideName, familyName.c_str());
+
+    SkFontDescriptor desc;
+    bool isLocal = true;
+    wrapped->getFontDescriptor(&desc, &isLocal);
+    REPORTER_ASSERT(reporter, desc.getFamilyName() &&
+                              strcmp(desc.getFamilyName(), kOverrideName) == 0);
+    REPORTER_ASSERT(reporter, !isLocal);
+
+    // Exercise onCreateScalerContext() through SkTypeface_proxy.
+    REPORTER_ASSERT(reporter, SkFont(wrapped).measureText("A", 1, SkTextEncoding::kUTF8) > 0);
 }

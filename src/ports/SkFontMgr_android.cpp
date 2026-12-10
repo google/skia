@@ -34,6 +34,7 @@
 #include <array>
 #include <limits>
 #include <memory>
+#include <string_view>
 
 using namespace skia_private;
 
@@ -660,4 +661,18 @@ sk_sp<SkFontMgr> SkFontMgr_New_Android(const SkFontMgr_Android_CustomFonts* cust
         }
     }
     return sk_make_sp<SkFontMgr_Android>(custom, std::move(scanner));
+}
+
+sk_sp<SkTypeface> SkTypeface_Make_AndroidSystem(sk_sp<SkTypeface> realTypeface,
+                                                std::string_view familyName) {
+    if (!realTypeface || familyName.empty()) {
+        return realTypeface;
+    }
+    // `realTypeface` must not be an `SkTypeface_proxy` (nested proxies abort
+    // in `onCreateScalerContextAsProxyTypeface()`).
+    const SkFontStyle style = realTypeface->fontStyle();
+    const bool isFixedPitch = realTypeface->isFixedPitch();
+    return SkTypeface_AndroidSystem::Make(
+            std::move(realTypeface), style, isFixedPitch, SkString(familyName),
+            /*resourceName=*/{}, /*lang=*/{}, kDefault_FontVariant);
 }
