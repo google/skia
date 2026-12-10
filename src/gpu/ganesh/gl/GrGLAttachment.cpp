@@ -23,13 +23,13 @@
 
 #define GL_ALLOC_CALL(call)                                   \
     [&] {                                                     \
-        if (gpu->glCaps().skipErrorChecks()) {               \
-            GR_GL_CALL(gpu->glInterface(), call);            \
+        if (gpu->glCaps().skipErrorChecks()) {                \
+            GR_GL_CALL(gpu->glInterface(), call);             \
             return static_cast<GrGLenum>(GR_GL_NO_ERROR);     \
         } else {                                              \
-            gpu->clearErrorsAndCheckForOOM();                \
-            GR_GL_CALL_NOERRCHECK(gpu->glInterface(), call); \
-            return gpu->getErrorAndCheckForOOM();            \
+            gpu->clearErrorsAndCheckForFatalError();          \
+            GR_GL_CALL_NOERRCHECK(gpu->glInterface(), call);  \
+            return gpu->getErrorAndCheckForFatalError();      \
         }                                                     \
     }()
 

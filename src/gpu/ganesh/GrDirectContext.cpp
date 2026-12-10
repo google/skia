@@ -512,8 +512,9 @@ bool GrDirectContext::submit(const GrSubmitInfo& info) {
         // GrGpu::disconnect() will invoke any pending fSubmittedProcs with false after the
         // context has been marked abandoned.
         this->priv().abandonOnError();
+        return false;
     }
-    return result;
+    return true;
 }
 
 GrDirectContext::FlushResult GrDirectContext::flush(const sk_sp<const SkImage>& image,
@@ -579,6 +580,9 @@ GrDirectContext::FlushResult GrDirectContext::flushAndSubmit(SkSurface* surface,
 void GrDirectContext::checkAsyncWorkCompletion() {
     if (fGpu) {
         fGpu->checkFinishedCallbacks();
+        if (fGpu->isDeviceLost() || fGpu->isOOMed() || fGpu->submitFailed()) {
+            this->priv().abandonOnError();
+        }
     }
 }
 

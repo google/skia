@@ -271,10 +271,13 @@ public:
     void checkFinishedCallbacks() override;
     void finishOutstandingGpuWork() override;
 
-    // Calls glGetError() until no errors are reported. Also looks for OOMs.
-    void clearErrorsAndCheckForOOM();
-    // Calls glGetError() once and returns the result. Also looks for an OOM.
-    GrGLenum getErrorAndCheckForOOM();
+    bool isDeviceLost() const override { return fDeviceIsLost; }
+
+    // Calls glGetError() until no errors are reported (or context lost). Also checks for OOM and
+    // context loss.
+    void clearErrorsAndCheckForFatalError();
+    // Calls glGetError() once and returns the result. Also checks for OOM and context loss.
+    GrGLenum getErrorAndCheckForFatalError();
 
     std::unique_ptr<GrSemaphore> prepareTextureForCrossContextUsage(GrTexture*) override;
 
@@ -898,6 +901,8 @@ private:
 
     bool fHasUnflushedQueries = false;
     void forcefullyFlushQueries();
+
+    bool fDeviceIsLost = false;
 
     SkDEBUGCODE(bool fIsExecutingCommandBuffer_DebugOnly = false;)
 

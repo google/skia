@@ -794,7 +794,7 @@ bool GrGpu::submitToGpu(const GrSubmitInfo& info) {
         uniformsBuffer->startSubmit(this);
     }
 
-    bool submitted = this->onSubmitToGpu(info);
+    bool submitted = this->onSubmitToGpu(info) && !this->isDeviceLost() && !this->isOOMed();
 
     if (submitted) {
         this->callSubmittedProcs(true);

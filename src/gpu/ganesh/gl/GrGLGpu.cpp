@@ -91,16 +91,16 @@ using namespace skia_private;
 #define GL_CALL(X) GR_GL_CALL(this->glInterface(), X)
 #define GL_CALL_RET(RET, X) GR_GL_CALL_RET(this->glInterface(), RET, X)
 
-#define GL_ALLOC_CALL(call)                                   \
-    [&] {                                                     \
-        if (this->glCaps().skipErrorChecks()) {               \
-            GR_GL_CALL(this->glInterface(), call);            \
-            return static_cast<GrGLenum>(GR_GL_NO_ERROR);     \
-        } else {                                              \
-            this->clearErrorsAndCheckForOOM();                \
-            GR_GL_CALL_NOERRCHECK(this->glInterface(), call); \
-            return this->getErrorAndCheckForOOM();            \
-        }                                                     \
+#define GL_ALLOC_CALL(call)                                    \
+    [&] {                                                      \
+        if (this->glCaps().skipErrorChecks()) {                \
+            GR_GL_CALL(this->glInterface(), call);             \
+            return static_cast<GrGLenum>(GR_GL_NO_ERROR);      \
+        } else {                                               \
+            this->clearErrorsAndCheckForFatalError();          \
+            GR_GL_CALL_NOERRCHECK(this->glInterface(), call);  \
+            return this->getErrorAndCheckForFatalError();      \
+        }                                                      \
     }()
 
 //#define USE_NSIGHT
@@ -453,7 +453,7 @@ GrGLGpu::GrGLGpu(std::unique_ptr<GrGLContext> ctx, GrDirectContext* dContext)
         , fFinishCallbacks(this) {
     SkASSERT(fGLContext);
     // Clear errors so we don't get confused whether we caused an error.
-    this->clearErrorsAndCheckForOOM();
+    this->clearErrorsAndCheckForFatalError();
     // Toss out any pre-existing OOM that was hanging around before we got started.
     this->checkAndResetOOMed();
 
@@ -2384,6 +2384,10 @@ bool GrGLGpu::readOrTransferPixelsFrom(GrSurface* surface,
                                        int rowWidthInPixels) {
     SkASSERT(surface);
 
+    if (this->isOOMed() || this->isDeviceLost()) {
+        return false;
+    }
+
     auto format = GrBackendFormats::AsGLFormat(surface->backendFormat());
     GrGLRenderTarget* renderTarget = static_cast<GrGLRenderTarget*>(surface->asRenderTarget());
     if (!renderTarget && !this->glCaps().isFormatRenderable(format, 1)) {
@@ -2417,13 +2421,40 @@ bool GrGLGpu::readOrTransferPixelsFrom(GrSurface* surface,
     }
     GL_CALL(PixelStorei(GR_GL_PACK_ALIGNMENT, 1));
 
-    GL_CALL(ReadPixels(rect.left(),
-                       rect.top(),
-                       rect.width(),
-                       rect.height(),
-                       externalFormat,
-                       externalType,
-                       offsetOrPtr));
+    bool readSucceeded = true;
+    if (!this->glCaps().skipErrorChecks()) {
+        // Drain pre-existing GL errors and check for OOM or context loss (e.g., from a dropped draw
+        // into the source surface) before issuing glReadPixels into caller memory or a transfer
+        // PBO.
+        this->clearErrorsAndCheckForFatalError();
+        if (this->isOOMed() || this->isDeviceLost()) {
+            readSucceeded = false;
+        } else {
+            GR_GL_CALL_NOERRCHECK(this->glInterface(),
+                                  ReadPixels(rect.left(),
+                                             rect.top(),
+                                             rect.width(),
+                                             rect.height(),
+                                             externalFormat,
+                                             externalType,
+                                             offsetOrPtr));
+            GrGLenum error = this->getErrorAndCheckForFatalError();
+            if (error != GR_GL_NO_ERROR) {
+                readSucceeded = false;
+                if (error != GR_GL_CONTEXT_LOST) {
+                    this->clearErrorsAndCheckForFatalError();
+                }
+            }
+        }
+    } else {
+        GL_CALL(ReadPixels(rect.left(),
+                           rect.top(),
+                           rect.width(),
+                           rect.height(),
+                           externalFormat,
+                           externalType,
+                           offsetOrPtr));
+    }
 
     if (rowWidthInPixels != rect.width()) {
         SkASSERT(this->glCaps().readPixelsRowBytesSupport());
@@ -2433,7 +2464,7 @@ bool GrGLGpu::readOrTransferPixelsFrom(GrSurface* surface,
     if (!renderTarget) {
         this->unbindSurfaceFBOForPixelOps(surface, 0, GR_GL_FRAMEBUFFER);
     }
-    return true;
+    return readSucceeded;
 }
 
 bool GrGLGpu::onReadPixels(GrSurface* surface,
@@ -4410,17 +4441,26 @@ void GrGLGpu::prepareSurfacesForBackendAccessAndStateUpdates(
 }
 
 bool GrGLGpu::onSubmitToGpu(const GrSubmitInfo& info) {
-    if (info.fSync == GrSyncCpu::kYes ||
-        (!fFinishCallbacks.empty() && !this->glCaps().fenceSyncSupport())) {
+    bool doSync = info.fSync == GrSyncCpu::kYes ||
+                  (!fFinishCallbacks.empty() && !this->glCaps().fenceSyncSupport());
+    if (doSync) {
         this->finishOutstandingGpuWork();
-        fFinishCallbacks.callAll(true);
     } else {
         this->flush();
-        // See if any previously inserted finish procs are good to go.
-        fFinishCallbacks.check();
     }
     if (!this->glCaps().skipErrorChecks()) {
-        this->clearErrorsAndCheckForOOM();
+        this->clearErrorsAndCheckForFatalError();
+    }
+    if (this->isOOMed() || this->isDeviceLost()) {
+        // Defer fFinishCallbacks to GrGLGpu::disconnect() so client callbacks observe
+        // GrDirectContext::abandoned() == true, matching fSubmittedProcs deferral in GrGpu.
+        return false;
+    }
+    if (doSync) {
+        fFinishCallbacks.callAll(true);
+    } else {
+        // See if any previously inserted finish procs are good to go.
+        fFinishCallbacks.check();
     }
     return true;
 }
@@ -4619,6 +4659,15 @@ uint64_t GrGLGpu::getTimerQueryResult(GrGLuint query) {
 }
 
 void GrGLGpu::checkFinishedCallbacks() {
+    if (this->isOOMed() || this->isDeviceLost() || this->submitFailed()) {
+        return;
+    }
+    if (!fFinishCallbacks.empty() && !this->glCaps().skipErrorChecks()) {
+        this->clearErrorsAndCheckForFatalError();
+        if (this->isOOMed() || this->isDeviceLost()) {
+            return;
+        }
+    }
     fFinishCallbacks.check();
 }
 
@@ -4626,19 +4675,29 @@ void GrGLGpu::finishOutstandingGpuWork() {
     GL_CALL(Finish());
 }
 
-void GrGLGpu::clearErrorsAndCheckForOOM() {
-    while (this->getErrorAndCheckForOOM() != GR_GL_NO_ERROR) {}
+void GrGLGpu::clearErrorsAndCheckForFatalError() {
+    while (true) {
+        GrGLenum error = this->getErrorAndCheckForFatalError();
+        if (error == GR_GL_NO_ERROR || error == GR_GL_CONTEXT_LOST) {
+            break;
+        }
+    }
 }
 
-GrGLenum GrGLGpu::getErrorAndCheckForOOM() {
+GrGLenum GrGLGpu::getErrorAndCheckForFatalError() {
 #if GR_GL_CHECK_ERROR
     if (this->glInterface()->checkAndResetOOMed()) {
         this->setOOMed();
+    }
+    if (this->glInterface()->checkAndResetContextLost()) {
+        fDeviceIsLost = true;
     }
 #endif
     GrGLenum error = this->fGLContext->glInterface()->fFunctions.fGetError();
     if (error == GR_GL_OUT_OF_MEMORY) {
         this->setOOMed();
+    } else if (error == GR_GL_CONTEXT_LOST) {
+        fDeviceIsLost = true;
     }
     return error;
 }

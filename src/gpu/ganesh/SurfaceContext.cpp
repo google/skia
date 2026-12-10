@@ -318,7 +318,7 @@ bool SurfaceContext::readPixels(GrDirectContext* dContext, GrPixmap dst, SkIPoin
                          supportedRead.fColorType,
                          readDst,
                          readRB)) {
-        if (gpu->submitFailed()) {
+        if (gpu->submitFailed() || gpu->isOOMed() || gpu->isDeviceLost()) {
             dContext->priv().abandonOnError();
         }
         return false;
@@ -654,7 +654,7 @@ void SurfaceContext::asyncRescaleAndReadPixels(GrDirectContext* dContext,
                                                RescaleMode rescaleMode,
                                                ReadPixelsCallback callback,
                                                ReadPixelsContext callbackContext) {
-    if (!dContext) {
+    if (!dContext || dContext->abandoned()) {
         callback(callbackContext, nullptr);
         return;
     }
@@ -851,7 +851,8 @@ void SurfaceContext::asyncReadPixels(GrDirectContext* dContext,
     SkASSERT(rect.fLeft >= 0 && rect.fRight <= this->width());
     SkASSERT(rect.fTop >= 0 && rect.fBottom <= this->height());
 
-    if (!dContext || this->asSurfaceProxy()->isProtected() == GrProtected::kYes) {
+    if (!dContext || dContext->abandoned() ||
+        this->asSurfaceProxy()->isProtected() == GrProtected::kYes) {
         callback(callbackContext, nullptr);
         return;
     }
@@ -919,7 +920,7 @@ void SurfaceContext::asyncRescaleAndReadPixelsYUV420(GrDirectContext* dContext,
     SkASSERT(!dstSize.isZero());
     SkASSERT((dstSize.width() % 2 == 0) && (dstSize.height() % 2 == 0));
 
-    if (!dContext) {
+    if (!dContext || dContext->abandoned()) {
         callback(callbackContext, nullptr);
         return;
     }
@@ -1457,7 +1458,7 @@ SurfaceContext::PixelTransferResult SurfaceContext::transferPixels(GrColorType d
     SkASSERT(rect.fLeft >= 0 && rect.fRight <= this->width());
     SkASSERT(rect.fTop >= 0 && rect.fBottom <= this->height());
     auto direct = fContext->asDirectContext();
-    if (!direct) {
+    if (!direct || direct->abandoned()) {
         return {};
     }
     auto rtProxy = this->asRenderTargetProxy();

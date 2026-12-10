@@ -177,7 +177,7 @@
 #define GR_GL_INVALID_VALUE                  0x0501
 #define GR_GL_INVALID_OPERATION              0x0502
 #define GR_GL_OUT_OF_MEMORY                  0x0505
-#define GR_GL_CONTEXT_LOST                   0x300E  // TODO(gman): What value?
+#define GR_GL_CONTEXT_LOST                   0x0507
 
 /* FrontFaceDirection */
 #define GR_GL_CW                             0x0900
