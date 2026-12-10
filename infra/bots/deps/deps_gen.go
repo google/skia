@@ -164,7 +164,7 @@ var deps = deps_parser.DepsEntries{
 	},
 	"chromium.googlesource.com/vulkan-deps": {
 		Id:      "chromium.googlesource.com/vulkan-deps",
-		Version: "013d5f4a6f27bd31be9023c8c203a0828c6bceb6",
+		Version: "a09407c3bbe8f3fee356aa8c23a8fcf814f14969",
 		Path:    "third_party/externals/vulkan-deps",
 	},
 	"chromium.googlesource.com/webm/libwebp": {
