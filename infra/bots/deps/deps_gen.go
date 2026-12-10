@@ -94,7 +94,7 @@ var deps = deps_parser.DepsEntries{
 	},
 	"chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Headers": {
 		Id:      "chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Headers",
-		Version: "fb7d5ab23313c09950e95d55d88366a2ce6f40c6",
+		Version: "7944ae8122329d77f6618b5984bd95335828eb1a",
 		Path:    "third_party/externals/spirv-headers",
 	},
 	"chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Tools": {
@@ -164,7 +164,7 @@ var deps = deps_parser.DepsEntries{
 	},
 	"chromium.googlesource.com/vulkan-deps": {
 		Id:      "chromium.googlesource.com/vulkan-deps",
-		Version: "5f88aa6e47714abaa44ff9b9099d19638ad8f1bf",
+		Version: "013d5f4a6f27bd31be9023c8c203a0828c6bceb6",
 		Path:    "third_party/externals/vulkan-deps",
 	},
 	"chromium.googlesource.com/webm/libwebp": {
