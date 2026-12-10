@@ -10,6 +10,7 @@
 #include "include/core/SkTypes.h"
 #include "include/gpu/GpuTypes.h"
 #include "include/gpu/ganesh/GrDirectContext.h"
+#include "include/private/SkTo.h"
 #include "include/private/gpu/ganesh/GrTypesPriv.h"
 #include "src/gpu/ganesh/GrCaps.h"
 #include "src/gpu/ganesh/GrDirectContextPriv.h"
@@ -20,7 +21,9 @@
 #include "src/gpu/ganesh/GrSurfaceProxyPriv.h"
 #include "src/gpu/ganesh/GrTexture.h"  // IWYU pragma: keep
 
+#include <cinttypes>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <utility>
 
@@ -83,7 +86,7 @@ void GrResourceAllocator::addInterval(GrSurfaceProxy* proxy, unsigned int start,
         }
         return;
     }
-    uint32_t proxyID = proxy->uniqueID().asUInt();
+    const uint64_t proxyID = proxy->uniqueID().asUInt();
     if (Interval** intvlPtr = fIntvlHash.find(proxyID)) {
         // Revise the interval for an existing use
         Interval* intvl = *intvlPtr;
@@ -382,9 +385,9 @@ bool GrResourceAllocator::planAssignment() {
 
         Register* r = this->findOrCreateRegisterFor(cur->proxy());
 #if GR_ALLOCATION_SPEW
-        SkDebugf("Assigning register %d to %d\n",
-             r->uniqueID(),
-             cur->proxy()->uniqueID().asUInt());
+        SkDebugf("Assigning register %u to %" PRIu64 "\n",
+                 r->uniqueID(),
+                 cur->proxy()->uniqueID().asUInt());
 #endif
         SkASSERT(!cur->proxy()->peekSurface());
         cur->setRegister(r);
@@ -471,9 +474,11 @@ void GrResourceAllocator::dumpIntervals() {
     unsigned int min = std::numeric_limits<unsigned int>::max();
     unsigned int max = 0;
     for(const Interval* cur = fIntvlList.peekHead(); cur; cur = cur->next()) {
-        SkDebugf("{ %3d,%3d }: [%2d, %2d] - refProxys:%d surfaceRefs:%d\n",
+        SkDebugf("{ %3" PRIu64 ",%3" PRId64 " }: [%2u, %2u] - refProxys:%d surfaceRefs:%d\n",
                  cur->proxy()->uniqueID().asUInt(),
-                 cur->proxy()->isInstantiated() ? cur->proxy()->underlyingUniqueID().asUInt() : -1,
+                 cur->proxy()->isInstantiated()
+                         ? SkToS64(cur->proxy()->underlyingUniqueID().asUInt())
+                         : int64_t{-1},
                  cur->start(),
                  cur->end(),
                  cur->proxy()->priv().getProxyRefCnt(),
@@ -484,9 +489,11 @@ void GrResourceAllocator::dumpIntervals() {
 
     // Draw a graph of the useage intervals
     for(const Interval* cur = fIntvlList.peekHead(); cur; cur = cur->next()) {
-        SkDebugf("{ %3d,%3d }: ",
+        SkDebugf("{ %3" PRIu64 ",%3" PRId64 " }: ",
                  cur->proxy()->uniqueID().asUInt(),
-                 cur->proxy()->isInstantiated() ? cur->proxy()->underlyingUniqueID().asUInt() : -1);
+                 cur->proxy()->isInstantiated()
+                         ? SkToS64(cur->proxy()->underlyingUniqueID().asUInt())
+                         : int64_t{-1});
         for (unsigned int i = min; i <= max; ++i) {
             if (i >= cur->start() && i <= cur->end()) {
                 SkDebugf("x");

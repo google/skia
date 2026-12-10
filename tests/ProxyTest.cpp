@@ -7,25 +7,34 @@
 
 // This is a GPU-backend specific test.
 
+#include "include/core/SkCanvas.h"
+#include "include/core/SkColor.h"
 #include "include/core/SkColorType.h"
+#include "include/core/SkImageInfo.h"
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkSize.h"
+#include "include/core/SkSurface.h"
 #include "include/core/SkTypes.h"
 #include "include/gpu/GpuTypes.h"
 #include "include/gpu/ganesh/GrBackendSurface.h"
 #include "include/gpu/ganesh/GrDirectContext.h"
 #include "include/gpu/ganesh/GrTypes.h"
+#include "include/gpu/ganesh/SkSurfaceGanesh.h"
 #include "include/gpu/ganesh/gl/GrGLTypes.h"
 #include "include/private/SkTo.h"
 #include "include/private/gpu/ganesh/GrTypesPriv.h"
 #include "src/gpu/RefCntedCallback.h"
 #include "src/gpu/SkBackingFit.h"
+#include "src/gpu/ganesh/GrCanvas.h"
 #include "src/gpu/ganesh/GrCaps.h"
 #include "src/gpu/ganesh/GrDirectContextPriv.h"
+#include "src/gpu/ganesh/GrDrawingManager.h"
 #include "src/gpu/ganesh/GrGpu.h"
+#include "src/gpu/ganesh/GrGpuResource.h"
 #include "src/gpu/ganesh/GrProxyProvider.h"
 #include "src/gpu/ganesh/GrRenderTarget.h"
 #include "src/gpu/ganesh/GrRenderTargetProxy.h"
+#include "src/gpu/ganesh/GrRenderTask.h"
 #include "src/gpu/ganesh/GrResourceProvider.h"
 #include "src/gpu/ganesh/GrSurfaceProxy.h"
 #include "src/gpu/ganesh/GrTexture.h"
@@ -38,6 +47,7 @@
 #include "include/gpu/ganesh/gl/GrGLBackendSurface.h"
 #endif
 
+#include <cstdint>
 #include <initializer_list>
 
 struct GrContextOptions;
@@ -423,4 +433,48 @@ DEF_GANESH_TEST_FOR_RENDERING_CONTEXTS(ZeroSizedProxyTest,
             }
         }
     }
+}
+
+DEF_GANESH_TEST_FOR_RENDERING_CONTEXTS(ProxyUniqueIDWraparound,
+                                       reporter,
+                                       ctxInfo,
+                                       CtsEnforcement::kNextRelease) {
+    GrDirectContext* dContext = ctxInfo.directContext();
+    GrDrawingManager* drawingMgr = dContext->priv().drawingManager();
+    const SkImageInfo info =
+            SkImageInfo::Make(16, 16, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
+
+    sk_sp<SkSurface> surfaceA = SkSurfaces::RenderTarget(dContext, skgpu::Budgeted::kNo, info);
+    if (!surfaceA) {
+        ERRORF(reporter, "Could not create render target surface");
+        return;
+    }
+    GrRenderTargetProxy* proxyA = skgpu::ganesh::TopDeviceTargetProxy(surfaceA->getCanvas());
+    const uint64_t idA = proxyA->uniqueID().asUInt();
+
+    // Advance the ID counter by 2^32 so proxyB's ID shares its low 32 bits with idA.
+    const uint64_t targetID = idA + (uint64_t{1} << 32);
+    const uint64_t nextID = GrGpuResource::CreateUniqueID() + 1;
+    REPORTER_ASSERT(reporter, nextID <= targetID);
+    GrGpuResource::TestingOnly_AdvanceUniqueID(targetID - nextID);
+
+    sk_sp<SkSurface> surfaceB = SkSurfaces::RenderTarget(dContext, skgpu::Budgeted::kNo, info);
+    if (!surfaceB) {
+        ERRORF(reporter, "Could not create render target surface");
+        return;
+    }
+    GrRenderTargetProxy* proxyB = skgpu::ganesh::TopDeviceTargetProxy(surfaceB->getCanvas());
+    REPORTER_ASSERT(reporter, proxyB->uniqueID().asUInt() == targetID);
+    REPORTER_ASSERT(reporter, proxyA->uniqueID() != proxyB->uniqueID());
+
+    // Each proxy should keep tracking its own render task.
+    surfaceA->getCanvas()->clear(SK_ColorRED);
+    surfaceB->getCanvas()->clear(SK_ColorBLUE);
+    const GrRenderTask* taskA = drawingMgr->getLastRenderTask(proxyA);
+    const GrRenderTask* taskB = drawingMgr->getLastRenderTask(proxyB);
+    REPORTER_ASSERT(reporter, taskA && taskB && taskA != taskB);
+    REPORTER_ASSERT(reporter, taskA && taskA->target(0) == proxyA);
+    REPORTER_ASSERT(reporter, taskB && taskB->target(0) == proxyB);
+
+    dContext->flushAndSubmit();
 }

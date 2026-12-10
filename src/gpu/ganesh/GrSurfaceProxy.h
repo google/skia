@@ -24,6 +24,7 @@
 #include "src/gpu/ganesh/GrSurface.h"
 
 #include <atomic>
+#include <cinttypes>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -178,7 +179,7 @@ public:
     class UniqueID {
     public:
         static UniqueID InvalidID() {
-            return UniqueID(uint32_t(SK_InvalidUniqueID));
+            return UniqueID(uint64_t(SK_InvalidUniqueID));
         }
 
         // wrapped
@@ -186,7 +187,7 @@ public:
         // deferred and lazy-callback
         UniqueID() : fID(GrGpuResource::CreateUniqueID()) { }
 
-        uint32_t asUInt() const { return fID; }
+        uint64_t asUInt() const { return fID; }
 
         bool operator==(const UniqueID& other) const {
             return fID == other.fID;
@@ -199,9 +200,9 @@ public:
         bool isInvalid() const { return SK_InvalidUniqueID == fID; }
 
     private:
-        explicit UniqueID(uint32_t id) : fID(id) {}
+        explicit UniqueID(uint64_t id) : fID(id) {}
 
-        uint32_t fID;
+        uint64_t fID;
     };
 
     /*
@@ -368,7 +369,8 @@ public:
 #ifdef SK_DEBUG
     void validate(GrContext_Base*) const;
     SkString getDebugName() {
-        return fDebugName.isEmpty() ? SkStringPrintf("%u", this->uniqueID().asUInt()) : fDebugName;
+        return fDebugName.isEmpty() ? SkStringPrintf("%" PRIu64, this->uniqueID().asUInt())
+                                    : fDebugName;
     }
     void setDebugName(SkString name) { fDebugName = std::move(name); }
 #endif

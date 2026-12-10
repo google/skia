@@ -166,9 +166,9 @@ public:
     public:
         UniqueID() = default;
 
-        explicit UniqueID(uint32_t id) : fID(id) {}
+        explicit UniqueID(uint64_t id) : fID(id) {}
 
-        uint32_t asUInt() const { return fID; }
+        uint64_t asUInt() const { return fID; }
 
         bool operator==(const UniqueID& other) const { return fID == other.fID; }
         bool operator!=(const UniqueID& other) const { return !(*this == other); }
@@ -177,7 +177,7 @@ public:
         bool isInvalid() const { return  fID == SK_InvalidUniqueID; }
 
     protected:
-        uint32_t fID = SK_InvalidUniqueID;
+        uint64_t fID = SK_InvalidUniqueID;
     };
 
     /**
@@ -234,7 +234,12 @@ public:
      */
     virtual const char* getResourceType() const = 0;
 
-    static uint32_t CreateUniqueID();
+    static uint64_t CreateUniqueID();
+
+#if defined(GPU_TEST_UTILS)
+    // Advances the counter used by CreateUniqueID() by 'delta', e.g. to test ID aliasing.
+    static void TestingOnly_AdvanceUniqueID(uint64_t delta);
+#endif
 
     virtual const GrSurface* asSurface() const { return nullptr; }
 
