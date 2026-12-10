@@ -12,6 +12,7 @@
 #include "include/core/SkSpan.h"
 #include "include/core/SkString.h"
 #include "include/core/SkTypes.h"
+#include "include/private/SkMutex.h"
 #include "include/private/SkOnce.h"
 #include "include/private/SkTArray.h"
 #include "include/private/SkTemplates.h"
@@ -28,6 +29,7 @@
 #include "src/core/SkBitmaskEnum.h"
 #include "src/core/SkTHash.h"
 
+#include <atomic>
 #include <memory>
 #include <string>
 #include <vector>
@@ -184,6 +186,8 @@ public:
         if (fState > kIndexed) {
             fState = kIndexed;
         }
+        // Otherwise layout() at the old width would keep the stale empty result
+        fEmptyLaidOut = false;
     }
 
     int32_t unresolvedGlyphs() override;
@@ -258,6 +262,12 @@ private:
     friend class TextLine;
 
     void computeEmptyMetrics();
+    // Builds the text blobs of every line once per layout. Safe to call from several threads
+    // after layout(); paint() and visit() call it before reading fTextBlobCache
+    void ensureTextBlobs();
+    // Lines keep the paints in their text blobs and background flags; makes the next paint()
+    // rebuild them from the styles
+    void resetLinePaints();
 
     // Input
     skia_private::TArray<StyleBlock<SkScalar>> fLetterSpaceStyles;
@@ -289,6 +299,13 @@ private:
     std::shared_ptr<std::unordered_set<SkUnichar>> fUnresolvedCodepoints;
 
     skia_private::TArray<TextLine, false> fLines;   // kFormatted   (cached: width, max lines, ellipsis, text align)
+    // Guards the caches that reads fill lazily after layout() (line text blobs, fWords). A flag is
+    // stored with release once its cache is complete, so acquire readers may skip the lock. Code
+    // that rebuilds the lines or words, or drops line text blobs, clears the flag; relaxed stores
+    // suffice there because mutating calls already need external synchronization
+    SkMutex fLazyCacheMutex;
+    std::atomic<bool> fTextBlobsReady{false};  // Every line in fLines has its text blobs
+    std::atomic<bool> fWordsReady{false};      // fWords is final for fText
 
     // The shaped ellipsis for each run and style block where an ellipsis was placed. It depends
     // only on fRuns and the blocks, so layouts at other widths reuse it.
@@ -313,6 +330,9 @@ private:
     bool fHasLineBreaks;
     bool fHasWhitespacesInside;
     bool fHasDefaultIgnorables;
+    // Empty text was laid out at fOldWidth. That path stops before kFormatted, so layout() needs
+    // this flag to return early on the same width instead of resetting the paragraph again
+    bool fEmptyLaidOut;
     TextIndex fTrailingSpaces;
 };
 }  // namespace textlayout

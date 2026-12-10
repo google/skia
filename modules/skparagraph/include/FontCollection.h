@@ -24,6 +24,8 @@ public:
 
     size_t getFontManagersCount() const;
 
+    // Configure font managers and fallback before sharing this FontCollection across threads;
+    // concurrent lookup and paragraph layout are thread-safe once configuration is settled
     void setAssetFontManager(sk_sp<SkFontMgr> fontManager);
     void setDynamicFontManager(sk_sp<SkFontMgr> fontManager);
     void setTestFontManager(sk_sp<SkFontMgr> fontManager);

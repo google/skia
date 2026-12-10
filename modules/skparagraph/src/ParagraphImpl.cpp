@@ -92,8 +92,8 @@ ParagraphImpl::ParagraphImpl(const SkString& text,
         , fHasLineBreaks(false)
         , fHasWhitespacesInside(false)
         , fHasDefaultIgnorables(false)
-        , fTrailingSpaces(0)
-{
+        , fEmptyLaidOut(false)
+        , fTrailingSpaces(0) {
     SkASSERT(fUnicode);
 }
 
@@ -149,6 +149,13 @@ void ParagraphImpl::layout(SkScalar rawWidth) {
         floorWidth = SkScalarFloorToScalar(floorWidth);
     }
 
+    bool sameWidth = floorWidth == fOldWidth || (SkIsNaN(floorWidth) && SkIsNaN(fOldWidth));
+    if ((fState == kFormatted || fEmptyLaidOut) && sameWidth) {
+        // Same width, NaN included: return before any state change. The single-line branch below
+        // would drop to kShaped and rebuild fLines while other threads read or paint them
+        return;
+    }
+
     if ((!SkIsFinite(rawWidth) || fLongestLine <= floorWidth) &&
         fState >= kLineBroken &&
          fLines.size() == 1 && fLines.front().ellipsis() == nullptr) {
@@ -164,6 +171,8 @@ void ParagraphImpl::layout(SkScalar rawWidth) {
     }
 
     if (fState < kShaped) {
+        // Set again only if shaping below yields no runs
+        fEmptyLaidOut = false;
         this->fShapedEllipses.clear();
         // Check if we have the text in the cache and don't need to shape it again
         if (!fFontCollection->getParagraphCache()->findParagraph(this)) {
@@ -184,6 +193,8 @@ void ParagraphImpl::layout(SkScalar rawWidth) {
                 this->resolveStrut();
                 this->computeEmptyMetrics();
                 this->fLines.clear();
+                // Lines from an earlier non-empty layout are gone; drop their ready flag too
+                fTextBlobsReady.store(false, std::memory_order_relaxed);
 
                 // Set the important values that are not zero
                 fWidth = floorWidth;
@@ -199,6 +210,9 @@ void ParagraphImpl::layout(SkScalar rawWidth) {
                 fMaxIntrinsicWidth = 0;
                 this->fOldWidth = floorWidth;
                 this->fOldHeight = this->fHeight;
+                // fState stays below kShaped here; this flag lets the next layout() at the same
+                // width return early
+                fEmptyLaidOut = true;
 
                 return;
             } else {
@@ -255,9 +269,25 @@ void ParagraphImpl::paint(SkCanvas* canvas, SkScalar x, SkScalar y) {
 }
 
 void ParagraphImpl::paint(ParagraphPainter* painter, SkScalar x, SkScalar y) {
+    this->ensureTextBlobs();
     for (auto& line : fLines) {
         line.paint(painter, x, y);
     }
+}
+
+void ParagraphImpl::ensureTextBlobs() {
+    if (fTextBlobsReady.load(std::memory_order_acquire)) {
+        return;
+    }
+    SkAutoMutexExclusive lock(fLazyCacheMutex);
+    // Another thread may have built the blobs while this one waited for the lock
+    if (fTextBlobsReady.load(std::memory_order_relaxed)) {
+        return;
+    }
+    for (auto& line : fLines) {
+        line.ensureTextBlobCachePopulated();
+    }
+    fTextBlobsReady.store(true, std::memory_order_release);
 }
 
 void ParagraphImpl::resetContext() {
@@ -721,6 +751,8 @@ bool ParagraphImpl::shapeTextIntoEndlessLine() {
 }
 
 void ParagraphImpl::breakShapedTextIntoLines(SkScalar maxWidth) {
+    // Both branches below add new lines without text blobs, including the single-line fast path
+    fTextBlobsReady.store(false, std::memory_order_relaxed);
 
     if (!fHasLineBreaks &&
         !fHasWhitespacesInside &&
@@ -1052,10 +1084,17 @@ PositionWithAffinity ParagraphImpl::getGlyphPositionAtCoordinate(SkScalar dx, Sk
 // the glyph at index offset.
 // By "glyph" they mean a character index - indicated by Minikin's code
 SkRange<size_t> ParagraphImpl::getWordBoundary(unsigned offset) {
-
-    if (fWords.empty()) {
-        if (!fUnicode->getWords(fText.c_str(), fText.size(), nullptr, &fWords)) {
-            return {0, 0 };
+    // Mutex + flag rather than SkOnce because ParagraphCache::updateTo overwrites fWords.
+    // fWords may already come from the cache; the flag stays clear when getWords fails, so the
+    // next call retries. fText never changes, so nothing clears the flag after it is set
+    if (!fWordsReady.load(std::memory_order_acquire)) {
+        SkAutoMutexExclusive lock(fLazyCacheMutex);
+        if (!fWordsReady.load(std::memory_order_relaxed)) {
+            if (fWords.empty() &&
+                !fUnicode->getWords(fText.c_str(), fText.size(), nullptr, &fWords)) {
+                return {0, 0};
+            }
+            fWordsReady.store(true, std::memory_order_release);
         }
     }
 
@@ -1144,10 +1183,13 @@ void ParagraphImpl::setState(InternalState state) {
 
         case kShaped:
             fLines.clear();
+            fTextBlobsReady.store(false, std::memory_order_relaxed);
             [[fallthrough]];
 
         case kLineBroken:
             fPicture = nullptr;
+            // Any step back from the laid-out state also voids an empty layout
+            fEmptyLaidOut = false;
             [[fallthrough]];
 
         default:
@@ -1236,6 +1278,8 @@ void ParagraphImpl::updateFontSize(size_t from, size_t to, SkScalar fontSize) {
   }
 
   fState = std::min(fState, kIndexed);
+  // An empty paragraph must reshape too: its height comes from the font size
+  fEmptyLaidOut = false;
   fOldWidth = 0;
   fOldHeight = 0;
 }
@@ -1245,6 +1289,9 @@ void ParagraphImpl::updateTextAlign(TextAlign textAlign) {
 
     if (fState >= kLineBroken) {
         fState = kLineBroken;
+        // Relayout at the same width only reformats the lines: drop the blobs built at the
+        // old offsets so the next paint rebuilds them
+        this->resetLinePaints();
     }
 }
 
@@ -1257,6 +1304,7 @@ void ParagraphImpl::updateForegroundPaint(size_t from, size_t to, SkPaint paint)
     for (auto& textStyle : fTextStyles) {
         textStyle.fStyle.setForegroundColor(paint);
     }
+    this->resetLinePaints();
 }
 
 void ParagraphImpl::updateBackgroundPaint(size_t from, size_t to, SkPaint paint) {
@@ -1268,6 +1316,14 @@ void ParagraphImpl::updateBackgroundPaint(size_t from, size_t to, SkPaint paint)
     for (auto& textStyle : fTextStyles) {
         textStyle.fStyle.setBackgroundColor(paint);
     }
+    this->resetLinePaints();
+}
+
+void ParagraphImpl::resetLinePaints() {
+    for (auto& line : fLines) {
+        line.resetPaint();
+    }
+    fTextBlobsReady.store(false, std::memory_order_relaxed);
 }
 
 TArray<TextIndex> ParagraphImpl::countSurroundingGraphemes(TextRange textRange) const {
@@ -1327,9 +1383,9 @@ void ParagraphImpl::ensureUTF16Mapping() {
 }
 
 void ParagraphImpl::visit(const Visitor& visitor) {
+    this->ensureTextBlobs();
     int lineNumber = 0;
     for (auto& line : fLines) {
-        line.ensureTextBlobCachePopulated();
         for (auto& rec : line.fTextBlobCache) {
             if (rec.fBlob == nullptr) {
                 continue;

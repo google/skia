@@ -113,6 +113,9 @@ public:
     void paint(ParagraphPainter* painter, SkScalar x, SkScalar y);
     void visit(SkScalar x, SkScalar y);
     void ensureTextBlobCachePopulated();
+    // Drops the text blobs and rereads the style flags, so the next paint() uses the current
+    // paints of the styles
+    void resetPaint();
 
     // Keep cold ellipsis shaping out of line so LTO does not bloat ParagraphImpl::layout
     SK_NEVER_INLINE void createEllipsis(SkScalar maxWidth, const SkString& ellipsis, bool ltr);

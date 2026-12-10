@@ -1,4 +1,5 @@
 // Copyright 2019 Google LLC
+#include <atomic>
 #include <memory>
 
 #include "modules/skparagraph/include/FontArguments.h"
@@ -43,7 +44,7 @@ struct ParagraphCache::Cache {
     static const int kMaxEntries = 128;
 
     SkLRUCache<ParagraphCacheKey, std::unique_ptr<Entry>, KeyHash> fLRUCacheMap;
-    bool fCacheIsOn;
+    std::atomic<bool> fCacheIsOn;
     ParagraphCacheValue* fLastCachedValue;
 
 #ifdef PARAGRAPH_CACHE_STATS
@@ -322,8 +323,13 @@ ParagraphCache::ParagraphCache()
 
 ParagraphCache::~ParagraphCache() { }
 
-void ParagraphCache::turnOn(bool value) { fCache->fCacheIsOn = value; }
-int ParagraphCache::count() { return fCache->fLRUCacheMap.count(); }
+void ParagraphCache::turnOn(bool value) {
+    fCache->fCacheIsOn.store(value, std::memory_order_relaxed);
+}
+int ParagraphCache::count() const {
+    SkAutoMutexExclusive lock(fParagraphMutex);
+    return fCache->fLRUCacheMap.count();
+}
 
 void ParagraphCache::updateTo(ParagraphImpl* paragraph, const Entry* entry) {
 
@@ -335,6 +341,7 @@ void ParagraphCache::updateTo(ParagraphImpl* paragraph, const Entry* entry) {
     paragraph->fClustersIndexFromCodeUnit = entry->fValue->fClustersIndexFromCodeUnit;
     paragraph->fCodeUnitProperties = entry->fValue->fCodeUnitProperties;
     paragraph->fWords = entry->fValue->fWords;
+    paragraph->fWordsReady.store(false, std::memory_order_relaxed);
     paragraph->fBidiRegions = entry->fValue->fBidiRegions;
     paragraph->fHasLineBreaks = entry->fValue->fHasLineBreaks;
     paragraph->fHasWhitespacesInside = entry->fValue->fHasWhitespacesInside;
@@ -347,6 +354,7 @@ void ParagraphCache::updateTo(ParagraphImpl* paragraph, const Entry* entry) {
 }
 
 void ParagraphCache::printStatistics() {
+    SkAutoMutexExclusive lock(fParagraphMutex);
     fCache->printStatistics();
 }
 
@@ -366,13 +374,13 @@ void ParagraphCache::reset() {
 }
 
 bool ParagraphCache::findParagraph(ParagraphImpl* paragraph) {
-    if (!fCache->fCacheIsOn) {
+    if (!fCache->fCacheIsOn.load(std::memory_order_relaxed)) {
         return false;
     }
+    SkAutoMutexExclusive lock(fParagraphMutex);
 #ifdef PARAGRAPH_CACHE_STATS
     ++fCache->fTotalRequests;
 #endif
-    SkAutoMutexExclusive lock(fParagraphMutex);
     ParagraphCacheKey key(paragraph);
     std::unique_ptr<Entry>* entry = fCache->fLRUCacheMap.find(key);
 
@@ -390,13 +398,13 @@ bool ParagraphCache::findParagraph(ParagraphImpl* paragraph) {
 }
 
 bool ParagraphCache::updateParagraph(ParagraphImpl* paragraph) {
-    if (!fCache->fCacheIsOn) {
+    if (!fCache->fCacheIsOn.load(std::memory_order_relaxed)) {
         return false;
     }
+    SkAutoMutexExclusive lock(fParagraphMutex);
 #ifdef PARAGRAPH_CACHE_STATS
     ++fCache->fTotalRequests;
 #endif
-    SkAutoMutexExclusive lock(fParagraphMutex);
 
     ParagraphCacheKey key(paragraph);
     std::unique_ptr<Entry>* entry = fCache->fLRUCacheMap.find(key);

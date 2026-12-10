@@ -4,6 +4,8 @@
  * Use of this source code is governed by a BSD-style license that can be
  * found in the LICENSE file.
  */
+#include "include/core/SkBitmap.h"
+#include "include/core/SkCanvas.h"
 #include "include/core/SkColor.h"
 #include "include/core/SkFontArguments.h"
 #include "include/core/SkFontMgr.h"
@@ -29,6 +31,8 @@
 #include "tools/fonts/FontToolUtils.h"
 
 #include <string.h>
+#include <array>
+#include <atomic>
 #include <chrono>
 #include <limits>
 #include <memory>
@@ -552,14 +556,267 @@ UNIX_ONLY_TEST(SkParagraph_GetRectsForRangeConcurrently, reporter) {
     }
 }
 
+namespace {
+
+constexpr SkScalar kSharedWidth = 200;
+constexpr unsigned kWordOffset = 7;
+constexpr const char* kLongText = "The quick brown fox jumps over the lazy dog and runs far away";
+
+sk_sp<FontCollection> make_test_fonts() {
+    auto fonts = sk_make_sp<FontCollection>();
+    fonts->setDefaultFontManager(ToolUtils::TestFontMgr());
+    return fonts;
+}
+
+std::unique_ptr<Paragraph> make_paragraph(sk_sp<FontCollection> fonts,
+                                          const char* text,
+                                          size_t maxLines,
+                                          SkScalar width,
+                                          SkScalar fontSize = 20,
+                                          TextAlign align = TextAlign::kLeft) {
+    TextStyle textStyle;
+    textStyle.setFontSize(fontSize);
+    textStyle.setColor(SK_ColorBLACK);
+    ParagraphStyle paragraphStyle;
+    paragraphStyle.setTextStyle(textStyle);
+    paragraphStyle.setTextAlign(align);
+    if (maxLines != 0) {
+        paragraphStyle.setMaxLines(maxLines);
+        paragraphStyle.setEllipsis(u"\u2026");
+    }
+    ParagraphBuilderImpl builder(paragraphStyle, std::move(fonts), get_unicode());
+    builder.pushStyle(textStyle);
+    builder.addText(text);
+    auto paragraph = builder.Build();
+    paragraph->layout(width);
+    return paragraph;
+}
+
+// Paints into the caller's bitmap so threads reuse one allocation per thread
+void draw(Paragraph* paragraph, SkBitmap* bitmap) {
+    SkCanvas canvas(*bitmap);
+    canvas.clear(SK_ColorWHITE);
+    paragraph->paint(&canvas, 0, 0);
+}
+
+// Lines whose vertical band in the bitmap has at least one pure red pixel
+size_t count_red_lines(const std::vector<LineMetrics>& lines, const SkBitmap& bitmap) {
+    size_t redLines = 0;
+    for (const LineMetrics& line : lines) {
+        int top = std::max(SkScalarFloorToInt(line.fBaseline - line.fAscent), 0);
+        int bottom = std::min(SkScalarCeilToInt(line.fBaseline + line.fDescent), bitmap.height());
+        bool red = false;
+        for (int y = top; y < bottom && !red; ++y) {
+            for (int x = 0; x < bitmap.width() && !red; ++x) {
+                red = bitmap.getColor(x, y) == SK_ColorRED;
+            }
+        }
+        redLines += red ? 1 : 0;
+    }
+    return redLines;
+}
+
+int visit_glyphs(Paragraph* paragraph) {
+    int glyphs = 0;
+    paragraph->visit(
+            [&](int, const Paragraph::VisitorInfo* info) { glyphs += info ? info->count : 0; });
+    return glyphs;
+}
+
+// Results of every call the change allows from concurrent readers
+struct Snapshot {
+    SkBitmap pixels;
+    int glyphs = 0;
+    SkRange<size_t> word;
+    std::vector<SkRect> boxes;
+    std::vector<double> lineMetrics;
+    int32_t hitPosition = 0;
+    int32_t unresolved = 0;
+};
+
+void take_snapshot(Paragraph* paragraph, size_t textSize, Snapshot* out) {
+    draw(paragraph, &out->pixels);
+    out->glyphs = visit_glyphs(paragraph);
+    out->word = paragraph->getWordBoundary(kWordOffset);
+    out->boxes.clear();
+    for (const TextBox& box : paragraph->getRectsForRange(
+                 0, textSize, RectHeightStyle::kTight, RectWidthStyle::kTight)) {
+        out->boxes.push_back(box.rect);
+    }
+    for (const TextBox& box : paragraph->getRectsForPlaceholders()) {
+        out->boxes.push_back(box.rect);
+    }
+    std::vector<LineMetrics> lines;
+    paragraph->getLineMetrics(lines);
+    out->lineMetrics.clear();
+    for (const LineMetrics& line : lines) {
+        out->lineMetrics.insert(out->lineMetrics.end(),
+                                {double(line.fStartIndex),
+                                 double(line.fEndIndex),
+                                 line.fBaseline,
+                                 line.fWidth,
+                                 line.fHeight});
+    }
+    out->hitPosition = paragraph->getGlyphPositionAtCoordinate(kSharedWidth / 2, 10).position;
+    out->unresolved = paragraph->unresolvedGlyphs();
+}
+
+// Returns the first field that differs, or nullptr
+const char* snapshot_diff(const Snapshot& a, const Snapshot& b) {
+    if (a.pixels.computeByteSize() != b.pixels.computeByteSize() ||
+        memcmp(a.pixels.getPixels(), b.pixels.getPixels(), a.pixels.computeByteSize()) != 0) {
+        return "pixels";
+    }
+    if (a.glyphs != b.glyphs) {
+        return "visit glyphs";
+    }
+    if (!(a.word == b.word)) {
+        return "word boundary";
+    }
+    if (a.boxes != b.boxes) {
+        return "boxes";
+    }
+    if (a.lineMetrics != b.lineMetrics) {
+        return "line metrics";
+    }
+    if (a.hitPosition != b.hitPosition) {
+        return "glyph position";
+    }
+    if (a.unresolved != b.unresolved) {
+        return "unresolved glyphs";
+    }
+    return nullptr;
+}
+
+enum class Shape { kOneLine, kManyLines, kEllipsis, kEmpty };
+
+struct SharedCase {
+    const char* name;
+    const char* text;
+    size_t maxLines;
+    Shape shape;
+    SkScalar width = kSharedWidth;
+};
+
+bool has_shape(Paragraph* paragraph, Shape shape) {
+    switch (shape) {
+        case Shape::kOneLine:
+            return paragraph->lineNumber() == 1;
+        case Shape::kManyLines:
+            return paragraph->lineNumber() > 1;
+        case Shape::kEllipsis:
+            return paragraph->didExceedMaxLines();
+        case Shape::kEmpty:
+            return paragraph->getHeight() > 0;
+    }
+    SkUNREACHABLE;
+}
+
+// Drops the lazy text blobs and words so concurrent readers race to rebuild them
+void reset_lazy_caches(Paragraph* paragraph, SkScalar width) {
+    paragraph->layout(kSharedWidth / 2);
+    paragraph->layout(width);
+    paragraph->markDirty();
+    paragraph->layout(width);
+}
+
+// Readers of the shared paragraph, a mutator of its twin (cache hits -> updateTo) and a poller of
+// ParagraphCache::count() start together; returns the number of mismatches. Cache hits and empty
+// paragraphs add no entries, so the count stays constant
+int run_concurrent_round(Paragraph* shared,
+                         Paragraph* twin,
+                         const SharedCase& c,
+                         const Snapshot& reference,
+                         ParagraphCache* cache) {
+    constexpr int kReaders = 6;
+    constexpr int kIterations = 10;
+    std::atomic<bool> start{false};
+    std::atomic<int> mismatches{0};
+    const int cacheCount = cache->count();
+    auto check = [&](Paragraph* paragraph, Snapshot* snapshot) {
+        take_snapshot(paragraph, strlen(c.text), snapshot);
+        mismatches += snapshot_diff(*snapshot, reference) ? 1 : 0;
+    };
+    auto worker = [&](int role) {
+        Snapshot snapshot;
+        snapshot.pixels.allocPixels(reference.pixels.info());
+        while (!start.load(std::memory_order_acquire)) {
+            std::this_thread::yield();
+        }
+        for (int i = 0; i < kIterations; ++i) {
+            if (role == kReaders) {
+                twin->markDirty();
+                twin->layout(c.width);
+                check(twin, &snapshot);
+            } else if (role == kReaders + 1) {
+                mismatches += cache->count() == cacheCount ? 0 : 1;
+            } else {
+                shared->layout(c.width);
+                check(shared, &snapshot);
+            }
+        }
+    };
+    std::array<std::thread, kReaders + 2> threads;
+    for (int i = 0; i < kReaders + 2; ++i) {
+        threads[i] = std::thread(worker, i);
+    }
+    start.store(true, std::memory_order_release);
+    for (std::thread& thread : threads) {
+        thread.join();
+    }
+    return mismatches.load();
+}
+
+}  // namespace
+
+// After layout(w), NaN included, threads may share a paragraph for layout(w), paint(), visit()
+// and read-only queries, each getting the single-threaded result while the lazy caches rebuild
+DEF_TEST(SkParagraph_SharedParagraphConcurrently, reporter) {
+    constexpr std::array<SharedCase, 6> kCases = {{
+            {"one line", "Hello world", 0, Shape::kOneLine},
+            {"one line, NaN width", "Hello world", 0, Shape::kOneLine, SK_ScalarNaN},
+            {"lines", kLongText, 0, Shape::kManyLines},
+            {"ellipsis", kLongText, 1, Shape::kEllipsis},
+            {"empty", "", 0, Shape::kEmpty},
+            {"empty, NaN width", "", 0, Shape::kEmpty, SK_ScalarNaN},
+    }};
+    constexpr int kRounds = 5;
+    sk_sp<FontCollection> fonts = make_test_fonts();
+    for (const SharedCase& c : kCases) {
+        skiatest::ReporterContext context(reporter, SkString(c.name));
+        // Built on its own collection so the shared paragraph starts with empty lazy caches
+        auto referenceParagraph = make_paragraph(make_test_fonts(), c.text, c.maxLines, c.width);
+        REPORTER_ASSERT(reporter,
+                        has_shape(referenceParagraph.get(), c.shape),
+                        "lines %zu, height %g",
+                        referenceParagraph->lineNumber(),
+                        referenceParagraph->getHeight());
+        Snapshot reference;
+        reference.pixels.allocN32Pixels(
+                SkScalarCeilToInt(kSharedWidth),
+                std::max(1, SkScalarCeilToInt(referenceParagraph->getHeight())));
+        take_snapshot(referenceParagraph.get(), strlen(c.text), &reference);
+
+        auto shared = make_paragraph(fonts, c.text, c.maxLines, c.width);
+        auto twin = make_paragraph(fonts, c.text, c.maxLines, c.width);
+        for (int round = 0; round < kRounds; ++round) {
+            reset_lazy_caches(shared.get(), c.width);
+            reset_lazy_caches(twin.get(), c.width);
+            int mismatches = run_concurrent_round(
+                    shared.get(), twin.get(), c, reference, fonts->getParagraphCache());
+            REPORTER_ASSERT(
+                    reporter, mismatches == 0, "round %d: %d mismatches", round, mismatches);
+        }
+    }
+}
+
 // Concurrent layout, findTypefaces, and defaultFallback on a shared FontCollection must not race
 // when FaceCache and VariationCache grow and rehash across threads
-UNIX_ONLY_TEST(SkParagraph_FontCollectionConcurrently, reporter) {
-    sk_sp<ResourceFontCollection> fontCollection = sk_make_sp<ResourceFontCollection>();
-    SKIP_IF_FONTS_NOT_FOUND(reporter, fontCollection)
+DEF_TEST(SkParagraph_FontCollectionConcurrently, reporter) {
+    sk_sp<FontCollection> fontCollection = make_test_fonts();
 
     constexpr int kThreadCount = 100;
-    SkTypefaceID sharedTypefaceIDs[kThreadCount] = {};
+    std::array<SkTypefaceID, kThreadCount> sharedTypefaceIDs = {};
     FontArguments sharedArgs(SkFontArguments().setCollectionIndex(0));
     std::unique_ptr<SkFunctionalExecutor> executor =
             SkFunctionalExecutors::MakeFIFOThreadPool(kThreadCount, false);
@@ -590,7 +847,8 @@ UNIX_ONLY_TEST(SkParagraph_FontCollectionConcurrently, reporter) {
 
             auto paragraph = builder.Build();
             paragraph->layout(300);
-            REPORTER_ASSERT(reporter, paragraph->getHeight() > 0);
+            REPORTER_ASSERT(
+                    reporter, paragraph->getHeight() > 0, "height %g", paragraph->getHeight());
 
             fontCollection->findTypefaces({SkString("Roboto")}, SkFontStyle::Bold(), fontArgs);
             fontCollection->defaultFallback(
@@ -600,7 +858,194 @@ UNIX_ONLY_TEST(SkParagraph_FontCollectionConcurrently, reporter) {
     tasks.wait();
     REPORTER_ASSERT(reporter, sharedTypefaceIDs[0] != 0);
     for (SkTypefaceID id : sharedTypefaceIDs) {
-        REPORTER_ASSERT(reporter, id == sharedTypefaceIDs[0]);
+        REPORTER_ASSERT(reporter, id == sharedTypefaceIDs[0], "%u vs %u", id, sharedTypefaceIDs[0]);
+    }
+}
+
+// update*Paint() on a laid out and painted paragraph must reach every line on the next paint(),
+// with or without layout() at the same width: lines keep the paint in text blobs and flags
+DEF_TEST(SkParagraph_UpdatePaintReachesNextPaint, reporter) {
+    struct Update {
+        const char* name;
+        void (*apply)(Paragraph*, size_t textSize);
+    };
+    constexpr std::array<Update, 2> kUpdates = {{
+            {"foreground",
+             [](Paragraph* p, size_t textSize) {
+                 SkPaint paint;
+                 paint.setColor(SK_ColorRED);
+                 p->updateForegroundPaint(0, textSize, paint);
+             }},
+            {"background",
+             [](Paragraph* p, size_t textSize) {
+                 SkPaint paint;
+                 paint.setColor(SK_ColorRED);
+                 p->updateBackgroundPaint(0, textSize, paint);
+             }},
+    }};
+    struct Text {
+        const char* name;
+        const char* text;
+        size_t maxLines;
+        size_t minLines;
+    };
+    constexpr std::array<Text, 3> kTexts = {{
+            {"one line", "Hello world", 0, 1},
+            {"wrapped", kLongText, 0, 2},
+            {"ellipsis", kLongText, 2, 2},
+    }};
+    for (const Update& u : kUpdates) {
+        for (const Text& t : kTexts) {
+            for (bool relayout : {false, true}) {
+                auto paragraph =
+                        make_paragraph(make_test_fonts(), t.text, t.maxLines, kSharedWidth);
+                SkBitmap bitmap;
+                bitmap.allocN32Pixels(SkScalarCeilToInt(kSharedWidth),
+                                      SkScalarCeilToInt(paragraph->getHeight()));
+                draw(paragraph.get(), &bitmap);
+                u.apply(paragraph.get(), strlen(t.text));
+                if (relayout) {
+                    paragraph->layout(kSharedWidth);
+                }
+                draw(paragraph.get(), &bitmap);
+                std::vector<LineMetrics> lines;
+                paragraph->getLineMetrics(lines);
+                size_t redLines = count_red_lines(lines, bitmap);
+                REPORTER_ASSERT(reporter,
+                                lines.size() >= t.minLines,
+                                "%s: %zu lines",
+                                t.name,
+                                lines.size());
+                REPORTER_ASSERT(reporter,
+                                redLines == lines.size(),
+                                "%s, %s, relayout %d: %zu of %zu lines have red pixels",
+                                u.name,
+                                t.name,
+                                relayout,
+                                redLines,
+                                lines.size());
+            }
+        }
+    }
+}
+
+// updateTextAlign() and layout() at the same width on a painted paragraph must paint like a
+// paragraph built with that alignment: text blobs keep the line shifts of the old alignment
+DEF_TEST(SkParagraph_UpdateTextAlignReachesNextPaint, reporter) {
+    struct Text {
+        const char* name;
+        const char* text;
+    };
+    constexpr std::array<Text, 2> kTexts = {{
+            {"one line", "Hello world"},
+            {"wrapped", kLongText},
+    }};
+    constexpr std::array<TextAlign, 3> kAligns = {
+            TextAlign::kRight, TextAlign::kCenter, TextAlign::kJustify};
+    for (const Text& t : kTexts) {
+        for (TextAlign align : kAligns) {
+            auto paragraph = make_paragraph(make_test_fonts(), t.text, 0, kSharedWidth);
+            SkBitmap bitmap;
+            bitmap.allocN32Pixels(SkScalarCeilToInt(kSharedWidth),
+                                  SkScalarCeilToInt(paragraph->getHeight()));
+            draw(paragraph.get(), &bitmap);
+            paragraph->updateTextAlign(align);
+            paragraph->layout(kSharedWidth);
+            draw(paragraph.get(), &bitmap);
+
+            auto fresh = make_paragraph(make_test_fonts(), t.text, 0, kSharedWidth, 20, align);
+            SkBitmap freshBitmap;
+            freshBitmap.allocN32Pixels(bitmap.width(), bitmap.height());
+            draw(fresh.get(), &freshBitmap);
+            int diffs = 0;
+            for (int y = 0; y < bitmap.height(); ++y) {
+                for (int x = 0; x < bitmap.width(); ++x) {
+                    diffs += *bitmap.getAddr32(x, y) != *freshBitmap.getAddr32(x, y);
+                }
+            }
+            REPORTER_ASSERT(reporter,
+                            diffs == 0,
+                            "%s, align %d: %d pixels differ",
+                            t.name,
+                            static_cast<int>(align),
+                            diffs);
+        }
+    }
+}
+
+// Lazy words and text blobs must follow a relayout: ParagraphCache::updateTo replaces the words,
+// a new width replaces the lines, and an empty paragraph relayouts after a font size change
+DEF_TEST(SkParagraph_LazyCachesFollowRelayout, reporter) {
+    struct Case {
+        const char* name;
+        const char* text;
+        size_t maxLines;
+        void (*mutate)(Paragraph*);
+        SkScalar fontSize;
+        SkScalar width;
+    };
+    constexpr std::array<Case, 3> kCases = {{
+            {"words after cache hit",
+             kLongText,
+             0,
+             [](Paragraph* p) {
+                 p->getWordBoundary(kWordOffset);
+                 p->markDirty();
+                 p->layout(kSharedWidth);
+             },
+             20,
+             kSharedWidth},
+            {"blobs after width change",
+             kLongText,
+             1,
+             [](Paragraph* p) {
+                 visit_glyphs(p);
+                 p->layout(kSharedWidth / 2);
+             },
+             20,
+             kSharedWidth / 2},
+            // Width 0 matches the fOldWidth reset in updateFontSize, so only the empty flag
+            // forces the relayout
+            {"empty after font size change",
+             "",
+             0,
+             [](Paragraph* p) {
+                 p->layout(0);
+                 p->updateFontSize(0, 0, 40);
+                 p->layout(0);
+             },
+             40,
+             0},
+    }};
+    sk_sp<FontCollection> fonts = make_test_fonts();
+    for (const Case& c : kCases) {
+        auto paragraph = make_paragraph(fonts, c.text, c.maxLines, kSharedWidth);
+        c.mutate(paragraph.get());
+        auto fresh = make_paragraph(make_test_fonts(), c.text, c.maxLines, c.width, c.fontSize);
+        SkRange<size_t> word = paragraph->getWordBoundary(kWordOffset);
+        SkRange<size_t> freshWord = fresh->getWordBoundary(kWordOffset);
+        REPORTER_ASSERT(reporter,
+                        word == freshWord,
+                        "%s: word [%zu, %zu) vs [%zu, %zu)",
+                        c.name,
+                        word.start,
+                        word.end,
+                        freshWord.start,
+                        freshWord.end);
+        int glyphs = visit_glyphs(paragraph.get());
+        int freshGlyphs = visit_glyphs(fresh.get());
+        REPORTER_ASSERT(reporter,
+                        glyphs == freshGlyphs,
+                        "%s: %d vs %d glyphs",
+                        c.name,
+                        glyphs,
+                        freshGlyphs);
+        REPORTER_ASSERT(reporter,
+                        paragraph->getHeight() == fresh->getHeight(),
+                        "%s: height %g vs %g",
+                        c.name,
+                        paragraph->getHeight(),
+                        fresh->getHeight());
     }
 }
 

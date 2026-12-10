@@ -16,6 +16,10 @@ namespace textlayout {
 
 class ParagraphPainter;
 
+// Thread safety: after layout(width), read-only queries, paint(), visit(), and same-width
+// layout() may run concurrently. Other layout() calls, markDirty() and update*() need exclusive
+// access to this paragraph. extendedVisit() positions are shared via ParagraphCache with every
+// paragraph of the same text and styles, and with later cache hits: modify them only while idle
 class Paragraph {
 
 public:
@@ -79,6 +83,7 @@ public:
     // but not the text itself
     virtual void updateTextAlign(TextAlign textAlign) = 0;
     virtual void updateFontSize(size_t from, size_t to, SkScalar fontSize) = 0;
+    // The paint updates take effect on the next paint(), whether or not layout() runs in between
     virtual void updateForegroundPaint(size_t from, size_t to, SkPaint paint) = 0;
     virtual void updateBackgroundPaint(size_t from, size_t to, SkPaint paint) = 0;
 

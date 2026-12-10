@@ -298,6 +298,12 @@ void TextLine::paint(ParagraphPainter* painter, SkScalar x, SkScalar y) {
     }
 }
 
+void TextLine::resetPaint() {
+    fTextBlobCache.clear();
+    fTextBlobCachePopulated = false;
+    this->updateStyleFlags();
+}
+
 void TextLine::ensureTextBlobCachePopulated() {
     if (fTextBlobCachePopulated) {
         return;

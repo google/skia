@@ -28,15 +28,15 @@ public:
     }
     void printStatistics();
     void turnOn(bool value);
-    int count();
-
-    bool isPossiblyTextEditing(ParagraphImpl* paragraph);
+    int count() const;
 
  private:
 
     struct Entry;
     void updateFrom(const ParagraphImpl* paragraph, Entry* entry);
     void updateTo(ParagraphImpl* paragraph, const Entry* entry);
+    // Reads the last cached value, so callers must hold fParagraphMutex
+    bool isPossiblyTextEditing(ParagraphImpl* paragraph);
 
      mutable SkMutex fParagraphMutex;
      std::function<void(ParagraphImpl* impl, const char*, bool)> fChecker;
