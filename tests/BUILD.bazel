@@ -478,6 +478,7 @@ filegroup(
         "GrPorterDuffTest.cpp",
         "GrQuadBufferTest.cpp",
         "GrQuadCropTest.cpp",
+        "GrQuadUtilsTest.cpp",
         "GrRenderTaskClusterTest.cpp",
         "GrStyledShapeTest.cpp",
         "GrSubmittedFlushTest.cpp",

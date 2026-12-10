@@ -755,12 +755,22 @@ int TessellationHelper::EdgeEquations::computeDegenerateQuad(const float4& signe
                                                              float4* x2d, float4* y2d,
                                                              mask4* aaMask) const {
     // If the original points form a line in the 2D projection then give up on antialiasing.
+    // If AA was requested along the collapsed axis, return 0 effective vertices so inset()
+    // produces 0 coverage rather than falling back to un-antialiased full (1.0) coverage.
+    bool collapsed = false;
     for (int i = 0; i < 4; ++i) {
         float4 d = (*x2d)*fA[i] + (*y2d)*fB[i] + fC[i];
         if (all(abs(d) < kDistTolerance)) {
-            *aaMask = mask4(0);
-            return 4;
+            if (signedEdgeDistances[i] != 0.f || signedEdgeDistances[3 - i] != 0.f) {
+                *aaMask = mask4(0);
+                return 0;
+            }
+            collapsed = true;
         }
+    }
+    if (collapsed) {
+        *aaMask = mask4(0);
+        return 4;
     }
 
     *aaMask = signedEdgeDistances != 0.f;
@@ -1150,7 +1160,9 @@ float4 TessellationHelper::inset(const skvx::Vec<4, float>& edgeDistances,
     }
 
     inset.asGrQuads(deviceInset, fDeviceType, localInset, fLocalType);
-    if (vertexCount < 3) {
+    if (vertexCount == 0) {
+        return 0.f;
+    } else if (vertexCount < 3) {
         // The interior has less than a full pixel's area so estimate reduced coverage using
         // the distance of the inset's projected corners to the original edges.
         return this->getEdgeEquations().estimateCoverage(inset.fX / inset.fW,
