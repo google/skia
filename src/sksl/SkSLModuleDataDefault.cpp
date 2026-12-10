@@ -35,6 +35,7 @@
 // Graphite backend.
 static const char* sdata_sksl_graphite_frag = "";
 static const char* sdata_sksl_graphite_vert = "";
+static const char* sdata_sksl_graphite_compute = "";
 
 namespace SkSL {
 
@@ -60,6 +61,7 @@ std::string GetModuleData(ModuleType type, const char* /*filename*/) {
 
         G(sksl_graphite_frag)
         G(sksl_graphite_vert)
+        G(sksl_graphite_compute)
         default:
             SkUNREACHABLE;
     }
@@ -71,9 +73,11 @@ void SetGraphiteModuleData(const GraphiteModules& modules) {
     SkASSERTF(sdata_sksl_graphite_frag[0] == '\0', "We should only initialize this once");
     sdata_sksl_graphite_frag = modules.fFragmentShader;
     sdata_sksl_graphite_vert = modules.fVertexShader;
+    sdata_sksl_graphite_compute = modules.fComputeShader;
 
     SkASSERT(sdata_sksl_graphite_frag[0] != '\0');
     SkASSERT(sdata_sksl_graphite_vert[0] != '\0');
+    SkASSERT(sdata_sksl_graphite_compute[0] != '\0');
 }
 }  // namespace Loader
 

@@ -1,0 +1,7 @@
+// Graphite-specific compute shader code
+
+// Returns ceil(n / d) without overflowing uint when n + d exceeds 0xFFFFFFFFu. Caller must ensure
+// d > 0u.
+$pure uint div_round_up(uint n, uint d) {
+    return n > 0u ? (n - 1u) / d + 1u : 0u;
+}

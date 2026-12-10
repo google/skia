@@ -12,9 +12,11 @@
 
 // We include minified SkSL module code and pass it directly to the compiler.
 #if defined(SK_ENABLE_OPTIMIZE_SIZE) || !defined(SK_DEBUG)
+#include "src/sksl/generated/sksl_graphite_compute.minified.sksl"
 #include "src/sksl/generated/sksl_graphite_frag.minified.sksl"
 #include "src/sksl/generated/sksl_graphite_vert.minified.sksl"
 #else
+#include "src/sksl/generated/sksl_graphite_compute.unoptimized.sksl"
 #include "src/sksl/generated/sksl_graphite_frag.unoptimized.sksl"
 #include "src/sksl/generated/sksl_graphite_vert.unoptimized.sksl"
 #endif
@@ -28,6 +30,7 @@ void LoadGraphiteModules() {
         SetGraphiteModuleData(GraphiteModules{
                 M(sksl_graphite_frag),
                 M(sksl_graphite_vert),
+                M(sksl_graphite_compute),
         });
 #undef M
     });

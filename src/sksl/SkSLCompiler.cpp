@@ -77,6 +77,7 @@ const Module* Compiler::moduleForProgramKind(ProgramKind kind, ModuleLoader& m) 
         case ProgramKind::kCompute:               return m.loadComputeModule(this);
         case ProgramKind::kGraphiteFragment:      return m.loadGraphiteFragmentModule(this);
         case ProgramKind::kGraphiteVertex:        return m.loadGraphiteVertexModule(this);
+        case ProgramKind::kGraphiteCompute:       return m.loadGraphiteComputeModule(this);
         case ProgramKind::kPrivateRuntimeBlender:
         case ProgramKind::kPrivateRuntimeColorFilter:
         case ProgramKind::kPrivateRuntimeShader:  return m.loadPrivateRTShaderModule(this);

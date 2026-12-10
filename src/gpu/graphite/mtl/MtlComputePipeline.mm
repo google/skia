@@ -56,7 +56,7 @@ sk_sp<MtlComputePipeline> MtlComputePipeline::Make(const MtlSharedContext* share
         std::string sksl = BuildComputeSkSL(caps, step, BackendApi::kMetal);
         if (!SkSLToMSL(caps->shaderCaps(),
                        sksl,
-                       SkSL::ProgramKind::kCompute,
+                       SkSL::ProgramKind::kGraphiteCompute,
                        settings,
                        &msl,
                        &interface,

@@ -139,7 +139,8 @@ struct ProgramConfig {
     }
 
     static bool IsCompute(ProgramKind kind) {
-        return kind == ProgramKind::kCompute;
+        return kind == ProgramKind::kCompute ||
+               kind == ProgramKind::kGraphiteCompute;
     }
 
     static bool IsRuntimeEffect(ProgramKind kind) {

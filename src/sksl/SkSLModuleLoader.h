@@ -51,6 +51,7 @@ public:
     const Module* loadComputeModule(SkSL::Compiler* compiler);
     const Module* loadGraphiteVertexModule(SkSL::Compiler* compiler);
     const Module* loadGraphiteFragmentModule(SkSL::Compiler* compiler);
+    const Module* loadGraphiteComputeModule(SkSL::Compiler* compiler);
 
     const Module* loadPublicModule(SkSL::Compiler* compiler);
     const Module* loadPrivateRTShaderModule(SkSL::Compiler* compiler);

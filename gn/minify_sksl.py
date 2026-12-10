@@ -19,6 +19,7 @@ dependencies = {
     'sksl_gpu': ['sksl_shared'],
     'sksl_frag': ['sksl_gpu', 'sksl_shared'],
     'sksl_vert': ['sksl_gpu', 'sksl_shared'],
+    'sksl_graphite_compute': ['sksl_compute', 'sksl_gpu', 'sksl_shared'],
     'sksl_graphite_frag': ['sksl_frag', 'sksl_gpu', 'sksl_shared'],
     'sksl_graphite_vert': ['sksl_vert', 'sksl_gpu', 'sksl_shared'],
     'sksl_public': ['sksl_shared'],

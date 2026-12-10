@@ -21,6 +21,7 @@ enum class ProgramKind : int8_t {
     kCompute,
     kGraphiteFragment,
     kGraphiteVertex,
+    kGraphiteCompute,
     kRuntimeColorFilter,        // Runtime effect only suitable as SkColorFilter
     kRuntimeShader,             //   "       "     "      "     "  SkShader
     kRuntimeBlender,            //   "       "     "      "     "  SkBlender

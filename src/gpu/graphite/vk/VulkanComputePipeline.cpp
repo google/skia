@@ -39,7 +39,7 @@ sk_sp<VulkanComputePipeline> VulkanComputePipeline::Make(VulkanSharedContext* sh
     SkSL::ProgramInterface outInterface;
     if (!skgpu::SkSLToSPIRV(caps->shaderCaps(),
                             sksl,
-                            SkSL::ProgramKind::kCompute,
+                            SkSL::ProgramKind::kGraphiteCompute,
                             settings,
                             &spirv,
                             &outInterface,

@@ -35,7 +35,8 @@ namespace SkSL {
     M(sksl_rt_shader)         \
     M(sksl_vert)              \
     M(sksl_graphite_frag)     \
-    M(sksl_graphite_vert)
+    M(sksl_graphite_vert)     \
+    M(sksl_graphite_compute)
 
 enum class ModuleType : int8_t {
     // `program` code is not in a module at all.

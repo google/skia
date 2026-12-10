@@ -107,6 +107,7 @@ struct ModuleLoader::Impl {
     std::unique_ptr<const Module> fComputeModule;           // [GPU] + Compute stage decls
     std::unique_ptr<const Module> fGraphiteVertexModule;    // [Vert] + Graphite vertex helpers
     std::unique_ptr<const Module> fGraphiteFragmentModule;  // [Frag] + Graphite fragment helpers
+    std::unique_ptr<const Module> fGraphiteComputeModule;   // [Compute] + Graphite compute helpers
 
     std::unique_ptr<const Module> fPublicModule;            // [Shared] minus Private types +
                                                             //     Runtime effect intrinsics
@@ -326,6 +327,18 @@ const Module* ModuleLoader::loadGraphiteVertexModule(SkSL::Compiler* compiler) {
                                                                  vertexModule);
     }
     return fModuleLoader->fGraphiteVertexModule.get();
+}
+
+const Module* ModuleLoader::loadGraphiteComputeModule(SkSL::Compiler* compiler) {
+    if (!fModuleLoader->fGraphiteComputeModule) {
+        const Module* computeModule = this->loadComputeModule(compiler);
+        fModuleLoader->fGraphiteComputeModule =
+                compile_and_shrink(compiler,
+                                   ProgramKind::kGraphiteCompute,
+                                   MODULE_DATA(sksl_graphite_compute),
+                                   computeModule);
+    }
+    return fModuleLoader->fGraphiteComputeModule.get();
 }
 
 void ModuleLoader::Impl::makeRootSymbolTable() {

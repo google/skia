@@ -1,0 +1,2 @@
+static constexpr char SKSL_MINIFIED_sksl_graphite_compute[] =
+"$pure uint div_round_up(uint a,uint b){return a>0?(a-1)/b+1:0;}";

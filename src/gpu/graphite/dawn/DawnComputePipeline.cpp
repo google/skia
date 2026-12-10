@@ -58,7 +58,7 @@ static ShaderInfo compile_shader_module(const DawnSharedContext* sharedContext,
         std::string sksl = BuildComputeSkSL(caps, step, BackendApi::kDawn);
         if (skgpu::SkSLToWGSL(caps->shaderCaps(),
                               sksl,
-                              SkSL::ProgramKind::kCompute,
+                              SkSL::ProgramKind::kGraphiteCompute,
                               settings,
                               &wgsl,
                               &interface,

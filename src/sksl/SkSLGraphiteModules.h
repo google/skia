@@ -12,6 +12,7 @@ namespace SkSL::Loader {
 struct GraphiteModules {
     const char* fFragmentShader;
     const char* fVertexShader;
+    const char* fComputeShader;
 };
 
 // These need to be two different functions so we can implement them in two different files. In
