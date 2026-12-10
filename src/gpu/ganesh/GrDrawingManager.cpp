@@ -656,7 +656,7 @@ void GrDrawingManager::setLastRenderTask(const GrSurfaceProxy* proxy, GrRenderTa
         SkASSERT(prior->isClosed() || prior == task);
     }
 #endif
-    uint32_t key = proxy->uniqueID().asUInt();
+    const uint64_t key = proxy->uniqueID().asUInt();
     if (task) {
         fLastRenderTasks.set(key, task);
     } else if (fLastRenderTasks.find(key)) {

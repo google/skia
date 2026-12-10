@@ -266,12 +266,12 @@ private:
     skia_private::TArray<GrOnFlushCallbackObject*> fOnFlushCBObjects;
 
     struct SurfaceIDKeyTraits {
-        static uint32_t GetInvalidKey() {
+        static uint64_t GetInvalidKey() {
             return GrSurfaceProxy::UniqueID::InvalidID().asUInt();
         }
     };
 
-    GrHashMapWithCache<uint32_t, GrRenderTask*, SurfaceIDKeyTraits, GrCheapHash> fLastRenderTasks;
+    GrHashMapWithCache<uint64_t, GrRenderTask*, SurfaceIDKeyTraits, GrCheapHash> fLastRenderTasks;
 };
 
 #endif

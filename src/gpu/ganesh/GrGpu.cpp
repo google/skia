@@ -33,6 +33,7 @@
 #include "src/gpu/ganesh/GrTexture.h"
 
 #include <algorithm>
+#include <cinttypes>
 #include <utility>
 
 using namespace skia_private;
@@ -482,7 +483,7 @@ bool GrGpu::writePixels(GrSurface* surface,
                         int mipLevelCount,
                         bool prepForTexSampling) {
     TRACE_EVENT0("skia.gpu", TRACE_FUNC);
-    ATRACE_ANDROID_FRAMEWORK_ALWAYS("Texture upload(%u) %ix%i",
+    ATRACE_ANDROID_FRAMEWORK_ALWAYS("Texture upload(%" PRIu64 ") %ix%i",
                                     surface->uniqueID().asUInt(), rect.width(), rect.height());
     SkASSERT(surface);
     SkASSERT(!surface->framebufferOnly());

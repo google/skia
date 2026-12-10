@@ -13,10 +13,15 @@
 #include "src/core/SkTHash.h"
 #include "src/partition_alloc/raw_ptr_exclusion.h"
 
+#include <cstdint>
+
 // Cheaper than SkGoodHash and good enough for UniqueID tables.
+// Folds the high 32 bits into the low 32 so IDs < 2^32 hash identically to
+// SkChecksum::CheapMix applied to (uint32_t)val, while IDs that differ only
+// above bit 31 don't collide.
 struct GrCheapHash {
-    uint32_t operator()(uint32_t val) {
-        return SkChecksum::CheapMix(val);
+    uint32_t operator()(uint64_t val) const {
+        return SkChecksum::CheapMix(static_cast<uint32_t>(val ^ (val >> 32)));
     }
 };
 

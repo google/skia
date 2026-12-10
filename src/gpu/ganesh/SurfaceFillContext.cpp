@@ -41,10 +41,16 @@
 
 namespace skgpu::ganesh {
 
+// Returns true if 'task' records ops solely for 'proxy'.
+static bool targets_only(const OpsTask* task, const GrSurfaceProxy* proxy) {
+    return task->numTargets() == 1 && task->target(0) == proxy;
+}
+
 // In MDB mode the reffing of the 'getLastOpsTask' call's result allows in-progress
 // OpsTask to be picked up and added to by SurfaceFillContext lower in the call
 // stack. When this occurs with a closed OpsTask, a new one will be allocated
 // when the SurfaceFillContext attempts to use it (via getOpsTask).
+// An OpsTask is only adopted if this context's proxy is its sole target.
 SurfaceFillContext::SurfaceFillContext(GrRecordingContext* rContext,
                                        GrSurfaceProxyView readView,
                                        GrSurfaceProxyView writeView,
@@ -54,7 +60,16 @@ SurfaceFillContext::SurfaceFillContext(GrRecordingContext* rContext,
     SkASSERT(this->asSurfaceProxy() == fWriteView.proxy());
     SkASSERT(this->origin() == fWriteView.origin());
 
-    fOpsTask = sk_ref_sp(rContext->priv().drawingManager()->getLastOpsTask(this->asSurfaceProxy()));
+    GrSurfaceProxy* proxy = this->asSurfaceProxy();
+    if (OpsTask* lastOpsTask = rContext->priv().drawingManager()->getLastOpsTask(proxy)) {
+        if (targets_only(lastOpsTask, proxy)) {
+            fOpsTask = sk_ref_sp(lastOpsTask);
+        } else {
+            // Unreachable unless another proxy shares this proxy's key in
+            // GrDrawingManager::fLastRenderTasks. Fall back to a fresh OpsTask.
+            SkDEBUGFAIL("Last OpsTask for this proxy's UniqueID targets a different proxy");
+        }
+    }
 
     SkDEBUGCODE(this->validate();)
 }
@@ -67,6 +82,7 @@ OpsTask* SurfaceFillContext::getOpsTask() {
         this->replaceOpsTask();
     }
     SkASSERT(!fOpsTask->isClosed());
+    SkASSERT(targets_only(fOpsTask.get(), this->asSurfaceProxy()));
     return fOpsTask.get();
 }
 

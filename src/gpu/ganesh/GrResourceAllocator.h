@@ -177,7 +177,7 @@ private:
     };
     typedef SkTMultiMap<Register, skgpu::ScratchKey, FreePoolTraits> FreePoolMultiMap;
 
-    typedef skia_private::THashMap<uint32_t, Interval*, GrCheapHash> IntvlHash;
+    typedef skia_private::THashMap<uint64_t, Interval*, GrCheapHash> IntvlHash;
 
     struct UniqueKeyHash {
         uint32_t operator()(const skgpu::UniqueKey& key) const { return key.hash(); }
