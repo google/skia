@@ -63,6 +63,7 @@ skia_cc_library_with_testutil(
         "//include/gpu:shared_gpu_hdrs",
         "//include/gpu/graphite:public_hdrs",
         "//include/gpu/graphite/vk:public_hdrs",
+        "//include/gpu/vk:shared_public_hdrs",
     ],
     defines = ["SK_VULKAN"],
     features = ["layering_check"],

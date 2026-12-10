@@ -22,6 +22,7 @@ skia_filegroup(
     srcs = PUBLIC_HEADERS,
     visibility = [
         "//src/gpu/ganesh/vk:__pkg__",
+        "//src/gpu/graphite/vk:__pkg__",
         "//src/gpu/vk:__pkg__",
     ],
 )

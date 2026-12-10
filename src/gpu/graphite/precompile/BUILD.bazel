@@ -45,7 +45,7 @@ skia_cc_library_with_testutil(
         "//dm:__pkg__",
         "//tools:__subpackages__",
     ],
-    visibility = [],
+    visibility = ["//:__pkg__"],
     deps = [
         "//:core",
         "//src/gpu",
