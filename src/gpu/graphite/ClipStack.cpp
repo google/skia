@@ -683,11 +683,7 @@ void ClipStack::RawElement::drawClip(Device* device) {
     // subsequent draws will still need to be clipped to the elements. In this case, the usage
     // accumulation process will begin again and automatically use the Device's post-flush Z values
     // and BoundsManager state.
-    fUsageBounds = Rect::InfiniteInverted();
-    fOrder = DrawOrder::kNoIntersection;
-    fMaxZ = DrawOrder::kClearDepth;
-    fCaptureParams = nullptr;
-    fInsertion = nullptr;
+    this->resetPendingDraw();
 }
 
 void ClipStack::RawElement::drawClipImmediate(Device* device, const Rect& snappedOuterBounds) {
@@ -713,6 +709,14 @@ void ClipStack::RawElement::drawClipImmediate(Device* device, const Rect& snappe
     SkASSERT(fCaptureParams);
 }
 
+void ClipStack::RawElement::resetPendingDraw() {
+    fUsageBounds = Rect::InfiniteInverted();
+    fOrder = DrawOrder::kNoIntersection;
+    fMaxZ = DrawOrder::kClearDepth;
+    fCaptureParams = nullptr;
+    fInsertion = nullptr;
+}
+
 void ClipStack::RawElement::validate() const {
     // If the shape type isn't empty, the outer bounds shouldn't be empty; if the inner bounds are
     // not empty, they must be contained in outer.
@@ -721,6 +725,7 @@ void ClipStack::RawElement::validate() const {
     SkASSERT((fOp == SkClipOp::kDifference && !fShape.inverted()) ||
              (fOp == SkClipOp::kIntersect && fShape.inverted()));
     SkASSERT(!this->hasPendingDraw() || !fUsageBounds.isEmptyNegativeOrNaN());
+    SkASSERT(this->hasPendingDraw() || (!fCaptureParams && !fInsertion));
 }
 
 void ClipStack::RawElement::markInvalid(const SaveRecord& current) {
@@ -1966,6 +1971,12 @@ std::pair<CompressedPaintersOrder, Layer*> ClipStack::updateClipStateForDraw(
 void ClipStack::recordDeferredClipDraws() {
     for (auto& e : fElements.items()) {
         e.drawClip(fDevice);
+    }
+}
+
+void ClipStack::resetPendingClipDraws() {
+    for (auto& e : fElements.items()) {
+        e.resetPendingDraw();
     }
 }
 

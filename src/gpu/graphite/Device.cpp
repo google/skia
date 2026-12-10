@@ -1916,6 +1916,9 @@ void Device::drawGeometry(const Transform& localToDevice,
                                      clipElements.empty() &&
                                      clip.scissor().contains(this->bounds());
     if (overwritesAllPixels) {
+        // Any pending clip draws only affected prior draws that are about to be cleared or
+        // discarded, and resetting the DrawList invalidates any captured DrawParams/Layer pointers.
+        fClip.resetPendingClipDraws();
         if (fCurrentDepth != DrawOrder::kClearDepth) {
             // Both branches below drop every draw recorded so far from the DrawList. Reset the
             // Device-side ordering state for those dropped draws so the 16-bit sequences cannot

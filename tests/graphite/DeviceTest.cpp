@@ -15,6 +15,7 @@
 #include "include/core/SkVertices.h"
 #include "include/effects/SkGradient.h"
 #include "include/gpu/graphite/Context.h"
+#include "include/gpu/graphite/ContextOptions.h"
 #include "include/gpu/graphite/Recorder.h"
 #include "include/gpu/graphite/Surface.h"
 
@@ -254,6 +255,173 @@ DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(DeviceTestClearResetsOrderingState,
                     depthTestColor == SK_ColorGREEN,
                     "Expected opaque green at (16, 16), found %08x",
                     depthTestColor);
+}
+
+static void test_clip_restore_after_clear(skiatest::Reporter* reporter, Context* context) {
+    if (context->supportsProtectedContent()) {
+        return;
+    }
+
+    std::unique_ptr<Recorder> recorder = context->makeRecorder();
+    constexpr int kSize = 64;
+    SkImageInfo ii = SkImageInfo::Make(SkISize::Make(kSize, kSize),
+                                       SkColorType::kRGBA_8888_SkColorType,
+                                       SkAlphaType::kPremul_SkAlphaType);
+    sk_sp<SkSurface> surface = SkSurfaces::RenderTarget(recorder.get(), ii);
+    REPORTER_ASSERT(reporter, surface);
+    if (!surface) {
+        return;
+    }
+    SkCanvas* canvas = surface->getCanvas();
+
+    SkPaint redPaint;
+    redPaint.setColor(SK_ColorRED);
+    SkPaint greenPaint;
+    greenPaint.setColor(SK_ColorGREEN);
+
+    auto drawPrefill = [&]() {
+        for (int i = 0; i < 6; ++i) {
+            canvas->drawRect(SkRect::MakeXYWH(2 + i * 8, 32, 6, 6), redPaint);
+        }
+    };
+
+    SkPath clipPolygon = SkPathBuilder()
+                                 .moveTo(0.001f, -10.f)
+                                 .lineTo(kSize + 10.f, -10.f)
+                                 .lineTo(kSize + 20.f, kSize / 2.f)
+                                 .lineTo(kSize + 10.f, kSize + 10.f)
+                                 .lineTo(0.001f, kSize + 10.f)
+                                 .close()
+                                 .detach();
+    constexpr SkRect kInnerClipRect = SkRect::MakeXYWH(0.003f, -5.f, kSize + 10.f, kSize + 10.f);
+
+    SkBitmap bitmap;
+    SkPixmap pixmap;
+    bitmap.allocPixels(ii);
+    SkAssertResult(bitmap.peekPixels(&pixmap));
+
+    // Case 1: An outer clip element records an immediate depth-only draw, is invalidated by an
+    // inner clip, and a full-surface overwrite clears the draw list before both clips are restored.
+    drawPrefill();
+    canvas->save();
+    canvas->clipPath(clipPolygon, SkClipOp::kIntersect, /*doAntiAlias=*/true);
+    canvas->drawRect(SkRect::MakeXYWH(0, 0, 20, 20), redPaint);
+
+    canvas->save();
+    canvas->clipRect(kInnerClipRect, SkClipOp::kIntersect, /*doAntiAlias=*/true);
+    canvas->rotate(1.f);
+    canvas->drawColor(SK_ColorBLUE, SkBlendMode::kSrc);
+    canvas->restore();
+    canvas->restore();
+
+    // Case 2: After a full-surface clear resets the draw list, restoring the inner clip and issuing
+    // another draw under the re-validated outer clip must record a fresh clip draw.
+    drawPrefill();
+    canvas->save();
+    canvas->clipPath(clipPolygon, SkClipOp::kIntersect, /*doAntiAlias=*/true);
+    canvas->drawRect(SkRect::MakeXYWH(0, 0, 20, 20), redPaint);
+
+    canvas->save();
+    canvas->clipRect(kInnerClipRect, SkClipOp::kIntersect, /*doAntiAlias=*/true);
+    canvas->rotate(1.f);
+    canvas->drawColor(SK_ColorBLUE, SkBlendMode::kSrc);
+    canvas->restore();
+
+    canvas->drawRect(SkRect::MakeXYWH(0, 0, 32, 32), greenPaint);
+    canvas->restore();
+
+    if (!surface->readPixels(pixmap, 0, 0)) {
+        ERRORF(reporter, "readPixels failed (clear path)");
+        return;
+    }
+    REPORTER_ASSERT(reporter,
+                    pixmap.getColor(16, 16) == SK_ColorGREEN,
+                    "Expected green at (16, 16), found %08x",
+                    pixmap.getColor(16, 16));
+    REPORTER_ASSERT(reporter,
+                    pixmap.getColor(48, 48) == SK_ColorBLUE,
+                    "Expected blue at (48, 48), found %08x",
+                    pixmap.getColor(48, 48));
+
+    // Case 3: Same as Case 2, but with an opaque shaded flood fill that promotes to fDC->discard()
+    // instead of fDC->clear().
+    constexpr SkPoint kPts[] = {{0.f, 0.f}, {kSize, kSize}};
+    constexpr SkColor4f kBlueStops[] = {{0.f, 0.f, 1.f, 1.f}, {0.f, 0.f, 0.95f, 1.f}};
+    SkPaint gradientPaint;
+    gradientPaint.setShader(
+            SkShaders::LinearGradient(kPts, {{kBlueStops, {}, SkTileMode::kClamp}, {}}));
+
+    drawPrefill();
+    canvas->save();
+    canvas->clipPath(clipPolygon, SkClipOp::kIntersect, /*doAntiAlias=*/true);
+    canvas->drawRect(SkRect::MakeXYWH(0, 0, 20, 20), redPaint);
+
+    canvas->save();
+    canvas->clipRect(kInnerClipRect, SkClipOp::kIntersect, /*doAntiAlias=*/true);
+    canvas->rotate(1.f);
+    canvas->drawPaint(gradientPaint);
+    canvas->restore();
+
+    canvas->drawRect(SkRect::MakeXYWH(0, 0, 32, 32), greenPaint);
+    canvas->restore();
+
+    if (!surface->readPixels(pixmap, 0, 0)) {
+        ERRORF(reporter, "readPixels failed (discard path)");
+        return;
+    }
+    REPORTER_ASSERT(reporter,
+                    pixmap.getColor(16, 16) == SK_ColorGREEN,
+                    "Expected green at (16, 16), found %08x",
+                    pixmap.getColor(16, 16));
+    SkColor bg = pixmap.getColor(48, 48);
+    REPORTER_ASSERT(reporter,
+                    SkColorGetA(bg) == 0xFF && SkColorGetR(bg) == 0 && SkColorGetG(bg) == 0 &&
+                            SkColorGetB(bg) >= 230,
+                    "Expected opaque blue gradient at (48, 48), found %08x",
+                    bg);
+
+    // Case 4: Flush while the invalidated outer clip is still on the stack after clear.
+    drawPrefill();
+    canvas->save();
+    canvas->clipPath(clipPolygon, SkClipOp::kIntersect, /*doAntiAlias=*/true);
+    canvas->drawRect(SkRect::MakeXYWH(0, 0, 20, 20), redPaint);
+
+    canvas->save();
+    canvas->clipRect(kInnerClipRect, SkClipOp::kIntersect, /*doAntiAlias=*/true);
+    canvas->rotate(1.f);
+    canvas->drawColor(SK_ColorBLUE, SkBlendMode::kSrc);
+
+    if (!surface->readPixels(pixmap, 0, 0)) {
+        ERRORF(reporter, "readPixels failed (flush before restore)");
+        return;
+    }
+    REPORTER_ASSERT(reporter,
+                    pixmap.getColor(16, 16) == SK_ColorBLUE,
+                    "Expected blue at (16, 16), found %08x",
+                    pixmap.getColor(16, 16));
+    canvas->restore();
+    canvas->restore();
+}
+
+DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(DeviceTestClipRestoreAfterClear,
+                                   reporter,
+                                   context,
+                                   CtsEnforcement::kNextRelease) {
+    test_clip_restore_after_clear(reporter, context);
+}
+
+static void enable_draw_list_layer(ContextOptions* options) { options->fUseDrawListLayer = true; }
+
+DEF_CONDITIONAL_GRAPHITE_TEST_FOR_CONTEXTS(DeviceTestDrawListLayerClipRestoreAfterClear,
+                                           skgpu::IsRenderingContext,
+                                           reporter,
+                                           context,
+                                           /* testContext */,
+                                           /* options */,
+                                           enable_draw_list_layer,
+                                           /* condition= */ true,
+                                           CtsEnforcement::kNever) {
+    test_clip_restore_after_clear(reporter, context);
 }
 
 }  // namespace skgpu::graphite

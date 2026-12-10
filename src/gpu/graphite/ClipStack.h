@@ -128,6 +128,9 @@ public:
             PaintersDepth z);
 
     void recordDeferredClipDraws();
+    // Reset pending clip draw state on all elements without recording draws, e.g. when the
+    // Device's pending draws are cleared or discarded.
+    void resetPendingClipDraws();
 
 private:
     // SaveRecords and Elements are stored in two parallel stacks. The top-most SaveRecord is the
@@ -250,6 +253,8 @@ private:
         void drawClip(Device*);
 
         void drawClipImmediate(Device*, const Rect& snappedOuterBounds);
+
+        void resetPendingDraw();
 
         void validate() const;
     private:
