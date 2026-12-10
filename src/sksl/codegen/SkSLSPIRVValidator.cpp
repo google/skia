@@ -7,10 +7,13 @@
 
 #include "src/sksl/codegen/SkSLSPIRVValidator.h"
 
+#include "include/private/SkAssert.h"
 #include "src/sksl/SkSLErrorReporter.h"
 #include "src/sksl/SkSLPosition.h"
 
 #include "spirv-tools/libspirv.hpp"
+
+#include <string>
 
 namespace SkSL {
 
@@ -33,10 +36,10 @@ static bool validate_spirv(ErrorReporter& reporter,
     }
     // If disassemble is set, we won't abort but instead append the errors. This allows
     // us to keep going and show all the errors, which is used by skslc to make sure
-    // expected validation errors fail as expected..
+    // expected validation errors fail as expected.
     if (disassemble) {
         // Send the message, plus the entire disassembled SPIR-V (for easier context & debugging)
-        // as if were an SkSL compile error message.
+        // as if it were an SkSL compile error message.
         std::string disassembly;
         uint32_t options = spvtools::SpirvTools::kDefaultDisassembleOption;
         options |= SPV_BINARY_TO_TEXT_OPTION_COMMENT | SPV_BINARY_TO_TEXT_OPTION_INDENT |

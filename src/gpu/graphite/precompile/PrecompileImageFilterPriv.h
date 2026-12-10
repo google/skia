@@ -8,6 +8,7 @@
 #ifndef skgpu_graphite_precompile_PrecompileImageFilterPriv_DEFINED
 #define skgpu_graphite_precompile_PrecompileImageFilterPriv_DEFINED
 
+#include "include/gpu/graphite/precompile/PrecompileColorFilter.h"
 #include "include/gpu/graphite/precompile/PrecompileImageFilter.h"
 #include "include/private/SkOnlyStackAllocatable.h"
 

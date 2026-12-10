@@ -16,6 +16,7 @@ enum class Coverage;
 class Context;
 class KeyContext;
 class PaintOptions;
+class SharedContext;
 struct RenderPassDesc;
 
 // Create the Pipelines specified by the paint options by combining the shading portion w/ the

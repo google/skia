@@ -12,6 +12,8 @@
 #include "src/core/SkColorSpacePriv.h"
 #include "src/gpu/graphite/ResourceTypes.h"
 
+#include <vector>
+
 namespace skgpu::graphite {
 
 class PrecompileImageShader final : public PrecompileShader {

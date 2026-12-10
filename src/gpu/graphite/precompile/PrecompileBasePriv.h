@@ -8,6 +8,7 @@
 #ifndef skgpu_graphite_precompile_PrecompileBasePriv_DEFINED
 #define skgpu_graphite_precompile_PrecompileBasePriv_DEFINED
 
+#include "include/gpu/graphite/precompile/PrecompileBase.h"
 #include "include/private/SkOnlyStackAllocatable.h"
 #include "src/gpu/graphite/PrecompileInternal.h"
 

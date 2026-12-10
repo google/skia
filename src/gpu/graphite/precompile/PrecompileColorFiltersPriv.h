@@ -8,10 +8,15 @@
 #ifndef skgpu_graphite_precompile_PrecompileColorFiltersPriv_DEFINED
 #define skgpu_graphite_precompile_PrecompileColorFiltersPriv_DEFINED
 
+#include "include/core/SkAlphaType.h"
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkSpan.h"
 #include "include/gpu/graphite/precompile/PrecompileColorFilter.h"
 #include "include/private/SkOnlyStackAllocatable.h"
+
+class SkColorSpace;
+struct skcms_Matrix3x3;
+struct skcms_TransferFunction;
 
 namespace skgpu::graphite {
 

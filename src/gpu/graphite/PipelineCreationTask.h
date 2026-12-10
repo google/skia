@@ -12,13 +12,13 @@
 #include "src/gpu/graphite/GraphicsPipeline.h"
 #include "src/gpu/graphite/GraphicsPipelineDesc.h"
 #include "src/gpu/graphite/RenderPassDesc.h"
+#include "src/gpu/graphite/RuntimeEffectDictionary.h"
 #include "src/partition_alloc/raw_ptr.h"
 
 #include <atomic>
+#include <utility>
 
 namespace skgpu::graphite {
-
-class RuntimeEffectDictionary;
 
 // A PipelineCreationTask serves two purposes:
 //   Initially it captures the need to compile a Pipeline. In this mode it will appear in
