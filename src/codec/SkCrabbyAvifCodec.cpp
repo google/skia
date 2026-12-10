@@ -19,6 +19,7 @@
 #include "include/core/SkTypes.h"
 #include "include/private/SkGainmapInfo.h"
 #include "include/private/SkSemaphore.h"
+#include "include/private/SkTo.h"
 #include "modules/skcms/skcms.h"
 #include "src/codec/SkCodecPriv.h"
 #include "src/core/SkNoDestructor.h"
@@ -447,6 +448,10 @@ SkCodec::Result SkCrabbyAvifCodec::onGetPixels(const SkImageInfo& dstInfo,
     }
 
     crabbyavif::avifDecodeOptions decodeOptions{};
+    // Dimensions of the region that will be decoded (before scaling). This is either the requested
+    // subset or the whole image (which is the CleanAperture cropped size when CleanAperture is
+    // present and valid).
+    SkISize regionSize = this->dimensions();
     if (options.fSubset) {
         if (!this->bounds().contains(*options.fSubset)) {
             return kInvalidInput;
@@ -458,6 +463,16 @@ SkCodec::Result SkCrabbyAvifCodec::onGetPixels(const SkImageInfo& dstInfo,
                 .width = static_cast<uint32_t>(options.fSubset->width()),
                 .height = static_cast<uint32_t>(options.fSubset->height()),
         };
+        regionSize = options.fSubset->size();
+    }
+    if (dstInfo.dimensions() != regionSize) {
+        if (dstInfo.width() <= 0 || dstInfo.height() <= 0 || dstInfo.width() > regionSize.width() ||
+            dstInfo.height() > regionSize.height()) {
+            return kInvalidInput;
+        }
+        decodeOptions.enableScaling = crabbyavif::CRABBY_AVIF_TRUE;
+        decodeOptions.scaledWidth = SkToU32(dstInfo.width());
+        decodeOptions.scaledHeight = SkToU32(dstInfo.height());
     }
 
     crabbyavif::avifResult result = crabbyavif::avifDecoderNthImageWithOptions(
@@ -469,12 +484,10 @@ SkCodec::Result SkCrabbyAvifCodec::onGetPixels(const SkImageInfo& dstInfo,
         return kInvalidInput;
     }
 
-    // At this point we have the decoded image. When options.fSubset is set,
+    // At this point we have the decoded image. When options.fSubset or scaling is requested,
     // avifDecoderNthImageWithOptions() has already applied CleanAperture cropping followed by the
-    // requested subset crop (and cleared AVIF_TRANSFORM_CLAP). Otherwise, we still need to apply
-    // CleanAperture cropping if present, followed by scaling to match dstInfo.dimensions() if
-    // necessary. Scaling has to be the last step to ensure that we never fill in more pixels than
-    // what is requested by dstInfo.dimensions().
+    // requested subset crop and the scaling to dstInfo.dimensions() (and cleared
+    // AVIF_TRANSFORM_CLAP). Otherwise, we still need to apply CleanAperture cropping if present.
 
     crabbyavif::avifImage* image =
             fGainmapOnly ? fAvifDecoder->image->gainMap->image : fAvifDecoder->image;
@@ -497,23 +510,9 @@ SkCodec::Result SkCrabbyAvifCodec::onGetPixels(const SkImageInfo& dstInfo,
         }
     }
 
-    AvifImagePtr scaled_image{nullptr, crabbyavif::crabby_avifImageDestroy};
-    if (dstInfo.width() != image->width || dstInfo.height() != image->height) {
-        // |image| contains plane pointers which point to Android MediaCodec's buffers. Those
-        // buffers are read-only and hence we cannot scale in place. Make a copy of the image and
-        // scale the copied image.
-        scaled_image.reset(crabbyavif::crabby_avifImageCreateEmpty());
-        result = crabbyavif::crabby_avifImageCopy(
-                scaled_image.get(), image, crabbyavif::AVIF_PLANES_ALL);
-        if (result != crabbyavif::AVIF_RESULT_OK) {
-            return kInvalidInput;
-        }
-        image = scaled_image.get();
-        result = crabbyavif::avifImageScale(
-                image, dstInfo.width(), dstInfo.height(), &fAvifDecoder->diag);
-        if (result != crabbyavif::AVIF_RESULT_OK) {
-            return kInvalidInput;
-        }
+    // Ensure that we never fill in more pixels than what is requested by dstInfo.dimensions().
+    if (SkToU32(dstInfo.width()) != image->width || SkToU32(dstInfo.height()) != image->height) {
+        return kInvalidInput;
     }
 
     crabbyavif::avifRGBImage rgbImage;
