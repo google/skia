@@ -12,17 +12,20 @@
 #include "include/core/SkFontMetrics.h"
 #include "include/core/SkFontTypes.h"
 #include "include/core/SkPaint.h"
+#include "include/core/SkRect.h"
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkScalar.h"
 #include "include/core/SkSize.h"
 #include "include/core/SkString.h"
 #include "include/core/SkTextBlob.h"
 #include "include/core/SkTypeface.h"
+#include "include/core/SkTypes.h"
 #include "src/core/SkUTF.h"
 #include "tools/ToolUtils.h"
 #include "tools/fonts/FontToolUtils.h"
 
 #include <string.h>
+#include <array>
 #include <initializer_list>
 
 static sk_sp<SkTextBlob> make_hpos_test_blob_utf8(const char* text, const SkFont& font) {
@@ -243,5 +246,67 @@ DEF_GM(return new ScaledEmojiPerspectiveGM(ToolUtils::EmojiFontFormat::Svg);)
 DEF_GM(return new ScaledEmojiGM(ToolUtils::EmojiFontFormat::Test);)
 DEF_GM(return new ScaledEmojiPosGM(ToolUtils::EmojiFontFormat::Test);)
 DEF_GM(return new ScaledEmojiPerspectiveGM(ToolUtils::EmojiFontFormat::Test);)
+
+DEF_SIMPLE_GM_CAN_FAIL(sbix_fractional_positioning, canvas, errorMsg, 96, 148) {
+    // At 5, 8, and 9 px, CoreText scales down the smallest strike in sbix.ttf (16 ppem).
+    // It also scales down bitmap strikes when drawing Apple Color Emoji at small sizes.
+    const auto face = ToolUtils::EmojiSample(ToolUtils::EmojiFontFormat::Sbix).typeface;
+    if (!face) {
+        *errorMsg = "Unable to load fonts/sbix.ttf";
+        return DrawResult::kSkip;
+    }
+
+    struct Sample {
+        SkUnichar character;
+        SkScalar size;
+    };
+    // The Skia offsets below are from the Mac backend before the placement fix, with subpixel
+    // positioning on. The CoreText offsets come from drawing sbix.ttf with CTFontDrawGlyphs
+    // at 1x on macOS 27.2.1 (26B131), advancing X in 0.001 px steps.
+    constexpr auto kSamples = std::to_array<Sample>({
+            // The smile reproduces the selection-box case. Skia moved its ink at 0.375 px.
+            // The 4 px advance box and the CoreText glyph both moved at 0.5 px.
+            {0x1F600, 5},
+            // Skia moved the 8 px diamond too early at 0.625 px. CoreText moved it near 0.7 px.
+            {0x2662, 8},
+            // Skia moved the 9 px diamond too late at 0.625 px. CoreText moved it near 0.6 px.
+            {0x2662, 9},
+    });
+    constexpr auto kXOffsets = std::to_array<SkScalar>(
+            {0, 0.374f, 0.375f, 0.499f, 0.500f, 0.599f, 0.601f, 0.624f, 0.625f, 0.699f, 0.701f, 1});
+    constexpr SkScalar kColumnWidth = 16;
+    constexpr SkScalar kRowHeight = 12;
+
+    // Each sample shows subpixel positioning disabled on the left and enabled on the right.
+    // The blue box shows the glyph advance with its edges rounded to whole pixels.
+    const SkPaint boxPaint(SkColor4f::FromColor(0xFFCCE5FF));
+    const SkPaint glyphPaint;
+    SkScalar columnX = 4;
+    for (const auto& [character, size] : kSamples) {
+        SkFont font(face, size);
+        const SkGlyphID glyph = font.unicharToGlyph(character);
+        if (!glyph) {
+            *errorMsg =
+                    SkStringPrintf("fonts/sbix.ttf lacks U+%04X", static_cast<unsigned>(character));
+            return DrawResult::kFail;
+        }
+        for (const bool subpixel : {false, true}) {
+            font.setSubpixel(subpixel);
+            const auto blob =
+                    SkTextBlob::MakeFromText(&glyph, sizeof(glyph), font, SkTextEncoding::kGlyphID);
+            const SkScalar advance = font.getWidth(glyph);
+            SkScalar baselineY = 10;
+            for (const SkScalar dx : kXOffsets) {
+                const SkScalar penX = columnX + dx;
+                const SkRect advanceBox = SkRect::MakeXYWH(penX, baselineY - size, advance, size);
+                canvas->drawIRect(advanceBox.round(), boxPaint);
+                canvas->drawTextBlob(blob, penX, baselineY, glyphPaint);
+                baselineY += kRowHeight;
+            }
+            columnX += kColumnWidth;
+        }
+    }
+    return DrawResult::kOk;
+}
 
 }  // namespace skiagm
