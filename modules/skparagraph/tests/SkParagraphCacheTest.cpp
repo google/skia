@@ -1231,3 +1231,185 @@ UNIX_ONLY_TEST(SkParagraph_FontCollectionCachesNaNVariation, reporter) {
     REPORTER_ASSERT(reporter, first[0]->uniqueID() == second[0]->uniqueID(),
                     "got typefaces %u and %u", first[0]->uniqueID(), second[0]->uniqueID());
 }
+
+namespace {
+// Lays out text in the base style with one span restyled by styleSpan (no span if empty)
+std::unique_ptr<Paragraph> layoutWithSpan(sk_sp<FontCollection> fonts,
+                                          const TextStyle& base,
+                                          const char* text,
+                                          TextRange span,
+                                          void (*styleSpan)(TextStyle&)) {
+    ParagraphStyle paragraphStyle;
+    paragraphStyle.turnHintingOff();
+    ParagraphBuilderImpl builder(paragraphStyle, fonts, get_unicode());
+    builder.pushStyle(base);
+    if (span.empty()) {
+        builder.addText(text, strlen(text));
+    } else {
+        TextStyle spanStyle = base;
+        styleSpan(spanStyle);
+        builder.addText(text, span.start);
+        builder.pushStyle(spanStyle);
+        builder.addText(text + span.start, span.width());
+        builder.pop();
+        builder.addText(text + span.end, strlen(text) - span.end);
+    }
+    builder.pop();
+    auto paragraph = builder.Build();
+    paragraph->layout(1000);
+    return paragraph;
+}
+
+std::vector<SkRect> textBoxes(Paragraph* paragraph, size_t textLength) {
+    std::vector<SkRect> rects;
+    for (auto& box : paragraph->getRectsForRange(
+                 0, textLength, RectHeightStyle::kTight, RectWidthStyle::kTight)) {
+        rects.push_back(box.rect);
+    }
+    return rects;
+}
+
+struct SpanChange {
+    const char* fName;
+    TextRange fFirst;
+    TextRange fSecond;
+    void (*fStyle)(TextStyle&);
+};
+
+// Adds every ParagraphCache hit of fonts to *found
+void countCacheHits(const sk_sp<FontCollection>& fonts, int* found) {
+    fonts->getParagraphCache()->setChecker([found](ParagraphImpl*, const char* event, bool) {
+        *found += strcmp(event, "foundParagraph") == 0;
+    });
+}
+
+// Lays out "Hello world" with the first span of change and then with its second span in a fresh
+// font collection; returns how many of the two layouts hit ParagraphCache
+int cacheHits(const SpanChange& change) {
+    TextStyle base;
+    base.setFontFamilies({SkString("Roboto")});
+    base.setFontSize(20);
+    base.setColor(SK_ColorBLACK);
+    const char* text = "Hello world";
+    int found = 0;
+    auto fonts = sk_make_sp<ResourceFontCollection>();
+    fonts->disableFontFallback();
+    countCacheHits(fonts, &found);
+    layoutWithSpan(fonts, base, text, change.fFirst, change.fStyle);
+    layoutWithSpan(fonts, base, text, change.fSecond, change.fStyle);
+    return found;
+}
+}  // namespace
+
+// flutter#197244: a paragraph that differs from a cached one only in the ranges of paint-only
+// styles (background, color, decoration, shadow) must hit ParagraphCache and not be shaped again
+UNIX_ONLY_TEST(SkParagraph_CacheHitsWhenOnlyPaintRangesChange, reporter) {
+    const SpanChange kCases[] = {
+            {"background moves",
+             {0, 5},
+             {6, 11},
+             [](TextStyle& s) { s.setBackgroundColor(SkPaint(SkColors::kYellow)); }},
+            {"background added",
+             EMPTY_RANGE,
+             {3, 8},
+             [](TextStyle& s) { s.setBackgroundColor(SkPaint(SkColors::kYellow)); }},
+            {"color moves", {0, 5}, {6, 11}, [](TextStyle& s) { s.setColor(SK_ColorRED); }},
+            {"decoration added",
+             EMPTY_RANGE,
+             {6, 11},
+             [](TextStyle& s) { s.setDecoration(TextDecoration::kUnderline); }},
+            {"shadow added",
+             EMPTY_RANGE,
+             {0, 5},
+             [](TextStyle& s) { s.addShadow(TextShadow(SK_ColorRED, {1, 1}, 1)); }},
+    };
+    SKIP_IF_FONTS_NOT_FOUND(reporter, sk_make_sp<ResourceFontCollection>())
+    for (const SpanChange& c : kCases) {
+        skiatest::ReporterContext context(reporter, SkString(c.fName));
+        int found = cacheHits(c);
+        REPORTER_ASSERT(reporter, found == 1, "got %d cache hits", found);
+    }
+}
+
+// flutter#197244: styles that change shaping or spacing on a range must still miss
+// ParagraphCache
+UNIX_ONLY_TEST(SkParagraph_CacheMissesWhenShapingRangesChange, reporter) {
+    const SpanChange kCases[] = {
+            {"font size", EMPTY_RANGE, {6, 11}, [](TextStyle& s) { s.setFontSize(30); }},
+            {"letter spacing", EMPTY_RANGE, {6, 11}, [](TextStyle& s) { s.setLetterSpacing(4); }},
+            // Starts at the space so the spacing applies, next to a block without it
+            {"word spacing", EMPTY_RANGE, {5, 11}, [](TextStyle& s) { s.setWordSpacing(4); }},
+            {"font feature",
+             EMPTY_RANGE,
+             {6, 11},
+             [](TextStyle& s) { s.addFontFeature(SkString("liga"), 0); }},
+    };
+    SKIP_IF_FONTS_NOT_FOUND(reporter, sk_make_sp<ResourceFontCollection>())
+    for (const SpanChange& c : kCases) {
+        skiatest::ReporterContext context(reporter, SkString(c.fName));
+        int found = cacheHits(c);
+        REPORTER_ASSERT(reporter, found == 0, "got %d cache hits", found);
+    }
+}
+
+// flutter#197244: a paint-only range must not move glyphs: letter-spaced text gets the same
+// boxes with or without a background span, fresh or from a cache filled by the other variant
+UNIX_ONLY_TEST(SkParagraph_PaintOnlyRangeKeepsLetterSpacedLayout, reporter) {
+    struct Script {
+        const char* fName;
+        const char* fText;
+        const char* fFamily;
+    };
+    const Script kScripts[] = {
+            {"latin", "Hello world", "Roboto"},
+            // Cursive scripts get no letter spacing between glyphs, only the half spacing shift
+            {"arabic",
+             "\xD8\xB3\xD9\x84\xD8\xA7\xD9\x85 \xD8\xB9\xD9\x84\xD9\x8A\xD9\x83\xD9\x85",
+             "Noto Naskh Arabic"},
+            // Non-cursive RTL; without spaces the Roboto .notdef glyphs stay one Hebrew run
+            {"hebrew", "\u05D0\u05D1\u05D2\u05D3\u05D4\u05D5", "Roboto"},
+    };
+    auto background = [](TextStyle& s) { s.setBackgroundColor(SkPaint(SkColors::kYellow)); };
+    for (const Script& script : kScripts) {
+        skiatest::ReporterContext context(reporter, SkString(script.fName));
+        int found = 0;
+        auto fonts = sk_make_sp<ResourceFontCollection>();
+        SKIP_IF_FONTS_NOT_FOUND(reporter, fonts)
+        fonts->disableFontFallback();
+        countCacheHits(fonts, &found);
+        auto reference = sk_make_sp<ResourceFontCollection>();
+        reference->disableFontFallback();
+        reference->getParagraphCache()->turnOn(false);
+
+        TextStyle base;
+        base.setFontFamilies({SkString(script.fFamily)});
+        base.setFontSize(20);
+        base.setColor(SK_ColorBLACK);
+        base.setLetterSpacing(4);
+        const size_t length = strlen(script.fText);
+        const TextRange span = {0, length / 2};
+
+        auto plain = textBoxes(
+                layoutWithSpan(reference, base, script.fText, EMPTY_RANGE, background).get(),
+                length);
+        auto spanned = textBoxes(
+                layoutWithSpan(reference, base, script.fText, span, background).get(), length);
+        REPORTER_ASSERT(reporter, !plain.empty());
+        REPORTER_ASSERT(reporter,
+                        plain == spanned,
+                        "left %g vs %g",
+                        plain.empty() ? 0.0f : plain[0].fLeft,
+                        spanned.empty() ? 0.0f : spanned[0].fLeft);
+
+        // Either order of filling the cache must give the fresh layout, from a cache hit
+        auto cachedPlain = layoutWithSpan(fonts, base, script.fText, EMPTY_RANGE, background);
+        auto cachedSpanned = layoutWithSpan(fonts, base, script.fText, span, background);
+        REPORTER_ASSERT(reporter, found == 1, "got %d cache hits", found);
+        REPORTER_ASSERT(reporter, textBoxes(cachedSpanned.get(), length) == spanned);
+        fonts->getParagraphCache()->reset();
+        cachedSpanned = layoutWithSpan(fonts, base, script.fText, span, background);
+        cachedPlain = layoutWithSpan(fonts, base, script.fText, EMPTY_RANGE, background);
+        REPORTER_ASSERT(reporter, found == 2, "got %d cache hits", found);
+        REPORTER_ASSERT(reporter, textBoxes(cachedPlain.get(), length) == plain);
+    }
+}

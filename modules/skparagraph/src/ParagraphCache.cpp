@@ -73,7 +73,7 @@ public:
     ParagraphCacheKey(const ParagraphImpl* paragraph)
         : fText(paragraph->fText.c_str(), paragraph->fText.size())
         , fPlaceholders(paragraph->fPlaceholders)
-        , fTextStyles(paragraph->fTextStyles)
+        , fTextStyles(ShapingBlocks(paragraph->fTextStyles))
         , fParagraphStyle(paragraph->paragraphStyle()) {
         fHash = computeHash();
     }
@@ -98,6 +98,7 @@ public:
 private:
     static uint32_t mix(uint32_t hash, uint32_t data);
     static uint32_t mixTextStyle(uint32_t hash, const TextStyle& style);
+    static TArray<Block> ShapingBlocks(SkSpan<const Block> blocks);
     uint32_t computeHash() const;
 
     SkString fText;
@@ -178,6 +179,25 @@ uint32_t ParagraphCacheKey::mixTextStyle(uint32_t hash, const TextStyle& style) 
     return hash;
 }
 
+// Only shaping inputs go into the key: paint-only splits (color, background, decoration,
+// shadows) are merged away, and a cache hit paints from the new paragraph's own fTextStyles
+TArray<Block> ParagraphCacheKey::ShapingBlocks(SkSpan<const Block> blocks) {
+    TArray<Block> result;
+    result.reserve_exact(blocks.size());
+    for (const Block& block : blocks) {
+        if (block.fRange.width() == 0 || block.fStyle.isPlaceholder()) {
+            continue;
+        }
+        if (!result.empty() && result.back().fRange.end == block.fRange.start &&
+            result.back().fStyle.equalsByFonts(block.fStyle)) {
+            result.back().add(block.fRange);
+        } else {
+            result.push_back(block);
+        }
+    }
+    return result;
+}
+
 uint32_t ParagraphCacheKey::computeHash() const {
     uint32_t hash = 0;
     for (auto& ph : fPlaceholders) {
@@ -197,9 +217,6 @@ uint32_t ParagraphCacheKey::computeHash() const {
     }
 
     for (auto& ts : fTextStyles) {
-        if (ts.fStyle.isPlaceholder()) {
-            continue;
-        }
         hash = mixTextStyle(hash, ts.fStyle);
         hash = mix(hash, SkGoodHash()(ts.fRange));
     }
@@ -273,9 +290,6 @@ bool ParagraphCacheKey::operator==(const ParagraphCacheKey& other) const {
     for (int i = 0; i < fTextStyles.size(); ++i) {
         auto& tsa = fTextStyles[i];
         auto& tsb = other.fTextStyles[i];
-        if (tsa.fStyle.isPlaceholder()) {
-            continue;
-        }
         if (!(tsa.fStyle.equalsByFonts(tsb.fStyle))) {
             return false;
         }
