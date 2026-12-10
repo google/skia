@@ -148,6 +148,12 @@ void AtlasProvider::compact() {
     }
 }
 
+void AtlasProvider::onFlushTokenIssued() {
+    if (fClipAtlasManager) {
+        fClipAtlasManager->refreshPinnedPlots();
+    }
+}
+
 void AtlasProvider::invalidateAtlases() {
     // We must also evict atlases on a failure. The failed tasks can include uploads that the
     // atlas was depending on for its caches. Failing to prepare means they will never run so

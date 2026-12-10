@@ -15,6 +15,9 @@
 #include "include/private/SkOnlyStackAllocatable.h"
 #include "include/private/SkTArray.h"
 #include "src/core/SkTBlockList.h"
+#include "src/core/SkTInternalLList.h"
+#include "src/gpu/Token.h"
+#include "src/gpu/graphite/DrawAtlas.h"
 #include "src/gpu/graphite/draw/DrawListTypes.h"
 #include "src/gpu/graphite/draw/DrawOrder.h"
 #include "src/gpu/graphite/draw/DrawParams.h"
@@ -32,8 +35,59 @@ enum class SkClipOp;
 namespace skgpu::graphite {
 
 class BoundsManager;
+class ClipAtlasManager;
 class Device;
 class Geometry;
+
+// Keeps a clip-atlas plot from being evicted between ClipAtlasManager::findOrCreateEntry() and the
+// end of Device::drawGeometry() across mid-draw flushes or nested SkPictureShader replays.
+// Embedded inside the stack-only ClipStack::ElementList so destruction automatically unlinks the
+// intrusive node once drawGeometry() finishes (or returns early).
+class ClipAtlasPlotPin {
+public:
+    SK_ONLY_STACK_ALLOCATABLE;
+
+    ClipAtlasPlotPin() = default;
+    ~ClipAtlasPlotPin() {
+        if (fPinnedList) {
+            SkASSERT(fAtlas && fAtlas->hasID(fLocator.plotLocator()));
+            fPinnedList->remove(this);
+        }
+    }
+
+    ClipAtlasPlotPin(const ClipAtlasPlotPin&) = delete;
+    ClipAtlasPlotPin& operator=(const ClipAtlasPlotPin&) = delete;
+
+    bool isPinned() const { return fPinnedList != nullptr; }
+
+private:
+    friend class ClipAtlasManager;
+
+    using List = SkTInternalLList<ClipAtlasPlotPin>;
+
+    void pin(DrawAtlas* atlas, List* pinnedList, const DrawAtlas::AtlasLocator& locator) {
+        SkASSERT(!this->isPinned());
+        SkASSERT(atlas && pinnedList);
+        fAtlas = atlas;
+        fPinnedList = pinnedList;
+        fLocator = locator;
+        fPinnedList->addToTail(this);
+    }
+
+    void refresh(skgpu::Token nextToken) const {
+        SkASSERT(this->isPinned());
+        fAtlas->setLastUseToken(fLocator, nextToken);
+    }
+
+    DrawAtlas::PlotLocator plotLocator() const { return fLocator.plotLocator(); }
+
+    // Both pointees are owned by ClipAtlasManager::DrawAtlasMgr (via the Recorder's AtlasProvider)
+    // and must outlive this stack-allocated pin.
+    DrawAtlas* fAtlas = nullptr;
+    List* fPinnedList = nullptr;
+    DrawAtlas::AtlasLocator fLocator;
+    SK_DECLARE_INTERNAL_LLIST_INTERFACE(ClipAtlasPlotPin);
+};
 
 // TODO: Port over many of the unit tests for skgpu/v1/ClipStack defined in GrClipStackTest since
 // those tests do a thorough job of enumerating the different element combinations.
@@ -99,10 +153,35 @@ public:
     //  - The draw's Geometry may be intersected geometrically with clip elements, potentially
     //    impacting the final choice of Renderer.
     //
-    // All remaining clip elements that affect the draw will be returned in `outEffectiveElements`.
-    // The per-clip element state has to be explicitly updated by calling `updateClipStateForDraw()`
-    // which prepares the clip stack for later rendering.
-    using ElementList = skia_private::STArray<4, const Element*>;
+    // All remaining depth-only clip elements that affect the draw are returned in
+    // `outEffectiveElements` (and must be applied via `updateClipStateForDraw()`). If a clip-atlas
+    // plot is used instead, `outEffectiveElements` holds an intrusive pin keeping that plot alive
+    // until `ElementList` is destroyed at the end of the draw.
+    class ElementList {
+    public:
+        SK_ONLY_STACK_ALLOCATABLE;
+
+        ElementList() = default;
+        ElementList(const ElementList&) = delete;
+        ElementList& operator=(const ElementList&) = delete;
+
+        bool empty() const { return fElements.empty(); }
+        int size() const { return fElements.size(); }
+        const Element* const* data() const { return fElements.data(); }
+        const Element* const* begin() const { return fElements.begin(); }
+        const Element* const* end() const { return fElements.end(); }
+        const Element* operator[](int i) const { return fElements[i]; }
+
+    private:
+        friend class ClipStack;
+
+        void push_back(const Element* e) { fElements.push_back(e); }
+        // Clears depth-only clip elements without releasing fAtlasPin.
+        void clearElements() { fElements.clear(); }
+
+        skia_private::STArray<4, const Element*> fElements;
+        ClipAtlasPlotPin fAtlasPin;
+    };
     Clip visitClipStackForDraw(const Transform&,
                                Geometry*,
                                SkStrokeRec* style,

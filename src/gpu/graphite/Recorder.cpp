@@ -693,6 +693,9 @@ void RecorderPriv::flushTrackedDevices(SK_DUMP_TASKS_CODE(const char* flushSourc
     // always uses this method. Calling in Device::flushPendingWorkToRecorder may
     // miss parent device flushes, increment too often, and lead to atlas corruption.
     this->tokenTracker()->issueFlushToken();
+    if (fRecorder->fAtlasProvider) {
+        fRecorder->fAtlasProvider->onFlushTokenIssued();
+    }
 #if defined(SK_DUMP_TASKS)
     fRecorder->fFlushSources.push_back(flushSource);
     SkASSERT(this->tokenTracker()->currentFlushToken().value() ==

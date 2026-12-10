@@ -73,6 +73,10 @@ public:
     // Handle any post-flush work (garbage collection)
     void compact();
 
+    // Update any atlas state pinned across mid-draw flushes after the Recorder advances its flush
+    // token.
+    void onFlushTokenIssued();
+
     // Invalidate any cached state about what may or may not already be uploaded in the atlas.
     void invalidateAtlases();
 
