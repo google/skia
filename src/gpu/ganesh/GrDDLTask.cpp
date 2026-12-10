@@ -102,12 +102,10 @@ GrRenderTask::ExecutionResult GrDDLTask::onExecute(GrOpFlushState* flushState) {
     for (auto& task : fDDL->priv().renderTasks()) {
         ExecutionResult taskResult = task->execute(flushState);
         result.accum(taskResult);
-#if !defined(SK_LEGACY_FLUSH_FAILURE)
         if (!taskResult.fAllTasksSuccessful) {
             // Stop at the first failure (matching GrDrawingManager::executeRenderTasks).
             break;
         }
-#endif
     }
 
     return result;

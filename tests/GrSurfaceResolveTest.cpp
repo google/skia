@@ -488,12 +488,8 @@ DEF_GANESH_TEST(SurfaceResolveProxyStateAfterFailedFlush,
                 REPORTER_ASSERT(reporter, !testMSAA || !rtProxy->isMSAADirty());
 
                 dContext->flush();
-#if defined(SK_LEGACY_FLUSH_FAILURE)
-                REPORTER_ASSERT(reporter, !dContext->abandoned());
-#else
                 // A failed flush abandons the context (destroying the drawing manager).
                 REPORTER_ASSERT(reporter, dContext->abandoned());
-#endif
                 dContext->priv().testingOnly_removeOnFlushCallbackObject(&failCB);
             }
 
@@ -504,18 +500,6 @@ DEF_GANESH_TEST(SurfaceResolveProxyStateAfterFailedFlush,
                 REPORTER_ASSERT(reporter,
                                 rtProxy->msaaDirtyRect() == SkIRect::MakeSize(proxy->dimensions()));
             }
-
-#if defined(SK_LEGACY_FLUSH_FAILURE)
-            // A subsequent dependency must therefore record a new resolve task and the proxy
-            // should be clean once that flush succeeds.
-            {
-                auto dstSDC = recordDirtyingDrawAndMipmappedDependency();
-                REPORTER_ASSERT(reporter, dstSDC->getOpsTask()->resolveTask());
-                dContext->flush();
-            }
-            REPORTER_ASSERT(reporter, !texProxy->mipmapsAreDirty());
-            REPORTER_ASSERT(reporter, !testMSAA || !rtProxy->isMSAADirty());
-#endif
         }
     }
 }
@@ -623,29 +607,10 @@ DEF_GANESH_TEST_FOR_RENDERING_CONTEXTS(SurfaceResolveAfterFailedFlush,
     REPORTER_ASSERT(reporter, result == GrSemaphoresSubmitted::kNo,
                     "expected flush to report semaphores not submitted");
 
-#if defined(SK_LEGACY_FLUSH_FAILURE)
-    dContext->submit(GrSyncCpu::kYes);
-    dContext->priv().testingOnly_removeOnFlushCallbackObject(&failCB);
-    REPORTER_ASSERT(reporter, !dContext->abandoned());
-
-    // 4. Read back the single-sample backing texture.
-    REPORTER_ASSERT(reporter, read_backing_pixel(dContext, tex, info, &pixel));
-
-    // The recorded draw never executed, so kIntended should not appear.
-    REPORTER_ASSERT(reporter, pixel != kIntended,
-                    "flush failed but draw, somehow, occurred (got 0x%x)", pixel);
-
-    // Since the flush failed the MSAA resolve step should not have occurred and the contents
-    // of the backend texture should have remained at 'kBaseline'.
-    REPORTER_ASSERT(reporter, pixel == kBaseline,
-                    "Invalid resolve after a failed flush: expected 0x%x, actual 0x%x",
-                    kBaseline, pixel);
-#else
     // 4. A failed flush abandons the context. GrDrawingManager::flushSurfaces() returns before
     //    resolve_and_mipmap() in that case, so the uninitialized MSAA attachment can never be
     //    resolved into the client-visible texture. (The texture can no longer be read back through
     //    this context.)
     REPORTER_ASSERT(reporter, dContext->abandoned(), "expected failed flush to abandon context");
     dContext->priv().testingOnly_removeOnFlushCallbackObject(&failCB);
-#endif
 }

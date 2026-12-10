@@ -220,10 +220,6 @@ DEF_GANESH_TEST(GrContext_abandonCallbackFlushFailure,
     REPORTER_ASSERT(reporter, !result.fSuccess);
     dContext->priv().testingOnly_removeOnFlushCallbackObject(&failCB);
 
-#if defined(SK_LEGACY_FLUSH_FAILURE)
-    REPORTER_ASSERT(reporter, !dContext->abandoned());
-    REPORTER_ASSERT(reporter, state.fCallCount == 0);
-#else
     REPORTER_ASSERT(reporter, dContext->abandoned());
     REPORTER_ASSERT(reporter, state.fCallCount == 1);
     REPORTER_ASSERT(reporter, state.fReason == GrContextAbandonReason::kFlushFailure);
@@ -235,7 +231,6 @@ DEF_GANESH_TEST(GrContext_abandonCallbackFlushFailure,
         REPORTER_ASSERT(reporter, events[1] == "submitted_fail");
         REPORTER_ASSERT(reporter, events[2] == "finished");
     }
-#endif
 }
 
 DEF_GANESH_TEST(GrContext_abandonCallbackPromiseImageNullFulfill,
@@ -367,16 +362,11 @@ DEF_GANESH_TEST(GrContext_abandonCallbackDeviceLostAndSubmit,
             auto* mockGpu = static_cast<GrMockGpu*>(dContext->priv().getGpu());
             mockGpu->testingOnly_setFailNextSubmit(/*loseDevice=*/false);
             REPORTER_ASSERT(reporter, !dContext->submit());
-#if defined(SK_LEGACY_FLUSH_FAILURE)
-            REPORTER_ASSERT(reporter, !dContext->abandoned());
-            REPORTER_ASSERT(reporter, state.fCallCount == 0);
-#else
             REPORTER_ASSERT(reporter, dContext->abandoned());
             REPORTER_ASSERT(reporter, !dContext->isDeviceLost());
             REPORTER_ASSERT(reporter, state.fCallCount == 1);
             REPORTER_ASSERT(reporter, state.fReason == GrContextAbandonReason::kFlushFailure);
             REPORTER_ASSERT(reporter, state.fWasAbandonedInCallback);
-#endif
         }
     }
 
@@ -398,11 +388,9 @@ DEF_GANESH_TEST(GrContext_abandonCallbackDeviceLostAndSubmit,
                 GrDirectContext::FlushResult result = dContext->flush(surface.get(), GrFlushInfo{});
                 REPORTER_ASSERT(reporter, !result.fSuccess);
                 dContext->priv().testingOnly_removeOnFlushCallbackObject(&failCB);
-#if !defined(SK_LEGACY_FLUSH_FAILURE)
                 REPORTER_ASSERT(reporter, dContext->abandoned());
                 REPORTER_ASSERT(reporter, state.fCallCount == 1);
                 REPORTER_ASSERT(reporter, state.fReason == GrContextAbandonReason::kDeviceLost);
-#endif
             }
         }
     }
@@ -542,11 +530,6 @@ DEF_GANESH_TEST(GrContext_abandonCallbackFiresBeforeResourceRelease,
     for (Mode mode : {Mode::kAbandonContext,
                       Mode::kReleaseResourcesAndAbandonContext,
                       Mode::kFlushFailure}) {
-#if defined(SK_LEGACY_FLUSH_FAILURE)
-        if (mode == Mode::kFlushFailure) {
-            continue;
-        }
-#endif
         std::vector<std::string_view> events;
         AbandonState state;
         state.fEvents = &events;

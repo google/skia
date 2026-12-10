@@ -176,7 +176,7 @@ GrDirectContext::FlushResult GrDrawingManager::flush(SkSpan<GrSurfaceProxy*> pro
     GrRenderTask::ExecutionResult executionResult { /* fAnyTaskExecuted= */false,
                                                     /* fAllTasksSuccessful= */false };
     // Set if the flush failed only because one or more promise images could not be fulfilled.
-    [[maybe_unused]] bool onlyPromiseInstantiationFailed = false;
+    bool onlyPromiseInstantiationFailed = false;
 
     if (preFlushSuccessful) {
         bool usingReorderedDAG = false;
@@ -230,7 +230,6 @@ GrDirectContext::FlushResult GrDrawingManager::flush(SkSpan<GrSurfaceProxy*> pro
         }
     }
 
-#if !defined(SK_LEGACY_FLUSH_FAILURE)
     // A promise image whose fulfill proc fails is an expected condition for clients (e.g., Chrome's
     // compositor can race with the deletion of the promise image's backing texture). In that case
     // instantiation failed before any render task was executed, so no surface has been partially
@@ -263,7 +262,6 @@ GrDirectContext::FlushResult GrDrawingManager::flush(SkSpan<GrSurfaceProxy*> pro
         GrDirectContextPriv::CallFlushInfoFailureProcs(info);
         return {false, GrSemaphoresSubmitted::kNo};
     }
-#endif  // !defined(SK_LEGACY_FLUSH_FAILURE)
 
     GrDirectContext::FlushResult flushResult = gpu->executeFlushInfo(proxies, access, info,
                                                                      std::move(timerQuery),
@@ -283,10 +281,8 @@ GrDirectContext::FlushResult GrDrawingManager::flush(SkSpan<GrSurfaceProxy*> pro
         resourceCache->purgeAsNeeded();
     }
     fFlushing = false;
-#if !defined(SK_LEGACY_FLUSH_FAILURE)
     // Any rendering failure other than an unfulfilled promise image has already returned above.
     SkASSERT(executionResult.fAllTasksSuccessful || onlyPromiseInstantiationFailed);
-#endif
     return {executionResult.fAllTasksSuccessful && flushResult.fSuccess, flushResult.fSubmitted};
 }
 
@@ -355,7 +351,6 @@ GrRenderTask::ExecutionResult GrDrawingManager::executeRenderTasks(GrOpFlushStat
 
         GrRenderTask::ExecutionResult taskResult = renderTask->execute(flushState);
         result.accum(taskResult);
-#if !defined(SK_LEGACY_FLUSH_FAILURE)
         if (!taskResult.fAllTasksSuccessful) {
             // Stop rendering at the first failure. The remaining tasks may depend on this task's
             // output so executing them would only produce incorrect results. The caller (flush)
@@ -363,7 +358,6 @@ GrRenderTask::ExecutionResult GrDrawingManager::executeRenderTasks(GrOpFlushStat
             flushState->abort();
             break;
         }
-#endif
 
         if (++numRenderTasksExecuted >= kMaxRenderTasksBeforeFlush ||
             flushState->gpu()->getCurrentSubmitRenderPassCount() >= kMaxRenderPassesBeforeFlush) {
