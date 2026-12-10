@@ -42,8 +42,10 @@ static sk_sp<SkImageFilter> make_drop_shadow_graph(SkVector offset,
     // A drop shadow blurs the input, filters it to be the solid color + blurred
     // alpha, and then offsets it. If it's not shadow-only, the input is then
     // src-over blended on top. Finally it's cropped to the optional 'crop'.
-    sk_sp<SkImageFilter> filter = input;
-    filter = SkImageFilters::Blur(sigma.fWidth, sigma.fHeight, std::move(filter));
+    sk_sp<SkImageFilter> filter = SkImageFilters::Blur(sigma.fWidth, sigma.fHeight, input);
+    if (!filter) {
+        return nullptr;
+    }
     filter = SkImageFilters::ColorFilter(
             SkColorFilters::Blend(color, std::move(colorSpace), SkBlendMode::kSrcIn),
             std::move(filter));
@@ -52,6 +54,9 @@ static sk_sp<SkImageFilter> make_drop_shadow_graph(SkVector offset,
     filter = SkImageFilters::MatrixTransform(SkMatrix::Translate(offset.fX, offset.fY),
                                              SkFilterMode::kLinear,
                                              std::move(filter));
+    if (!filter) {
+        return nullptr;
+    }
     if (!shadowOnly) {
 #if defined(SK_LEGACY_BLEND_FOR_DROP_SHADOWS)
         filter = SkImageFilters::Blend(

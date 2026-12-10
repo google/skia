@@ -94,6 +94,9 @@ sk_sp<SkImageFilter> SkImageFilters::Offset(SkScalar dx, SkScalar dy,
             SkMatrix::Translate(dx, dy),
             SkFilterMode::kNearest,
             std::move(input));
+    if (!offset) {
+        return nullptr;
+    }
     // The legacy 'cropRect' applies only to the output of the offset filter.
     if (cropRect) {
         offset = SkImageFilters::Crop(*cropRect, std::move(offset));

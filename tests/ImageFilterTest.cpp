@@ -2953,6 +2953,94 @@ DEF_TEST(DisplacementImageFilter_InvalidInputs_ReturnsNullptr, reporter) {
                                                                valid));
 }
 
+// Some factories chain smaller factories together. A null input means "use the dynamic source
+// image", so if an inner step fails, the factory must fail too instead of passing the null result
+// to the next step and returning a valid filter that draws the source image.
+DEF_TEST(ImageFilter_CompositeFactoryInnerFailure_ReturnsNullptr, reporter) {
+    const SkRect kValidRect = SkRect::MakeWH(10.f, 10.f);
+    const SkRect kInvalidRects[] = {
+            SkRect::MakeLTRB(-SK_ScalarMax, 0.f, SK_ScalarMax, 10.f),  // finite, width overflows
+            SkRect::MakeLTRB(10.f, 0.f, 0.f, 10.f),                    // unsorted
+            SkRect::MakeLTRB(0.f, 0.f, SK_ScalarNaN, 10.f),            // non-finite
+    };
+    const float kInvalidOffsets[] = {SK_ScalarInfinity, -SK_ScalarInfinity, SK_ScalarNaN};
+    const float kInvalidSigmas[] = {-1.f, SK_ScalarInfinity, SK_ScalarNaN};
+    const SkImageFilters::CropRect kValidCrops[] = {SkImageFilters::CropRect{}, kValidRect};
+
+    const sk_sp<SkImageFilter> kInputs[] = {
+            nullptr, SkImageFilters::Shader(SkShaders::Color(SK_ColorGREEN))};
+    for (const sk_sp<SkImageFilter>& input : kInputs) {
+        skiatest::ReporterContext inputContext(
+                reporter, SkString(input ? "explicit input" : "null (source) input"));
+
+        // Tile: a kRepeat crop to 'src' wrapped in a kDecal crop to 'dst'.
+        REPORTER_ASSERT(reporter, SkImageFilters::Tile(kValidRect, kValidRect, input));
+        for (const SkRect& invalid : kInvalidRects) {
+            REPORTER_ASSERT(reporter, !SkImageFilters::Tile(invalid, kValidRect, input));
+            REPORTER_ASSERT(reporter, !SkImageFilters::Tile(kValidRect, invalid, input));
+        }
+
+        // Offset: a translation wrapped in an optional crop.
+        for (const SkImageFilters::CropRect& crop : kValidCrops) {
+            REPORTER_ASSERT(reporter, SkImageFilters::Offset(1.f, 1.f, input, crop));
+            for (float invalid : kInvalidOffsets) {
+                REPORTER_ASSERT(reporter, !SkImageFilters::Offset(invalid, 1.f, input, crop));
+                REPORTER_ASSERT(reporter, !SkImageFilters::Offset(1.f, invalid, input, crop));
+            }
+        }
+        for (const SkRect& invalid : kInvalidRects) {
+            REPORTER_ASSERT(reporter, !SkImageFilters::Offset(1.f, 1.f, input, invalid));
+        }
+
+        // DropShadow[Only]: a blur, color filter, and translation, optionally merged with the
+        // input and wrapped in an optional crop.
+        for (bool shadowOnly : {false, true}) {
+            skiatest::ReporterContext shadowContext(
+                    reporter, SkString(shadowOnly ? "DropShadowOnly" : "DropShadow"));
+            auto dropShadow = [&](float dx,
+                                  float dy,
+                                  float sigmaX,
+                                  float sigmaY,
+                                  const SkImageFilters::CropRect& crop) {
+                return shadowOnly ? SkImageFilters::DropShadowOnly(
+                                            dx, dy, sigmaX, sigmaY, SK_ColorBLACK, input, crop)
+                                  : SkImageFilters::DropShadow(
+                                            dx, dy, sigmaX, sigmaY, SK_ColorBLACK, input, crop);
+            };
+            for (const SkImageFilters::CropRect& crop : kValidCrops) {
+                REPORTER_ASSERT(reporter, dropShadow(1.f, 1.f, 1.f, 1.f, crop));
+                REPORTER_ASSERT(reporter, dropShadow(1.f, 1.f, 0.f, 0.f, crop));  // 0 is valid
+                for (float invalid : kInvalidSigmas) {
+                    REPORTER_ASSERT(reporter, !dropShadow(1.f, 1.f, invalid, 1.f, crop));
+                    REPORTER_ASSERT(reporter, !dropShadow(1.f, 1.f, 1.f, invalid, crop));
+                }
+                for (float invalid : kInvalidOffsets) {
+                    REPORTER_ASSERT(reporter, !dropShadow(invalid, 1.f, 1.f, 1.f, crop));
+                    REPORTER_ASSERT(reporter, !dropShadow(1.f, invalid, 1.f, 1.f, crop));
+                }
+            }
+            for (const SkRect& invalid : kInvalidRects) {
+                REPORTER_ASSERT(reporter, !dropShadow(1.f, 1.f, 1.f, 1.f, invalid));
+            }
+        }
+
+        // Magnifier: an optional crop of the input, which is then magnified (or returned as-is
+        // when zoomAmount <= 1).
+        for (float zoomAmount : {2.f, 1.f, 0.5f}) {
+            skiatest::ReporterContext zoomContext(reporter,
+                                                  SkStringPrintf("zoomAmount=%g", zoomAmount));
+            auto magnifier = [&](const SkImageFilters::CropRect& crop) {
+                return SkImageFilters::Magnifier(
+                        kValidRect, zoomAmount, /*inset=*/1.f, SkFilterMode::kLinear, input, crop);
+            };
+            REPORTER_ASSERT(reporter, magnifier(kValidRect));
+            for (const SkRect& invalid : kInvalidRects) {
+                REPORTER_ASSERT(reporter, !magnifier(invalid));
+            }
+        }
+    }
+}
+
 DEF_TEST(ImageFilter_DrawExtremeMatrixTransform_DoesNotAssert, reporter) {
     // Found by fuzzing
     SkPaint p;

@@ -117,8 +117,10 @@ sk_sp<SkImageFilter> SkImageFilters::Tile(const SkRect& src,
     // The Tile filter is simply a crop to 'src' with a kRepeat tile mode wrapped in a crop to 'dst'
     // with a kDecal tile mode.
     sk_sp<SkImageFilter> filter = SkImageFilters::Crop(src, SkTileMode::kRepeat, std::move(input));
-    filter = SkImageFilters::Crop(dst, SkTileMode::kDecal, std::move(filter));
-    return filter;
+    if (!filter) {
+        return nullptr;
+    }
+    return SkImageFilters::Crop(dst, SkTileMode::kDecal, std::move(filter));
 }
 
 void SkRegisterCropImageFilterFlattenable() {

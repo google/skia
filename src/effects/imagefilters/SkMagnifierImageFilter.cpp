@@ -94,6 +94,9 @@ sk_sp<SkImageFilter> SkImageFilters::Magnifier(const SkRect& lensBounds,
     // as input, so 'cropRect' only applies to its input.
     if (cropRect) {
         input = SkImageFilters::Crop(*cropRect, std::move(input));
+        if (!input) {
+            return nullptr;
+        }
     }
 
     if (zoomAmount > 1.f) {
