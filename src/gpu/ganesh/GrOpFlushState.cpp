@@ -56,7 +56,11 @@ bool GrOpFlushState::executeDrawsAndUploadsForMeshDrawOp(
     // Once a draw fails, subsequent draws and uploads for this op are skipped and the error
     // is bubbled up the stack.
     bool result = true;
+#if defined(SK_LEGACY_FLUSH_FAILURE)
+    while (fCurrDraw != fDraws.end() && fCurrDraw->fOp == op) {
+#else
     while (fCurrDraw != fDraws.end() && fCurrDraw->fOp == op && result) {
+#endif
         skgpu::Token drawToken = fTokenTracker->nextFlushToken();
 
         bool drawUploadFailure = false;
@@ -116,7 +120,9 @@ bool GrOpFlushState::preExecuteDraws() {
     for (auto& upload : fASAPUploads) {
         if (!this->doUpload(upload)) {
             fDeferredUploadFailed = true;
+#if !defined(SK_LEGACY_FLUSH_FAILURE)
             return false;
+#endif
         }
     }
     // Setup execution iterators.
