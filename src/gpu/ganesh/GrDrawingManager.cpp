@@ -335,10 +335,14 @@ GrRenderTask::ExecutionResult GrDrawingManager::executeRenderTasks(GrOpFlushStat
 
         SkASSERT(renderTask->deferredProxiesAreInstantiated());
 
+#if defined(SK_LEGACY_FLUSH_FAILURE)
+        (void)renderTask->prepare(flushState);
+#else
         if (!renderTask->prepare(flushState)) {
             flushState->reset();
             return { /* fAnyTaskExecuted= */false, /* fAllTasksSuccessful= */false };
         }
+#endif
     }
 
     // Upload all data to the GPU

@@ -161,6 +161,7 @@ bool SurfaceContext::readPixels(GrDirectContext* dContext, GrPixmap dst, SkIPoin
                              srcColorType == GrColorType::kBGRA_8888) &&
                             defaultRGBAFormat.isValid();
     if (canvas2DFastPath) {
+#if !defined(SK_LEGACY_FLUSH_FAILURE)
         if (!dContext->priv().hasCheckedPMUPMConversion()) {
             // validPMUPMConversionExists() may flush pending work on the context the first time it
             // is called. Flush here so any failure in pending work is observed rather than
@@ -170,6 +171,7 @@ bool SurfaceContext::readPixels(GrDirectContext* dContext, GrPixmap dst, SkIPoin
                 return false;
             }
         }
+#endif
         canvas2DFastPath = dContext->priv().validPMUPMConversionExists();
     }
 
@@ -448,6 +450,7 @@ bool SurfaceContext::internalWritePixels(GrDirectContext* dContext,
                              dstColorType == GrColorType::kBGRA_8888) &&
                             rgbaDefaultFormat.isValid();
     if (canvas2DFastPath) {
+#if !defined(SK_LEGACY_FLUSH_FAILURE)
         if (!dContext->priv().hasCheckedPMUPMConversion()) {
             // validPMUPMConversionExists() may flush pending work on the context the first time it
             // is called. Flush here so any failure in pending work is observed rather than
@@ -457,6 +460,7 @@ bool SurfaceContext::internalWritePixels(GrDirectContext* dContext,
                 return false;
             }
         }
+#endif
         canvas2DFastPath = dContext->priv().validPMUPMConversionExists();
     }
 
