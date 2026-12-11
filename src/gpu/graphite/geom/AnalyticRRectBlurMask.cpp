@@ -151,6 +151,50 @@ SkBitmap create_cdf_lut() {
     return bmp;
 }
 
+bool is_nearly_circle(const SkRRect& rrect) {
+    if (rrect.isEmpty() || rrect.isRect() || !SkRRectPriv::IsNearlySimpleCircular(rrect)) {
+        return false;
+    }
+    const float diameter = rrect.radii(SkRRect::kUpperLeft_Corner).fX * 2.0f;
+    return SkScalarNearlyEqual(diameter, rrect.width()) &&
+           SkScalarNearlyEqual(diameter, rrect.height());
+}
+
+bool can_approx_as_circle(const Transform& localToDevice,
+                          SkV2 localSigma,
+                          const SkRRect& rrect) {
+    if (!SkScalarNearlyEqual(localSigma.x, localSigma.y) || rrect.isEmpty() || rrect.isRect()) {
+        return false;
+    }
+
+    const float minDim = std::min(rrect.width(), rrect.height());
+    const float maxDim = std::max(rrect.width(), rrect.height());
+
+    // Allow a flat edge of at most 1 device pixel along any axis (covering non-AA pixel snapping)
+    // and scaling the edge tolerance by kSigmaEdgeRatio to allow some tolerance lower sigmas.
+    // Allowing any more than a device pixel is visually noticeable.
+    const float oneDevicePixel = 1.0f / localToDevice.maxScaleFactor();
+    static constexpr float kSigmaEdgeRatio = 1.0f / 8.0f;
+    const float maxFlatEdge = std::min(oneDevicePixel, kSigmaEdgeRatio * localSigma.x);
+
+    // Width and height can differ by this much.
+    if (maxDim - minDim > maxFlatEdge) {
+        return false;
+    }
+
+    // Check that every corner's x and y diameter is within maxFlatEdge of the bounding box. This
+    // ensures each corner has a nearly common x and y radius, along with making sure it reaches
+    // the halfway point of the rect.
+    for (int i = 0; i < 4; ++i) {
+        const SkVector cornerRadii = rrect.radii(static_cast<SkRRect::Corner>(i));
+        if (rrect.width() - 2.f * cornerRadii.fX > maxFlatEdge ||
+            rrect.height() - 2.f * cornerRadii.fY > maxFlatEdge) {
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // anonymous namespace
 
 std::optional<AnalyticRRectBlurMask> AnalyticRRectBlurMask::Make(
@@ -173,20 +217,27 @@ std::optional<AnalyticRRectBlurMask> AnalyticRRectBlurMask::Make(
         return std::nullopt;
     }
 
-    return AnalyticRRectBlurMask(srcRRect,
+    SkRRect rrectToBlur = srcRRect;
+    if (!is_nearly_circle(srcRRect) &&
+        can_approx_as_circle(localToDeviceTransform, localSigma, srcRRect)) {
+        // Use the average dimension so that MakeOval produces an exact circle even if non-AA
+        // pixel snapping rounded width and height in opposite directions. Width and height
+        // are assumed to be very close to each other within tolerance of `can_approx_as_circle`.
+        const float radius = 0.25f * srcRRect.width() + 0.25f * srcRRect.height();
+        const SkPoint center = srcRRect.getBounds().center();
+        rrectToBlur = SkRRect::MakeOval(SkRect::MakeLTRB(center.fX - radius,
+                                                         center.fY - radius,
+                                                         center.fX + radius,
+                                                         center.fY + radius));
+    }
+
+    return AnalyticRRectBlurMask(rrectToBlur,
                                  localSigma,
                                  std::move(cdfLut));
 }
 
 bool AnalyticRRectBlurMask::isCircleBlur() const {
-    if (!SkRRectPriv::IsNearlySimpleCircular(fRRect) ||
-        !SkScalarNearlyEqual(fLocalSigma.x, fLocalSigma.y)) {
-        return false;
-    }
-
-    const float diameter = fRRect.radii(SkRRect::kUpperLeft_Corner).fX * 2.0;
-    return SkScalarNearlyEqual(diameter, fRRect.width()) &&
-           SkScalarNearlyEqual(diameter, fRRect.height());
+    return is_nearly_circle(fRRect) && SkScalarNearlyEqual(fLocalSigma.x, fLocalSigma.y);
 }
 
 SkV2 AnalyticRRectBlurMask::circleParams() const {
