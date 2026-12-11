@@ -102,7 +102,7 @@ static constexpr auto gTests = std::to_array<TestCase>({
     TC{ kR16G16_unorm_SkColorType,       kOpaque_SkAlphaType, kRG_SkColorChannelFlags,   false},
     TC{ kR16_float_SkColorType,          kOpaque_SkAlphaType, kRed_SkColorChannelFlag,   false},
     TC{ kR16G16_float_SkColorType,       kOpaque_SkAlphaType, kRG_SkColorChannelFlags,   false},
-    TC{ kR16G16B16A16_unorm_SkColorType, kPremul_SkAlphaType, kRGBA_SkColorChannelFlags, false},
+    TC{ kR16G16B16A16_unorm_SkColorType, kPremul_SkAlphaType, kRGBA_SkColorChannelFlags, true },
 });
 
 static void raster_tests(skiatest::Reporter* reporter, const TestCase& test) {
@@ -191,7 +191,10 @@ static void raster_tests(skiatest::Reporter* reporter, const TestCase& test) {
 static void compare_pixmaps(skiatest::Reporter* reporter,
                             const SkPixmap& expected, const SkPixmap& actual,
                             SkColorType ct, const char* label) {
-    const float tols[4] = {0.0f, 0.0f, 0.0f, 0};
+    // Reading back a 16 bit unorm surface can be off by one quantization step, e.g. with
+    // SwiftShader.
+    const float tol = (ct == kR16G16B16A16_unorm_SkColorType) ? 1.5f / 65535 : 0.0f;
+    const float tols[4] = {tol, tol, tol, tol};
 
     auto error = std::function<ComparePixmapsErrorReporter>(
         [reporter, ct, label](int x, int y, const float diffs[4]) {

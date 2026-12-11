@@ -576,6 +576,7 @@ private:
         bool fDisallowR8ForPowerVRSGX54x = false;
         bool fDisallowUnorm16Transfers = false;
         bool fDisallowTextureUnorm16 = false;
+        bool fDisallowRenderableUnorm16 = false;
         bool fDisallowETC2Compression = false;
     };
 
