@@ -198,9 +198,22 @@ bool SkUnicodeHardCodedCharProperties::isEmoji(SkUnichar unichar) {
 }
 
 bool SkUnicodeHardCodedCharProperties::isEmojiComponent(SkUnichar unichar) {
-    return (unichar >= 0x1F3FB && unichar <= 0x1F3FF) ||
-           (unichar >= 0x1F1E6 && unichar <= 0x1F1FF) ||
-           unichar == 0x200D || unichar == 0xFE0F;
+    // Unicode Emoji_Component; keycap bases '#', '*', '0'-'9' are components, not emoji starts
+    static constexpr std::array<std::pair<SkUnichar, SkUnichar>, 10> ranges{{
+            {0x0023, 0x0023},
+            {0x002A, 0x002A},
+            {0x0030, 0x0039},
+            {0x200D, 0x200D},
+            {0x20E3, 0x20E3},
+            {0xFE0F, 0xFE0F},
+            {0x1F1E6, 0x1F1FF},
+            {0x1F3FB, 0x1F3FF},
+            {0x1F9B0, 0x1F9B3},
+            {0xE0020, 0xE007F},
+    }};
+    auto it =
+            std::ranges::lower_bound(ranges, unichar, {}, &std::pair<SkUnichar, SkUnichar>::second);
+    return it != ranges.end() && unichar >= it->first;
 }
 
 bool SkUnicodeHardCodedCharProperties::isEmojiModifier(SkUnichar unichar) {

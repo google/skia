@@ -51,6 +51,18 @@
 #include "modules/skunicode/include/SkUnicode_icu4x.h"
 #endif
 
+#if defined(SK_UNICODE_LIBGRAPHEME_IMPLEMENTATION)
+#include "modules/skunicode/include/SkUnicode_libgrapheme.h"
+#endif
+
+#if defined(SK_UNICODE_BIDI_IMPLEMENTATION)
+#include "modules/skunicode/include/SkUnicode_bidi.h"
+#endif
+
+#if defined(SK_UNICODE_APPLE_IMPLEMENTATION)
+#include "modules/skunicode/include/SkUnicode_apple.h"
+#endif
+
 using namespace skia_private;
 
 using namespace skia::textlayout;
@@ -438,6 +450,11 @@ UNIX_ONLY_TEST(SkParagraph_ICU4X_EmojiFontResolution, reporter) {
     test("🏴󠁧󠁢󠁥󠁮󠁧󠁿", 127988);  // Tag sequence
     test("👋🏼", 128075);                          // Modifier sequence
     test("👨‍👩‍👧‍👦", 128104);     // ZWJ sequence
+
+    // A keycap base followed by a flag is neither a keycap nor a flag sequence
+    test("1🇺🇸", -1);
+    // A lone hair component is Emoji_Component, so it does not start an emoji sequence
+    test("🦰", -1);
 }
 
 #if defined(SK_UNICODE_ICU_IMPLEMENTATION)
@@ -449,6 +466,130 @@ UNIX_ONLY_TEST(SkParagraph_ICU_EmojiRuns, reporter) {
 #if defined(SK_UNICODE_ICU4X_IMPLEMENTATION)
 UNIX_ONLY_TEST(SkParagraph_ICU4X_EmojiRuns, reporter) {
     SkUnicode_Emoji(SkUnicodes::ICU4X::Make(), reporter);
+}
+#endif
+
+#if defined(SK_UNICODE_LIBGRAPHEME_IMPLEMENTATION)
+UNIX_ONLY_TEST(SkParagraph_Libgrapheme_EmojiRuns, reporter) {
+    SkUnicode_Emoji(SkUnicodes::Libgrapheme::Make(), reporter);
+}
+#endif
+
+#if defined(SK_UNICODE_BIDI_IMPLEMENTATION)
+UNIX_ONLY_TEST(SkParagraph_Bidi_EmojiRuns, reporter) {
+    SkUnicode_Emoji(SkUnicodes::Bidi::Make(), reporter);
+}
+#endif
+
+namespace {
+// Counts fallback requests for a color emoji font and finds no fallback typeface
+class EmojiFallbackRecorder : public TypefaceFontProvider {
+public:
+    int emojiRequests() const { return fEmojiRequests; }
+
+private:
+    // Apple builds ask for Apple Color Emoji by name before matching by character
+    sk_sp<SkTypeface> onMatchFamilyStyle(const char familyName[],
+                                         const SkFontStyle&) const override {
+        if (familyName && strcmp(familyName, "Apple Color Emoji") == 0) {
+            ++fEmojiRequests;
+        }
+        return nullptr;
+    }
+
+    sk_sp<SkTypeface> onMatchFamilyStyleCharacter(const char[],
+                                                  const SkFontStyle&,
+                                                  const char* bcp47[],
+                                                  int bcp47Count,
+                                                  SkUnichar) const override {
+        for (int i = 0; i < bcp47Count; ++i) {
+            if (strcmp(bcp47[i], "und-Zsye") == 0) {
+                ++fEmojiRequests;
+            }
+        }
+        return nullptr;
+    }
+
+    mutable int fEmojiRequests = 0;
+};
+}  // namespace
+
+// A lone keycap base ('0'-'9', '#', '*') is Emoji_Component, so it falls back like plain text;
+// only a full keycap sequence or a pictographic emoji asks for a color emoji font
+[[maybe_unused]] static void SkParagraph_KeycapBaseFallback(sk_sp<SkUnicode> unicode,
+                                                            skiatest::Reporter* reporter) {
+    sk_sp<SkFontMgr> mgr = ToolUtils::TestFontMgr();
+    // abc.ttf has glyphs for 'a', 'b', 'c' only, so every other character needs a fallback font
+    auto abcTypeface = mgr->makeFromStream(GetResourceAsStream("fonts/abc/abc.ttf"), {});
+    // Portable font manager returns null for stream-backed typefaces when native fonts are disabled
+    if (!abcTypeface) {
+        return;
+    }
+    auto fontProvider = sk_make_sp<TypefaceFontProvider>();
+    fontProvider->registerTypeface(abcTypeface, SkString("AbcFont"));
+
+    auto check = [&](const char* text, bool expectEmojiFallback) {
+        auto recorder = sk_make_sp<EmojiFallbackRecorder>();
+        auto fontCollection = sk_make_sp<FontCollection>();
+        fontCollection->setAssetFontManager(fontProvider);
+        fontCollection->setDefaultFontManager(recorder);
+        fontCollection->enableFontFallback();
+
+        ParagraphStyle paragraphStyle;
+        TextStyle style;
+        style.setFontFamilies({SkString("AbcFont")});
+        ParagraphBuilderImpl builder(paragraphStyle, fontCollection, unicode);
+        builder.pushStyle(style);
+        builder.addText(text);
+        auto paragraph = builder.Build();
+        paragraph->layout(1000.0f);
+
+        REPORTER_ASSERT(reporter,
+                        (recorder->emojiRequests() > 0) == expectEmojiFallback,
+                        "'%s': %d emoji fallback requests",
+                        text,
+                        recorder->emojiRequests());
+    };
+
+    check("0", false);
+    check("7", false);
+    check("#", false);
+    check("*", false);
+    check("a1b2c", false);
+    check("1\uFE0F\u20E3", true);
+    check("\U0001F60A", true);
+    check("1\U0001F1FA\U0001F1F8", true);
+}
+
+#if defined(SK_UNICODE_ICU_IMPLEMENTATION)
+DEF_TEST(SkParagraph_ICU_KeycapBaseFallback, reporter) {
+    auto icu = SkUnicodes::ICU::Make();
+    // Windows test bots do not ship icudtl.dat, so ICU cannot load there
+#if !defined(SK_BUILD_FOR_WIN)
+    REPORTER_ASSERT(reporter, icu);
+#endif
+    if (!icu) {
+        return;
+    }
+    SkParagraph_KeycapBaseFallback(std::move(icu), reporter);
+}
+#endif
+
+#if defined(SK_UNICODE_ICU4X_IMPLEMENTATION)
+DEF_TEST(SkParagraph_ICU4X_KeycapBaseFallback, reporter) {
+    SkParagraph_KeycapBaseFallback(SkUnicodes::ICU4X::Make(), reporter);
+}
+#endif
+
+#if defined(SK_UNICODE_LIBGRAPHEME_IMPLEMENTATION)
+DEF_TEST(SkParagraph_Libgrapheme_KeycapBaseFallback, reporter) {
+    SkParagraph_KeycapBaseFallback(SkUnicodes::Libgrapheme::Make(), reporter);
+}
+#endif
+
+#if defined(SK_UNICODE_APPLE_IMPLEMENTATION)
+DEF_TEST(SkParagraph_Apple_KeycapBaseFallback, reporter) {
+    SkParagraph_KeycapBaseFallback(SkUnicodes::Apple::Make(), reporter);
 }
 #endif
 

@@ -840,8 +840,8 @@ TextRange OneLineShaper::clusteredText(GlyphRange& glyphs) {
 // UCHAR_EMOJI property.
 // If the first codepoint does not have UCHAR_EMOJI_COMPONENT property,
 // we have an emoji sequence right away.
-// In two (and only two) cases an emoji sequence starts with a codepoint
-// that also has UCHAR_EMOJI_COMPONENT property.
+// Only two sequences that start with a UCHAR_EMOJI_COMPONENT codepoint are
+// recognized; any other component (e.g. a lone hair U+1F9B0..1F9B3) returns -1.
 // emoji_flag_sequence   := regional_indicator regional_indicator
 // emoji_keycap_sequence := [0-9#*] \x{FE0F 20E3}
 // These two cases require additional checks of the next codepoint(s).
@@ -865,7 +865,7 @@ SkUnichar OneLineShaper::getEmojiSequenceStart(SkUnicode* unicode, const char** 
     auto codepoint2 = SkUTF::NextUTF8WithReplacement(&last, end);
 
     // emoji_flag_sequence
-    if (unicode->isRegionalIndicator(codepoint2)) {
+    if (unicode->isRegionalIndicator(codepoint1)) {
         // We expect a second regional indicator here
         if (unicode->isRegionalIndicator(codepoint2)) {
             *begin = next;

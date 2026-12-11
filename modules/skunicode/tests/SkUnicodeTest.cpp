@@ -29,6 +29,9 @@
 #if defined(SK_UNICODE_CLIENT_IMPLEMENTATION)
 #include "modules/skunicode/include/SkUnicode_client.h"
 #endif
+#if defined(SK_UNICODE_BIDI_IMPLEMENTATION)
+#include "modules/skunicode/include/SkUnicode_bidi.h"
+#endif
 #if defined(SK_UNICODE_APPLE_IMPLEMENTATION)
 #include "modules/skunicode/include/SkUnicode_apple.h"
 #include "src/utils/mac/SkUniqueCFRef.h"
@@ -701,6 +704,68 @@ DEF_TEST(SkUnicode_Apple_CharProperties, reporter) {
     REPORTER_ASSERT(reporter, !apple->isIdeographic(0x30000));
 }
 #endif
+
+#if defined(SK_UNICODE_ICU_IMPLEMENTATION)
+// Hard-coded emoji properties agree with ICU on U+0000..U+10FFFF; the keycap bases '0'-'9', '#',
+// '*' are both Emoji and Emoji_Component
+[[maybe_unused]] static void SkUnicode_HardCodedEmojiPropertiesMatchICU(
+        skiatest::Reporter* reporter, sk_sp<SkUnicode> unicode) {
+    auto icu = SkUnicodes::ICU::Make();
+    REPORTER_ASSERT(reporter, unicode);
+    // Windows test bots do not ship icudtl.dat, so ICU cannot load there
+#if !defined(SK_BUILD_FOR_WIN)
+    REPORTER_ASSERT(reporter, icu);
+#endif
+    if (!unicode || !icu) {
+        return;
+    }
+    struct Property {
+        const char* name;
+        bool (SkUnicode::*predicate)(SkUnichar);
+    };
+    static constexpr std::array<Property, 3> kProperties = {{
+            {"isEmojiComponent", &SkUnicode::isEmojiComponent},
+            {"isEmojiModifier", &SkUnicode::isEmojiModifier},
+            {"isRegionalIndicator", &SkUnicode::isRegionalIndicator},
+    }};
+    for (const Property& property : kProperties) {
+        int mismatches = 0;
+        SkString examples;
+        for (SkUnichar c = 0; c <= 0x10FFFF; ++c) {
+            const bool actual = (unicode.get()->*property.predicate)(c);
+            if (actual != (icu.get()->*property.predicate)(c)) {
+                if (++mismatches <= 8) {
+                    examples.appendf(" U+%04X=%d", (unsigned)c, actual);
+                }
+            }
+        }
+        REPORTER_ASSERT(reporter,
+                        mismatches == 0,
+                        "%s: %d code points differ from ICU, first:%s",
+                        property.name,
+                        mismatches,
+                        examples.c_str());
+    }
+}
+
+#if defined(SK_UNICODE_LIBGRAPHEME_IMPLEMENTATION)
+DEF_TEST(SkUnicode_HardCodedEmojiPropertiesMatchICU_Libgrapheme, reporter) {
+    SkUnicode_HardCodedEmojiPropertiesMatchICU(reporter, SkUnicodes::Libgrapheme::Make());
+}
+#endif
+
+#if defined(SK_UNICODE_BIDI_IMPLEMENTATION)
+DEF_TEST(SkUnicode_HardCodedEmojiPropertiesMatchICU_Bidi, reporter) {
+    SkUnicode_HardCodedEmojiPropertiesMatchICU(reporter, SkUnicodes::Bidi::Make());
+}
+#endif
+
+#if defined(SK_UNICODE_APPLE_IMPLEMENTATION)
+DEF_TEST(SkUnicode_HardCodedEmojiPropertiesMatchICU_Apple, reporter) {
+    SkUnicode_HardCodedEmojiPropertiesMatchICU(reporter, SkUnicodes::Apple::Make());
+}
+#endif
+#endif  // SK_UNICODE_ICU_IMPLEMENTATION
 
 // IsSpace and IsWhitespace hold for exactly these code points in U+0000..U+10FFFF; NEL, NBSP,
 // figure space and narrow NBSP are spaces but not whitespace
