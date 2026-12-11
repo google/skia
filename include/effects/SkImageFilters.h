@@ -275,7 +275,7 @@ public:
             SkRect r = SkRect::Make(image->bounds());
             return Image(std::move(image), r, r, sampling);
         } else {
-            return nullptr;
+            return Empty();
         }
     }
 

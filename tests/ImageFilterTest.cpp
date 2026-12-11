@@ -2868,6 +2868,15 @@ DEF_TEST(ImageSourceBounds, reporter) {
     REPORTER_ASSERT(reporter,
                     source2->filterBounds(input, scale,
                                           SkImageFilter::kReverse_MapDirection, &input).isEmpty());
+
+    // Null image should produce an empty filter.
+    sk_sp<SkImageFilter> nullSource(SkImageFilters::Image(nullptr, SkFilterMode::kNearest));
+    REPORTER_ASSERT(reporter, nullSource != nullptr);
+    if (nullSource) {
+        SkIRect bounds = nullSource->filterBounds(
+                input, SkMatrix::I(), SkImageFilter::kForward_MapDirection, nullptr);
+        REPORTER_ASSERT(reporter, bounds.isEmpty());
+    }
 }
 
 // Test SkPictureImageFilter::filterBounds.
