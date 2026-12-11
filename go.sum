@@ -436,8 +436,8 @@ go.opentelemetry.io/otel/sdk/metric v1.45.0 h1:oVFszMfyj1Am6s24Vtc7wBb8BKLcwepJj
 go.opentelemetry.io/otel/sdk/metric v1.45.0/go.mod h1:vUWUxDZvu1WVRj8JA8S0AdhsPrZoDpA2DdZauIh4mDA=
 go.opentelemetry.io/otel/trace v1.45.0 h1:l/mP6Uv7oNO7/TblbhpbgMidxhq1uO/rPsikOyVhxag=
 go.opentelemetry.io/otel/trace v1.45.0/go.mod h1:qoJJA2xNMnxRrdISU/kLtfUH2wNeQbiv+jhs/CxI8bc=
-go.skia.org/infra v0.0.0-20261209223338-3381bc99f437 h1:FZQg6BEq2on/NLZimiM2o+VB7KDviVPV9gE82+Intfs=
-go.skia.org/infra v0.0.0-20261209223338-3381bc99f437/go.mod h1:rOZ9vOY/khNBntGjHp7Y1KPbNbrsMH/VUgClIUc77Sc=
+go.skia.org/infra v0.0.0-20261211021919-a7973a76be2b h1:IbbuKzZ3WCCyK10ixXeNey6fCi1gPhri7Dqhr35t51s=
+go.skia.org/infra v0.0.0-20261211021919-a7973a76be2b/go.mod h1:rOZ9vOY/khNBntGjHp7Y1KPbNbrsMH/VUgClIUc77Sc=
 go.uber.org/atomic v1.3.2/go.mod h1:gD2HeocX3+yG+ygLZcrzQJaqmWj9AIm7n08wl/qW/PE=
 go.uber.org/atomic v1.4.0/go.mod h1:gD2HeocX3+yG+ygLZcrzQJaqmWj9AIm7n08wl/qW/PE=
 go.uber.org/atomic v1.5.0/go.mod h1:sABNBOSYdrvTF6hTgEIbc7YasKWGhgEQZyfxyTvoXHQ=
