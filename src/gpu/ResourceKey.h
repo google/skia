@@ -173,9 +173,9 @@ private:
 
     friend class ::TestResource;  // For unit test to access kMetaDataCnt.
 
-    // For Ganesh, bmp textures require 5 uint32_t values. Graphite requires 6 (due to
-    // storing mipmap status as part of the key).
-    skia_private::AutoSTMalloc<kMetaDataCnt + 6, uint32_t> fKey;
+    // For Ganesh and Graphite, bmp textures require 6 uint32_t values (2 for 64-bit ID + 4 for
+    // subset). Derived keys may append an extra domain/status word, requiring up to 7.
+    skia_private::AutoSTMalloc<kMetaDataCnt + 7, uint32_t> fKey;
 };
 
 /**
@@ -402,7 +402,7 @@ static inline bool SkShouldPostMessageToBus(const UniqueKeyInvalidatedMsg_Graphi
  * This is a special key that doesn't have domain and can only be used in a dedicated cache.
  * Unlike UniqueKey & ScratchKey, this key has compile time size (in number of uint32_t)
  * and doesn't need dynamic allocations. In comparison, UniqueKey & ScratchKey will need
- * dynamic allocation if a key is larger than 6 uint32_ts.
+ * dynamic allocation if a key is larger than 7 uint32_ts.
  */
 template <size_t SizeInUInt32>
 class FixedSizeKey {

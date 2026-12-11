@@ -117,16 +117,20 @@ bool SkImage_Picture::getImageKeyValues(
     SkASSERT(SkTFitsIn<uint32_t>(height));
     SkASSERT(sizeof(float) == sizeof(uint32_t));
 
-    // The 0th slot usually holds either the SkBitmap's ID or the image's. In those two cases
-    // slots #1 and #2 are zero so we can reuse the 0th slot here.
-    keyValues[0] = (isU8 ? 0x1 : 0x0) |     // 1 bit
-                   (pixelGeometry << 1) |   // 3 bits
-                   (surfacePropFlags << 4); // 3 bits
+    // Slots 0 and 1 hold the 64-bit ID (picture ID here; bitmap genID or image uniqueID in
+    // SkTiledImageUtils::GetImageKeyValues). Slot 2 is always 0 for bitmap/image keys, so we
+    // store the picture flags in slot 2 with a non-zero discriminator bit to guarantee no
+    // collision with bitmap or fallback image keys even if all flag bits are zero.
+    constexpr uint32_t kPictureKeyTag = 1u << 31;
     const uint64_t pictureID = pictureIG->fPicture->uniqueID();
-    keyValues[1] = static_cast<uint32_t>(pictureID & 0xFFFFFFFF);
-    keyValues[2] = static_cast<uint32_t>(pictureID >> 32);
-    // Double check we don't collide w/ bitmap or image keys (which zero slots #1 and #2).
-    SkASSERT(keyValues[1] != 0 || keyValues[2] != 0);
+    SkASSERT(pictureID != 0);
+    keyValues[0] = static_cast<uint32_t>(pictureID & 0xFFFFFFFFULL);
+    keyValues[1] = static_cast<uint32_t>(pictureID >> 32);
+    keyValues[2] = kPictureKeyTag |          // 1 bit (always non-zero)
+                   (isU8 ? 0x1 : 0x0) |      // 1 bit
+                   (pixelGeometry << 1) |    // 3 bits
+                   (surfacePropFlags << 4);  // 3 bits
+    SkASSERT(keyValues[2] != 0);             // Double check we don't collide w/ bitmap or image keys
     keyValues[3] = width;
     keyValues[4] = height;
     memcpy(&keyValues[5], &transX, sizeof(uint32_t));

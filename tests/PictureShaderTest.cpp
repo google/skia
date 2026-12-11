@@ -236,8 +236,9 @@ DEF_TEST(PictureShader_64BitSharedIDAndDomainIsolation, reporter) {
     SkTiledImageUtils::GetImageKeyValues(picImg.get(), picKeyVals);
     SkTiledImageUtils::GetImageKeyValues(bmImg.get(), bmKeyVals);
 
-    REPORTER_ASSERT(reporter, picKeyVals[1] != 0 || picKeyVals[2] != 0);
-    REPORTER_ASSERT(reporter, bmKeyVals[1] == 0 && bmKeyVals[2] == 0);
+    REPORTER_ASSERT(reporter, picKeyVals[0] != 0 || picKeyVals[1] != 0);
+    REPORTER_ASSERT(reporter, picKeyVals[2] != 0);
+    REPORTER_ASSERT(reporter, bmKeyVals[2] == 0);
     REPORTER_ASSERT(reporter, 0 != memcmp(picKeyVals, bmKeyVals, sizeof(picKeyVals)));
 }
 

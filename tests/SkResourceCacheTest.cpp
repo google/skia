@@ -11,25 +11,39 @@
 #include "include/core/SkColorSpace.h"
 #include "include/core/SkFourByteTag.h"
 #include "include/core/SkImage.h"
+#include "include/core/SkImageGenerator.h"
 #include "include/core/SkImageInfo.h"
 #include "include/core/SkMatrix.h"
 #include "include/core/SkPicture.h"  // IWYU pragma: keep
 #include "include/core/SkPictureRecorder.h"
+#include "include/core/SkPixmap.h"
+#include "include/core/SkRect.h"
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkSamplingOptions.h"
 #include "include/core/SkSize.h"
+#include "include/core/SkSpan.h"
 #include "include/core/SkSurface.h"
+#include "include/core/SkTiledImageUtils.h"
 #include "include/core/SkTypes.h"
+#include "include/core/SkYUVAInfo.h"
+#include "include/core/SkYUVAPixmaps.h"
 #include "include/private/SkSemaphore.h"
 #include "include/private/chromium/SkDiscardableMemory.h"
 #include "src/core/SkBitmapCache.h"
 #include "src/core/SkCachedData.h"
 #include "src/core/SkMipmap.h"
+#include "src/core/SkPicturePriv.h"
 #include "src/core/SkResourceCache.h"
 #include "src/core/SkSynchronizedResourceCache.h"
+#include "src/core/SkYUVPlanesCache.h"
 #include "src/image/SkImage_Base.h"
 #include "src/lazy/SkDiscardableMemoryPool.h"
 #include "tests/Test.h"
+
+#if defined(SK_GANESH)
+#include "src/gpu/ResourceKey.h"
+#include "src/gpu/ganesh/SkGr.h"
+#endif
 
 #include <array>
 #include <atomic>
@@ -39,6 +53,7 @@
 #include <initializer_list>
 #include <memory>
 #include <thread>
+#include <utility>
 
 ////////////////////////////////////////////////////////////////////////////////////////
 
@@ -236,8 +251,9 @@ static constexpr uint32_t kTestSharedIDTag = SkSetFourByteTag('t', 'e', 's', 't'
 struct TestKey : SkResourceCache::Key {
     int32_t fData;
 
-    TestKey(int sharedID, int32_t data) : fData(data) {
-        this->init(&gTestNamespace, sharedID, sizeof(fData), sharedID ? kTestSharedIDTag : 0);
+    TestKey(uint64_t sharedID, int32_t data, uint32_t sharedIDTag = kTestSharedIDTag)
+            : fData(data) {
+        this->init(&gTestNamespace, sharedID, sizeof(fData), sharedID ? sharedIDTag : 0);
     }
 };
 
@@ -250,7 +266,11 @@ struct TestRec : SkResourceCache::Rec {
     int*    fFlags;
     bool    fCanBePurged;
 
-    TestRec(int sharedID, int32_t data, int* flagPtr) : fKey(sharedID, data), fFlags(flagPtr) {
+    TestRec(uint64_t sharedID,
+            int32_t data,
+            int* flagPtr,
+            uint32_t sharedIDTag = kTestSharedIDTag)
+            : fKey(sharedID, data, sharedIDTag), fFlags(flagPtr) {
         fCanBePurged = false;
     }
 
@@ -607,4 +627,181 @@ DEF_TEST(SynchronizedResourceCache_findOrAdd, reporter) {
             REPORTER_ASSERT(reporter, values[i] == 99);
         }
     }
+}
+
+namespace {
+class SolidColorImageGenerator final : public SkImageGenerator {
+public:
+    SolidColorImageGenerator(const SkImageInfo& info, SkColor color, uint64_t uniqueID)
+            : SkImageGenerator(info, uniqueID), fColor(color) {}
+
+protected:
+    bool onGetPixels(const SkImageInfo& info,
+                     void* pixels,
+                     size_t rowBytes,
+                     const Options&) override {
+        SkPixmap pm(info, pixels, rowBytes);
+        pm.erase(fColor);
+        return true;
+    }
+
+private:
+    SkColor fColor;
+};
+}  // namespace
+
+// Verify that caches and key builders distinguish 64-bit IDs that share the same lower 32 bits
+// and differ only in the upper 32 bits.
+DEF_TEST(ResourceCache_64BitImageIDDisambiguation, reporter) {
+    constexpr uint64_t kID1 = 0x0000000100000100ULL;
+    constexpr uint64_t kID2 = 0x0000000200000100ULL;
+    static_assert((kID1 & 0xFFFFFFFFULL) == (kID2 & 0xFFFFFFFFULL));
+
+    const SkImageInfo info = SkImageInfo::MakeN32Premul(8, 8);
+    sk_sp<SkImage> img1 = SkImages::DeferredFromGenerator(
+            std::make_unique<SolidColorImageGenerator>(info, SK_ColorRED, kID1));
+    sk_sp<SkImage> img2 = SkImages::DeferredFromGenerator(
+            std::make_unique<SolidColorImageGenerator>(info, SK_ColorBLUE, kID2));
+    REPORTER_ASSERT(reporter, img1 && img2);
+    REPORTER_ASSERT(reporter, img1->uniqueID() == kID1);
+    REPORTER_ASSERT(reporter, img2->uniqueID() == kID2);
+
+    // 1. SkBitmapCache disambiguation
+    const SkBitmapCacheDesc desc1 = SkBitmapCacheDesc::Make(img1.get());
+    const SkBitmapCacheDesc desc2 = SkBitmapCacheDesc::Make(img2.get());
+    {
+        SkBitmap bm1, bm2;
+        REPORTER_ASSERT(reporter, as_IB(img1.get())->getROPixels(nullptr, &bm1));
+        REPORTER_ASSERT(reporter, bm1.getColor(0, 0) == SK_ColorRED);
+
+        // Looking up desc2 before img2 is decoded must not hit img1's cached bitmap.
+        SkBitmap found;
+        REPORTER_ASSERT(reporter, !SkBitmapCache::Find(desc2, &found));
+
+        REPORTER_ASSERT(reporter, as_IB(img2.get())->getROPixels(nullptr, &bm2));
+        REPORTER_ASSERT(reporter, bm2.getColor(0, 0) == SK_ColorBLUE);
+        REPORTER_ASSERT(reporter, SkBitmapCache::Find(desc1, &found));
+        REPORTER_ASSERT(reporter, found.getColor(0, 0) == SK_ColorRED);
+        REPORTER_ASSERT(reporter, SkBitmapCache::Find(desc2, &found));
+        REPORTER_ASSERT(reporter, found.getColor(0, 0) == SK_ColorBLUE);
+    }
+
+    // 2. SkMipmapCache disambiguation
+    {
+        SkResourceCache localCache(1024 * 1024);
+        const SkMipmap* mm1 = SkMipmapCache::AddAndRef(as_IB(img1.get()), &localCache);
+        REPORTER_ASSERT(reporter, mm1);
+        REPORTER_ASSERT(reporter, SkMipmapCache::FindAndRef(desc2, &localCache) == nullptr);
+
+        const SkMipmap* mm2 = SkMipmapCache::AddAndRef(as_IB(img2.get()), &localCache);
+        REPORTER_ASSERT(reporter, mm2);
+        REPORTER_ASSERT(reporter, mm1 != mm2);
+
+        const SkMipmap* found1 = SkMipmapCache::FindAndRef(desc1, &localCache);
+        const SkMipmap* found2 = SkMipmapCache::FindAndRef(desc2, &localCache);
+        REPORTER_ASSERT(reporter, found1 == mm1);
+        REPORTER_ASSERT(reporter, found2 == mm2);
+        SkSafeUnref(found1);
+        SkSafeUnref(found2);
+        mm1->unref();
+        mm2->unref();
+    }
+
+    // 3. SkYUVPlanesCache disambiguation
+    {
+        SkResourceCache localCache(1024 * 1024);
+        SkYUVAInfo yuvaInfo({8, 8},
+                            SkYUVAInfo::PlaneConfig::kY_U_V,
+                            SkYUVAInfo::Subsampling::k444,
+                            kJPEG_Full_SkYUVColorSpace);
+        SkYUVAPixmapInfo pmInfo(yuvaInfo,
+                                SkYUVAPixmapInfo::DataType::kUnorm8,
+                                /*rowBytes=*/nullptr);
+        sk_sp<SkCachedData> data1(SkResourceCache::NewCachedData(pmInfo.computeTotalBytes()));
+        SkYUVAPixmaps pixmaps1 = SkYUVAPixmaps::FromExternalMemory(pmInfo, data1->writable_data());
+        SkYUVPlanesCache::Add(kID1, data1.get(), pixmaps1, &localCache);
+
+        SkYUVAPixmaps foundPixmaps;
+        REPORTER_ASSERT(reporter,
+                        SkYUVPlanesCache::FindAndRef(kID2, &foundPixmaps, &localCache) == nullptr);
+        SkCachedData* found1 = SkYUVPlanesCache::FindAndRef(kID1, &foundPixmaps, &localCache);
+        REPORTER_ASSERT(reporter, found1 == data1.get());
+        SkSafeUnref(found1);
+    }
+
+    // 4. SkTiledImageUtils::GetImageKeyValues disambiguation
+    {
+        std::array<uint32_t, SkTiledImageUtils::kNumImageKeyValues> kv1{};
+        std::array<uint32_t, SkTiledImageUtils::kNumImageKeyValues> kv2{};
+        SkTiledImageUtils::GetImageKeyValues(img1.get(), SkSpan(kv1));
+        SkTiledImageUtils::GetImageKeyValues(img2.get(), SkSpan(kv2));
+        REPORTER_ASSERT(reporter, kv1 != kv2);
+    }
+
+#if defined(SK_GANESH)
+    // 5. GrMakeKeyFromImageID disambiguation
+    {
+        skgpu::UniqueKey key1, key2;
+        const SkIRect bounds = SkIRect::MakeWH(8, 8);
+        GrMakeKeyFromImageID(&key1, kID1, bounds);
+        GrMakeKeyFromImageID(&key2, kID2, bounds);
+        REPORTER_ASSERT(reporter, !(key1 == key2));
+    }
+#endif
+}
+
+// Verify that 64-bit bitmap shared IDs (> UINT32_MAX) differing only in their upper 32 bits and
+// picture shared IDs sharing the same numeric 64-bit ID purge independently.
+DEF_TEST(ResourceCache_64BitSharedIDPurgeIsolation, reporter) {
+    constexpr uint64_t kBitmapGenID1 = 0x0000000100000200ULL;
+    constexpr uint64_t kBitmapGenID2 = 0x0000000200000200ULL;
+    static_assert((kBitmapGenID1 & 0xFFFFFFFFULL) == (kBitmapGenID2 & 0xFFFFFFFFULL));
+
+    int flagsBitmap1 = 0, flagsBitmap2 = 0, flagsPic = 0;
+    auto recBitmap1 = std::make_unique<TestRec>(
+            kBitmapGenID1, 10, &flagsBitmap1, SkBitmapCache::kResourceCacheTag);
+    auto recBitmap2 = std::make_unique<TestRec>(
+            kBitmapGenID2, 20, &flagsBitmap2, SkBitmapCache::kResourceCacheTag);
+    auto recPic = std::make_unique<TestRec>(
+            kBitmapGenID1, 30, &flagsPic, SkPicturePriv::kResourceCacheTag);
+    recBitmap1->fCanBePurged = true;
+    recBitmap2->fCanBePurged = true;
+    recPic->fCanBePurged = true;
+
+    const TestKey keyBitmap1 = recBitmap1->fKey;
+    const TestKey keyBitmap2 = recBitmap2->fKey;
+    const TestKey keyPic = recPic->fKey;
+
+    SkResourceCache::Add(recBitmap1.release(), nullptr);
+    SkResourceCache::Add(recBitmap2.release(), nullptr);
+    SkResourceCache::Add(recPic.release(), nullptr);
+
+    auto isPresent = [](const TestKey& key) {
+        return SkResourceCache::Find(
+                key, [](const SkResourceCache::Rec&, void*) { return true; }, nullptr);
+    };
+
+    REPORTER_ASSERT(reporter, isPresent(keyBitmap1));
+    REPORTER_ASSERT(reporter, isPresent(keyBitmap2));
+    REPORTER_ASSERT(reporter, isPresent(keyPic));
+
+    // Purging kBitmapGenID1 must purge only its bitmap entry, leaving both kBitmapGenID2 (which
+    // shares the lower 32 bits) and the same-ID picture entry intact.
+    SkNotifyBitmapGenIDIsStale(kBitmapGenID1);
+    SkResourceCache::CheckMessages();
+
+    REPORTER_ASSERT(reporter, !isPresent(keyBitmap1));
+    REPORTER_ASSERT(reporter, isPresent(keyBitmap2));
+    REPORTER_ASSERT(reporter, isPresent(keyPic));
+
+    // Purging the picture entry must leave the remaining bitmap entry intact.
+    SkResourceCache::PostPurgeSharedID(kBitmapGenID1, SkPicturePriv::kResourceCacheTag);
+    SkResourceCache::CheckMessages();
+
+    REPORTER_ASSERT(reporter, !isPresent(keyPic));
+    REPORTER_ASSERT(reporter, isPresent(keyBitmap2));
+
+    SkNotifyBitmapGenIDIsStale(kBitmapGenID2);
+    SkResourceCache::CheckMessages();
+    REPORTER_ASSERT(reporter, !isPresent(keyBitmap2));
 }

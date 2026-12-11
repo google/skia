@@ -594,7 +594,7 @@ static void test_copy_on_write_pixel_preservation(skiatest::Reporter* reporter,
     // retaining a snapshot (verifying kRetain copy-on-write and pixel preservation).
     auto verifyQuadCOW = [&](SkColor expectedQuadColor, auto&& mutateFn) {
         canvas->clear(SK_ColorGREEN);
-        const uint32_t droppedID = surface->makeImageSnapshot()->uniqueID();
+        const uint64_t droppedID = surface->makeImageSnapshot()->uniqueID();
         mutateFn();
         REPORTER_ASSERT(reporter, surface->makeImageSnapshot()->uniqueID() != droppedID);
 
@@ -634,7 +634,7 @@ static void test_copy_on_write_pixel_preservation(skiatest::Reporter* reporter,
     {
         canvas->clear(SK_ColorGREEN);
         SkCanvasPriv::SaveBehind(canvas, &quadRect);
-        const uint32_t droppedID = surface->makeImageSnapshot()->uniqueID();
+        const uint64_t droppedID = surface->makeImageSnapshot()->uniqueID();
         canvas->restore();
         REPORTER_ASSERT(reporter, surface->makeImageSnapshot()->uniqueID() != droppedID);
 
