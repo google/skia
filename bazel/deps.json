@@ -179,7 +179,7 @@
       "remote": "https://chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Headers"
     },
     {
-      "commit": "9c5bc9d91a93e80d07d5c175b2a69ebbe8d43db0",
+      "commit": "1d89bca7e0bb43b2257942580fb0d17e29e76436",
       "name": "spirv_tools",
       "remote": "https://chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Tools"
     },
@@ -197,7 +197,7 @@
     },
     {
       "build_file": "//bazel/external/vulkan_tools:BUILD.bazel",
-      "commit": "47610480b82aa3f15ad42029dbc6571bcfaa653d",
+      "commit": "38b67334fdec800f76680d365c9dfc4595f1f78b",
       "name": "vulkan_tools",
       "remote": "https://chromium.googlesource.com/external/github.com/KhronosGroup/Vulkan-Tools"
     },
