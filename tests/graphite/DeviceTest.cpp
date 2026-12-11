@@ -9,6 +9,8 @@
 
 #include "include/core/SkBitmap.h"
 #include "include/core/SkCanvas.h"
+#include "include/core/SkFont.h"
+#include "include/core/SkFontTypes.h"
 #include "include/core/SkPaint.h"
 #include "include/core/SkPathBuilder.h"
 #include "include/core/SkPixmap.h"
@@ -16,11 +18,19 @@
 #include "include/effects/SkGradient.h"
 #include "include/gpu/graphite/Context.h"
 #include "include/gpu/graphite/ContextOptions.h"
+#include "include/gpu/graphite/GraphiteTypes.h"
 #include "include/gpu/graphite/Recorder.h"
+#include "include/gpu/graphite/Recording.h"
 #include "include/gpu/graphite/Surface.h"
 
+#include "src/gpu/graphite/RecorderPriv.h"
 #include "src/gpu/graphite/Renderer.h"
 #include "src/gpu/graphite/draw/DrawListBase.h"
+#include "tests/ComparePixels.h"
+#include "tools/fonts/FontToolUtils.h"
+
+#include <functional>
+#include <optional>
 
 namespace skgpu::graphite {
 
@@ -422,6 +432,96 @@ DEF_CONDITIONAL_GRAPHITE_TEST_FOR_CONTEXTS(DeviceTestDrawListLayerClipRestoreAft
                                            /* condition= */ true,
                                            CtsEnforcement::kNever) {
     test_clip_restore_after_clear(reporter, context);
+}
+
+// Tests that Device::onWritePixels() publishes flushed work (including Recorder-wide pending atlas
+// uploads) to the Recorder's root task list instead of leaving it in an un-snapped DrawTask behind
+// earlier-registered Devices' pending draws.
+DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(DeviceTestWritePixelsFlushesAtlasUploads,
+                                   reporter,
+                                   context,
+                                   CtsEnforcement::kNextRelease) {
+    RecorderOptions opts;
+    opts.fRequireOrderedRecordings = true;
+    std::unique_ptr<Recorder> recorder = context->makeRecorder(opts);
+
+    const SkImageInfo ii = SkImageInfo::Make(64, 64, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
+    sk_sp<SkSurface> surface1 = SkSurfaces::RenderTarget(recorder.get(), ii);
+    sk_sp<SkSurface> surface2 = SkSurfaces::RenderTarget(recorder.get(), ii);
+    if (!surface1 || !surface2) {
+        ERRORF(reporter, "Failed to create surfaces");
+        return;
+    }
+
+    SkBitmap pixel;
+    pixel.allocPixels(SkImageInfo::Make(4, 4, kRGBA_8888_SkColorType, kPremul_SkAlphaType));
+    pixel.eraseColor(SK_ColorRED);
+
+    SkFont font(ToolUtils::CreatePortableTypeface("serif", /*style=*/{}));
+    font.setSize(24);
+    SkPaint paint;
+    paint.setColor(SK_ColorBLACK);
+
+    // 1. Fresh atlas page: keep surface2 alive across snap() so its DrawTask is not flushed by
+    //    ~Surface(). Without flushing to the root task list in onWritePixels(), surface2 would hold
+    //    the atlas upload until after surface1's draw pass, so numRootTasks() would stay 0 and
+    //    insertRecording() would fail on the uninstantiated atlas proxy.
+    surface1->getCanvas()->clear(SK_ColorWHITE);
+    surface1->getCanvas()->drawSimpleText("A", 1, SkTextEncoding::kUTF8, 8, 40, font, paint);
+    surface2->writePixels(pixel, 0, 0);
+    REPORTER_ASSERT(reporter, recorder->priv().numRootTasks() > 0);
+
+    std::unique_ptr<Recording> rec1 = recorder->snap();
+    if (!rec1 || context->insertRecording({.fRecording = rec1.get()}) != InsertStatus::kSuccess) {
+        ERRORF(reporter, "Failed to snap/insert initial recording");
+        return;
+    }
+
+    if (context->supportsProtectedContent()) {
+        return;
+    }
+
+    // 2. Warmed atlas page: draw an uncached glyph ("W") on surface1 with an interleaved
+    //    writePixels() on surface2, then compare against rendering "W" again once uploaded.
+    auto drawAndReadW = [&](bool interleaveWritePixels) -> std::optional<SkBitmap> {
+        surface1->getCanvas()->clear(SK_ColorWHITE);
+        surface1->getCanvas()->drawSimpleText("W", 1, SkTextEncoding::kUTF8, 8, 40, font, paint);
+        if (interleaveWritePixels) {
+            surface2->writePixels(pixel, 0, 0);
+        }
+        std::unique_ptr<Recording> rec = recorder->snap();
+        if (!rec || context->insertRecording({.fRecording = rec.get()}) != InsertStatus::kSuccess) {
+            ERRORF(reporter, "Failed to snap/insert recording");
+            return std::nullopt;
+        }
+        context->submit();
+        SkBitmap out;
+        out.allocPixels(ii);
+        SkPixmap pm;
+        SkAssertResult(out.peekPixels(&pm));
+        if (!surface1->readPixels(pm, 0, 0)) {
+            ERRORF(reporter, "readPixels failed");
+            return std::nullopt;
+        }
+        return out;
+    };
+
+    std::optional<SkBitmap> actual = drawAndReadW(/*interleaveWritePixels=*/true);
+    std::optional<SkBitmap> expected = drawAndReadW(/*interleaveWritePixels=*/false);
+    if (!actual || !expected) {
+        return;
+    }
+
+    SkPixmap pmActual, pmExpected;
+    SkAssertResult(actual->peekPixels(&pmActual));
+    SkAssertResult(expected->peekPixels(&pmExpected));
+    std::function<ComparePixmapsErrorReporter> error = [&](int x, int y, const float diffs[4]) {
+        ERRORF(reporter,
+               "Mismatch at (%d, %d): (%f, %f, %f, %f)",
+               x, y, diffs[0], diffs[1], diffs[2], diffs[3]);
+    };
+    constexpr float kTols[4] = {0.f, 0.f, 0.f, 0.f};
+    ComparePixels(pmActual, pmExpected, kTols, error);
 }
 
 }  // namespace skgpu::graphite

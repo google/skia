@@ -808,9 +808,10 @@ bool Device::onWritePixels(const SkPixmap& src, int x, int y) {
     // Adjust the copy location for any change after intersection
     MipLevel level{src.addr(dstRect.fLeft - x, dstRect.fTop - y), src.rowBytes()};
 
-    // The writePixels() still respects painter's order, so flush everything to tasks before this
-    // recording the upload for the pixel data.
-    this->internalFlush();
+    // The writePixels() still respects painter's order, so flush pending work before recording the
+    // pixel upload. Intentionally pass nullptr instead of our DrawContext so flushed tasks
+    // are appended to the Recorder's root task list.
+    this->flushPendingWork(/*drawContext=*/nullptr);
     // The new upload will be executed before any new draws are recorded and also ensures that
     // the next call to flushDeviceToRecorder() will produce a non-null DrawTask. If this Device's
     // target is mipmapped, mipmap generation tasks will be added automatically at that point.
