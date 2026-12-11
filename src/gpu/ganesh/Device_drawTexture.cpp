@@ -150,7 +150,7 @@ bool can_ignore_linear_filtering_subset(const SkRect& srcSubset,
  */
 bool can_use_draw_texture(const SkPaint& paint, const SkSamplingOptions& sampling) {
     return (!paint.getColorFilter() && !paint.getShader() && !paint.getMaskFilter() &&
-            !paint.getImageFilter() && !paint.getBlender() && !sampling.isAniso() &&
+            !paint.getImageFilter() && paint.asBlendMode().has_value() && !sampling.isAniso() &&
             !sampling.useCubic && sampling.mipmap == SkMipmapMode::kNone);
 }
 
@@ -318,7 +318,7 @@ void Device::drawEdgeAAImage(const SkImage* image,
 
     // Check for optimization to drop the src rect constraint when using linear filtering.
     // TODO: Just rely on image to handle this.
-    if (sampling.isAniso() && !sampling.useCubic && sampling.filter == SkFilterMode::kLinear &&
+    if (!sampling.isAniso() && !sampling.useCubic && sampling.filter == SkFilterMode::kLinear &&
         restrictToSubset && sampling.mipmap == SkMipmapMode::kNone && coordsAllInsideSrcRect &&
         !ib->isYUVA()) {
         SkMatrix combinedMatrix;
