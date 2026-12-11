@@ -308,7 +308,7 @@ sk_sp<SkDevice> SkPDFDevice::createDevice(const CreateInfo& cinfo, const SkPaint
 
     // TODO: It may be possible to express some filters natively using PDF
     // to improve quality and file size (skbug.com/40034150)
-    if ((layerPaint && (layerPaint->getImageFilter() || layerPaint->getColorFilter()))
+    if (cinfo.fHasLayerFilters || (layerPaint && layerPaint->getColorFilter())
         || (cinfo.fInfo.colorSpace() && !cinfo.fInfo.colorSpace()->isSRGB())) {
         // need to return a raster device, which we will detect in drawDevice()
         return SkBitmapDevice::Create(cinfo.fInfo,

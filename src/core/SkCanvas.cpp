@@ -1056,8 +1056,8 @@ void SkCanvas::internalSaveLayer(const SaveLayerRec& rec,
         SkPixelGeometry geo = rec.fSaveLayerFlags & kPreserveLCDText_SaveLayerFlag
                                       ? fProps.pixelGeometry()
                                       : kUnknown_SkPixelGeometry;
-        const auto createInfo = SkDevice::CreateInfo(info, geo, fAllocator.get());
-        // Use the original paint as a hint so that it includes the image filter
+        const auto createInfo = SkDevice::CreateInfo(
+                info, geo, fAllocator.get(), /*hasLayerFilters=*/!filters.empty());
         newDevice = priorDevice->createDevice(createInfo, rec.fPaint);
     }
 

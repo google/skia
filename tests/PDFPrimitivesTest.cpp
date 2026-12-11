@@ -40,6 +40,7 @@
 #include "include/private/SkTArray.h"
 #include "include/private/SkTo.h"
 #include "include/utils/SkParsePath.h"
+#include "src/core/SkCanvasPriv.h"
 #include "src/core/SkImageFilterTypes.h"
 #include "src/core/SkImageFilter_Base.h"
 #include "src/core/SkRandom.h"
@@ -781,6 +782,53 @@ static bool pdf_contains(const sk_sp<SkData>& data, const char needle[]) {
         }
     }
     return false;
+}
+
+static sk_sp<SkData> render_layer_pdf(const SkCanvas::SaveLayerRec& rec) {
+    SkDynamicMemoryWStream stream;
+    auto doc = SkPDF::MakeDocument(&stream, SkPDF::JPEG::MetadataWithCallbacks());
+    SkCanvas* canvas = doc->beginPage(100, 100);
+    canvas->saveLayer(rec);
+    canvas->drawRect(SkRect::MakeLTRB(20, 20, 80, 80), SkPaint(SkColors::kBlue));
+    canvas->restore();
+    doc->close();
+    return stream.detachAsData();
+}
+
+static SkCanvas::SaveLayerRec filter_span_layer(SkCanvas::FilterSpan filters) {
+    return SkCanvasPriv::ScaledBackdropLayer(/*bounds=*/nullptr,
+                                             /*paint=*/nullptr,
+                                             /*backdrop=*/nullptr,
+                                             /*backdropScale=*/1.f,
+                                             /*saveLayerFlags=*/0,
+                                             filters);
+}
+
+// A layer filter passed via SaveLayerRec::fFilters must produce the same PDF as the same filter
+// on the layer paint (both force a raster layer device instead of a vector PDF device)
+DEF_TEST(SkPDF_SaveLayerFilterSpanMatchesPaintFilter, reporter) {
+    REQUIRE_PDF_DOCUMENT(SkPDF_SaveLayerFilterSpanMatchesPaintFilter, reporter);
+    sk_sp<SkImageFilter> blur = SkImageFilters::Blur(3, 3, nullptr);
+    SkPaint layerPaint;
+    layerPaint.setImageFilter(blur);
+    sk_sp<SkData> fromPaint = render_layer_pdf(SkCanvas::SaveLayerRec(nullptr, &layerPaint));
+    sk_sp<SkData> fromSpan = render_layer_pdf(filter_span_layer({&blur, 1}));
+    REPORTER_ASSERT(reporter,
+                    fromPaint->equals(fromSpan.get()),
+                    "paint filter PDF %zu bytes, filter span PDF %zu bytes",
+                    fromPaint->size(),
+                    fromSpan->size());
+    REPORTER_ASSERT(reporter, pdf_contains(fromPaint, "/Subtype /Image"));
+    REPORTER_ASSERT(reporter, pdf_contains(fromSpan, "/Subtype /Image"));
+}
+
+// A FilterSpan whose only entry is null still runs the layer through the filter path on restore,
+// so the PDF layer must be a raster device whose content survives as an image
+DEF_TEST(SkPDF_SaveLayerNullFilterSpanKeepsContent, reporter) {
+    REQUIRE_PDF_DOCUMENT(SkPDF_SaveLayerNullFilterSpanKeepsContent, reporter);
+    sk_sp<SkImageFilter> nullFilter;
+    sk_sp<SkData> pdf = render_layer_pdf(filter_span_layer({&nullFilter, 1}));
+    REPORTER_ASSERT(reporter, pdf_contains(pdf, "/Subtype /Image"));
 }
 
 static sk_sp<SkShader> make_linear_gradient(SkSpan<const SkColor4f> colors,

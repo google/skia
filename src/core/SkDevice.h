@@ -305,15 +305,20 @@ public:
 
         CreateInfo(const SkImageInfo& info,
                    SkPixelGeometry geo,
-                   SkRasterHandleAllocator* allocator)
+                   SkRasterHandleAllocator* allocator,
+                   bool hasLayerFilters)
             : fInfo(info)
             , fPixelGeometry(geo)
             , fAllocator(allocator)
+            , fHasLayerFilters(hasLayerFilters)
         {}
 
         const SkImageInfo        fInfo;
         const SkPixelGeometry    fPixelGeometry;
         SkRasterHandleAllocator* fAllocator = nullptr;
+        // True if restore runs the layer through image filters (layer paint or
+        // SaveLayerRec::fFilters, even all-null), so the device must be snappable as an image
+        const bool               fHasLayerFilters;
     };
 
     /**
@@ -326,6 +331,9 @@ public:
      *  contract (e.g. PDF cannot support some settings on the paint) it should return NULL, and the
      *  caller may then decide to explicitly create a bitmapdevice, knowing that later it could not
      *  call drawDevice with it (but it could call drawSprite or drawBitmap).
+     *
+     *  Whether restore filters the layer comes from CreateInfo::fHasLayerFilters, not the paint,
+     *  which never carries SaveLayerRec::fFilters.
      */
     virtual sk_sp<SkDevice> createDevice(const CreateInfo&, const SkPaint*) { return nullptr; }
 
