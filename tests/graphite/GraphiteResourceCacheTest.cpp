@@ -16,6 +16,7 @@
 #include "include/gpu/graphite/Recorder.h"
 #include "include/gpu/graphite/Recording.h"
 #include "include/gpu/graphite/Surface.h"
+#include "include/private/SkTo.h"
 #include "src/core/SkCanvasPriv.h"
 #include "src/gpu/graphite/Caps.h"
 #include "src/gpu/graphite/ContextPriv.h"
@@ -31,6 +32,8 @@
 #include "src/image/SkImage_Base.h"
 #include "tools/Resources.h"
 #include "tools/graphite/GraphiteTestContext.h"
+
+#include <limits>
 
 namespace skgpu::graphite {
 
@@ -332,7 +335,7 @@ DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(GraphitePurgeAsNeededResourcesTest, reporter,
                                            /*gpuMemorySize=*/10);
 
     REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 1);
-    REPORTER_ASSERT(reporter, resourceCache->topOfPurgeableQueue() == nullptr);
+    REPORTER_ASSERT(reporter, resourceCache->topOfSizedPurgeableQueue() == nullptr);
     REPORTER_ASSERT(reporter, resourceCache->currentBudgetedBytes() == 10);
 
     auto resourceSize1 = add_new_resource(reporter,
@@ -343,7 +346,7 @@ DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(GraphitePurgeAsNeededResourcesTest, reporter,
     // We should now be over budget, but nothing should be purged since neither resource is
     // purgeable.
     REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 2);
-    REPORTER_ASSERT(reporter, resourceCache->topOfPurgeableQueue() == nullptr);
+    REPORTER_ASSERT(reporter, resourceCache->topOfSizedPurgeableQueue() == nullptr);
     REPORTER_ASSERT(reporter, resourceCache->currentBudgetedBytes() == 11);
 
     // Dropping the ref to the size 1 resource should cause it to get purged when we add a new
@@ -358,7 +361,7 @@ DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(GraphitePurgeAsNeededResourcesTest, reporter,
     // The purging should have happened when we return the resource above so we also shouldn't
     // see anything in the purgeable queue.
     REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 2);
-    REPORTER_ASSERT(reporter, resourceCache->topOfPurgeableQueue() == nullptr);
+    REPORTER_ASSERT(reporter, resourceCache->topOfSizedPurgeableQueue() == nullptr);
     REPORTER_ASSERT(reporter, resourceCache->currentBudgetedBytes() == 12);
 
     // Reset the cache back to no resources by setting budget to 0.
@@ -368,7 +371,7 @@ DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(GraphitePurgeAsNeededResourcesTest, reporter,
     resourceCache->setMaxBudget(0);
 
     REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 0);
-    REPORTER_ASSERT(reporter, resourceCache->topOfPurgeableQueue() == nullptr);
+    REPORTER_ASSERT(reporter, resourceCache->topOfSizedPurgeableQueue() == nullptr);
     REPORTER_ASSERT(reporter, resourceCache->currentBudgetedBytes() == 0);
 
     // Add a bunch of purgeable resources that keeps us under budget. Nothing should ever get purged.
@@ -391,7 +394,7 @@ DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(GraphitePurgeAsNeededResourcesTest, reporter,
                                                        /*gpuMemorySize=*/4);
 
     REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 4);
-    REPORTER_ASSERT(reporter, resourceCache->topOfPurgeableQueue() == resourceSize1Ptr);
+    REPORTER_ASSERT(reporter, resourceCache->topOfSizedPurgeableQueue() == resourceSize1Ptr);
     REPORTER_ASSERT(reporter, resourceCache->currentBudgetedBytes() == 10);
 
     // Now add some resources that should cause things to get purged.
@@ -402,7 +405,7 @@ DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(GraphitePurgeAsNeededResourcesTest, reporter,
                                /*gpuMemorySize=*/2);
 
     REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 3);
-    REPORTER_ASSERT(reporter, resourceCache->topOfPurgeableQueue() == resourceSize3Ptr);
+    REPORTER_ASSERT(reporter, resourceCache->topOfSizedPurgeableQueue() == resourceSize3Ptr);
     REPORTER_ASSERT(reporter, resourceCache->currentBudgetedBytes() == 9);
 
     // Adding a non-purgeable resource should also trigger resources to be purged from purgeable
@@ -413,7 +416,7 @@ DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(GraphitePurgeAsNeededResourcesTest, reporter,
                                       /*gpuMemorySize=*/10);
 
     REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 1);
-    REPORTER_ASSERT(reporter, resourceCache->topOfPurgeableQueue() == nullptr);
+    REPORTER_ASSERT(reporter, resourceCache->topOfSizedPurgeableQueue() == nullptr);
     REPORTER_ASSERT(reporter, resourceCache->currentBudgetedBytes() == 10);
 
     // Adding a resources that is purgeable back to the cache shouldn't trigger the previous
@@ -425,14 +428,14 @@ DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(GraphitePurgeAsNeededResourcesTest, reporter,
                                                   /*gpuMemorySize=*/4);
 
     REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 2);
-    REPORTER_ASSERT(reporter, resourceCache->topOfPurgeableQueue() == resourceSize4Ptr);
+    REPORTER_ASSERT(reporter, resourceCache->topOfSizedPurgeableQueue() == resourceSize4Ptr);
     REPORTER_ASSERT(reporter, resourceCache->currentBudgetedBytes() == 14);
 
     // Resetting the budget to 0 should trigger purging the size 4 purgeable resource but should
     // leave the non purgeable size 10 alone.
     resourceCache->setMaxBudget(0);
     REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 1);
-    REPORTER_ASSERT(reporter, resourceCache->topOfPurgeableQueue() == nullptr);
+    REPORTER_ASSERT(reporter, resourceCache->topOfSizedPurgeableQueue() == nullptr);
     REPORTER_ASSERT(reporter, resourceCache->currentBudgetedBytes() == 10);
 
     resourceSize10.reset();
@@ -440,7 +443,7 @@ DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(GraphitePurgeAsNeededResourcesTest, reporter,
     resourceCache->forcePurgeAsNeeded();
 
     REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 0);
-    REPORTER_ASSERT(reporter, resourceCache->topOfPurgeableQueue() == nullptr);
+    REPORTER_ASSERT(reporter, resourceCache->topOfSizedPurgeableQueue() == nullptr);
     REPORTER_ASSERT(reporter, resourceCache->currentBudgetedBytes() == 0);
 }
 
@@ -462,35 +465,37 @@ DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(GraphiteZeroSizedResourcesTest, reporter, con
 
     REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 1);
     REPORTER_ASSERT(reporter, resourceCache->numFindableResources() == 1);
-    REPORTER_ASSERT(reporter, resourceCache->topOfPurgeableQueue() == resourcePtr);
+    REPORTER_ASSERT(reporter, resourceCache->topOfSizedPurgeableQueue() == resourcePtr);
 
     // First confirm if we set the max budget to zero, this sized resource is removed.
     resourceCache->setMaxBudget(0);
     REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 0);
     REPORTER_ASSERT(reporter, resourceCache->numFindableResources() == 0);
-    REPORTER_ASSERT(reporter, resourceCache->topOfPurgeableQueue() == nullptr);
+    REPORTER_ASSERT(reporter, resourceCache->topOfSizedPurgeableQueue() == nullptr);
 
     // Set the budget back to something higher
     resourceCache->setMaxBudget(100);
 
     // Now create a zero sized resource and add it to the cache.
-    resourcePtr = add_new_purgeable_resource(reporter,
-                                             sharedContext,
-                                             resourceCache,
-                                             /*gpuMemorySize=*/0);
-    if (!resourcePtr) {
+    Resource* firstZeroPtr = add_new_purgeable_resource(reporter,
+                                                        sharedContext,
+                                                        resourceCache,
+                                                        /*gpuMemorySize=*/0);
+    if (!firstZeroPtr) {
         return;
     }
 
     REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 1);
     REPORTER_ASSERT(reporter, resourceCache->numFindableResources() == 1);
-    REPORTER_ASSERT(reporter, resourceCache->topOfPurgeableQueue() == resourcePtr);
+    REPORTER_ASSERT(reporter, resourceCache->topOfSizedPurgeableQueue() == nullptr);
+    REPORTER_ASSERT(reporter, resourceCache->topOfZeroSizedPurgeableQueue() == firstZeroPtr);
 
     // Setting the budget down to 0 should not cause the zero sized resource to be purged
     resourceCache->setMaxBudget(0);
     REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 1);
     REPORTER_ASSERT(reporter, resourceCache->numFindableResources() == 1);
-    REPORTER_ASSERT(reporter, resourceCache->topOfPurgeableQueue() == resourcePtr);
+    REPORTER_ASSERT(reporter, resourceCache->topOfSizedPurgeableQueue() == nullptr);
+    REPORTER_ASSERT(reporter, resourceCache->topOfZeroSizedPurgeableQueue() == firstZeroPtr);
 
     // Now add a sized resource to cache. Set budget higher again so that it fits
     resourceCache->setMaxBudget(100);
@@ -499,41 +504,42 @@ DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(GraphiteZeroSizedResourcesTest, reporter, con
                                                             sharedContext,
                                                             resourceCache,
                                                             /*gpuMemorySize=*/1);
-    if (!resourcePtr) {
+    if (!sizedResourcePtr) {
         return;
     }
 
     REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 2);
     REPORTER_ASSERT(reporter, resourceCache->numFindableResources() == 2);
-    // Even though the zero sized resource was added to the cache first, the top of the purgeable
-    // stack should be the sized resource.
-    REPORTER_ASSERT(reporter, resourceCache->topOfPurgeableQueue() == sizedResourcePtr);
+    REPORTER_ASSERT(reporter, resourceCache->topOfSizedPurgeableQueue() == sizedResourcePtr);
+    REPORTER_ASSERT(reporter, resourceCache->topOfZeroSizedPurgeableQueue() == firstZeroPtr);
 
     // Add another zero sized resource
-    resourcePtr = add_new_purgeable_resource(reporter,
-                                             sharedContext,
-                                             resourceCache,
-                                             /*gpuMemorySize=*/0);
-    if (!resourcePtr) {
+    Resource* secondZeroPtr = add_new_purgeable_resource(reporter,
+                                                         sharedContext,
+                                                         resourceCache,
+                                                         /*gpuMemorySize=*/0);
+    if (!secondZeroPtr) {
         return;
     }
 
     REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 3);
     REPORTER_ASSERT(reporter, resourceCache->numFindableResources() == 3);
-    // Again the sized resource should still be the top of the purgeable queue
-    REPORTER_ASSERT(reporter, resourceCache->topOfPurgeableQueue() == sizedResourcePtr);
+    REPORTER_ASSERT(reporter, resourceCache->topOfSizedPurgeableQueue() == sizedResourcePtr);
+    REPORTER_ASSERT(reporter, resourceCache->topOfZeroSizedPurgeableQueue() == firstZeroPtr);
 
     // If we set the cache budget to 0, it should clear out the sized resource but leave the two
     // zero-sized resources.
     resourceCache->setMaxBudget(0);
     REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 2);
     REPORTER_ASSERT(reporter, resourceCache->numFindableResources() == 2);
-    REPORTER_ASSERT(reporter, resourceCache->topOfPurgeableQueue()->gpuMemorySize() == 0);
+    REPORTER_ASSERT(reporter, resourceCache->topOfSizedPurgeableQueue() == nullptr);
+    REPORTER_ASSERT(reporter, resourceCache->topOfZeroSizedPurgeableQueue() == firstZeroPtr);
 
     // However, purging all resources should clear the zero-sized resources.
     resourceCache->purgeResources();
     REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 0);
     REPORTER_ASSERT(reporter, resourceCache->numFindableResources() == 0);
+    REPORTER_ASSERT(reporter, resourceCache->topOfZeroSizedPurgeableQueue() == nullptr);
 }
 
 // Depending on the granularity of the clock for a given device, in the
@@ -634,6 +640,224 @@ DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(GraphitePurgeNotUsedSinceResourcesTest, repor
     // Now it should be purged since it is already purgeable
     resourceCache->purgeResourcesNotUsedSince(force_newer_timepoint(skgpu::StdSteadyClock::now()),
                                               kNoPurgingTimeLimit);
+    REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 0);
+}
+
+DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(GraphitePurgeNotUsedSinceZeroSizedResourcesTest,
+                                   reporter,
+                                   context,
+                                   CtsEnforcement::kNextRelease) {
+    std::unique_ptr<Recorder> recorder = context->makeRecorder();
+    ResourceProvider* resourceProvider = recorder->priv().resourceProvider();
+    ResourceCache* resourceCache = resourceProvider->resourceCache();
+    const SharedContext* sharedContext = resourceProvider->sharedContext();
+
+    static constexpr std::optional<StdSteadyClock::time_point> kNoPurgingTimeLimit;
+
+    // 1. An old zero-sized resource should still be purged when a newer sized resource exists.
+    Resource* zeroOld = add_new_purgeable_resource(reporter,
+                                                   sharedContext,
+                                                   resourceCache,
+                                                   /*gpuMemorySize=*/0);
+    if (!zeroOld) {
+        return;
+    }
+
+    auto betweenTime = force_newer_timepoint(skgpu::StdSteadyClock::now());
+
+    Resource* sizedNew = add_new_purgeable_resource(reporter,
+                                                    sharedContext,
+                                                    resourceCache,
+                                                    /*gpuMemorySize=*/1);
+    if (!sizedNew) {
+        return;
+    }
+
+    REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 2);
+    REPORTER_ASSERT(reporter, resourceCache->testingInPurgeableQueue(zeroOld));
+    REPORTER_ASSERT(reporter, resourceCache->testingInPurgeableQueue(sizedNew));
+
+    resourceCache->purgeResourcesNotUsedSince(betweenTime, kNoPurgingTimeLimit);
+    REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 1);
+    REPORTER_ASSERT(reporter, resourceCache->testingInPurgeableQueue(sizedNew));
+
+    resourceCache->purgeResourcesNotUsedSince(force_newer_timepoint(skgpu::StdSteadyClock::now()),
+                                              kNoPurgingTimeLimit);
+    REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 0);
+
+    // 2. Old sized and zero-sized resources should both be purged while newer ones stay.
+    Resource* sizedOld = add_new_purgeable_resource(reporter,
+                                                    sharedContext,
+                                                    resourceCache,
+                                                    /*gpuMemorySize=*/1);
+    zeroOld = add_new_purgeable_resource(reporter,
+                                         sharedContext,
+                                         resourceCache,
+                                         /*gpuMemorySize=*/0);
+    if (!sizedOld || !zeroOld) {
+        return;
+    }
+
+    betweenTime = force_newer_timepoint(skgpu::StdSteadyClock::now());
+
+    sizedNew = add_new_purgeable_resource(reporter,
+                                          sharedContext,
+                                          resourceCache,
+                                          /*gpuMemorySize=*/1);
+    Resource* zeroNew = add_new_purgeable_resource(reporter,
+                                                   sharedContext,
+                                                   resourceCache,
+                                                   /*gpuMemorySize=*/0);
+    if (!sizedNew || !zeroNew) {
+        return;
+    }
+
+    REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 4);
+
+    resourceCache->purgeResourcesNotUsedSince(betweenTime, kNoPurgingTimeLimit);
+    REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 2);
+    REPORTER_ASSERT(reporter, resourceCache->testingInPurgeableQueue(sizedNew));
+    REPORTER_ASSERT(reporter, resourceCache->testingInPurgeableQueue(zeroNew));
+
+    // Over-budget purging should evict the sized resource and keep the zero-sized one.
+    resourceCache->setMaxBudget(0);
+    REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 1);
+    REPORTER_ASSERT(reporter, resourceCache->testingInPurgeableQueue(zeroNew));
+
+    // 3. Reusing a zero-sized resource should update its LRU order.
+    Resource* zeroNewest = add_new_purgeable_resource(reporter,
+                                                      sharedContext,
+                                                      resourceCache,
+                                                      /*gpuMemorySize=*/0);
+    if (!zeroNewest) {
+        return;
+    }
+
+    REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 2);
+    REPORTER_ASSERT(reporter, resourceCache->topOfZeroSizedPurgeableQueue() == zeroNew);
+
+    betweenTime = force_newer_timepoint(skgpu::StdSteadyClock::now());
+    GraphiteResourceKey key;
+    TestResource::CreateKey(&key);
+    Resource* reused = resourceCache->findAndRefResource(key, Budgeted::kYes, Shareable::kNo);
+    REPORTER_ASSERT(reporter, reused != nullptr);
+    if (!reused) {
+        return;
+    }
+    Resource* untouched = (reused == zeroNew) ? zeroNewest : zeroNew;
+    reused->unref();
+    resourceCache->forceProcessReturnedResources();
+
+    REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 2);
+    REPORTER_ASSERT(reporter, resourceCache->topOfZeroSizedPurgeableQueue() == untouched);
+
+    resourceCache->purgeResourcesNotUsedSince(betweenTime, kNoPurgingTimeLimit);
+    REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 1);
+    REPORTER_ASSERT(reporter, resourceCache->testingInPurgeableQueue(reused));
+
+    resourceCache->purgeResourcesNotUsedSince(force_newer_timepoint(skgpu::StdSteadyClock::now()),
+                                              kNoPurgingTimeLimit);
+    REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 0);
+
+    // 4. purgeResources() should clear both sized and zero-sized queues.
+    resourceCache->setMaxBudget(100);
+    Resource* sized = add_new_purgeable_resource(reporter,
+                                                 sharedContext,
+                                                 resourceCache,
+                                                 /*gpuMemorySize=*/1);
+    Resource* zero = add_new_purgeable_resource(reporter,
+                                                sharedContext,
+                                                resourceCache,
+                                                /*gpuMemorySize=*/0);
+    if (!sized || !zero) {
+        return;
+    }
+
+    REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 2);
+    REPORTER_ASSERT(reporter, resourceCache->testingInPurgeableQueue(sized));
+    REPORTER_ASSERT(reporter, resourceCache->testingInPurgeableQueue(zero));
+
+    resourceCache->purgeResources();
+    REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 0);
+    REPORTER_ASSERT(reporter, resourceCache->numFindableResources() == 0);
+}
+
+DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(GraphiteUseTokenWrapTest,
+                                   reporter,
+                                   context,
+                                   CtsEnforcement::kNextRelease) {
+    std::unique_ptr<Recorder> recorder = context->makeRecorder();
+    ResourceProvider* resourceProvider = recorder->priv().resourceProvider();
+    ResourceCache* resourceCache = resourceProvider->resourceCache();
+    const SharedContext* sharedContext = resourceProvider->sharedContext();
+
+    static constexpr std::optional<StdSteadyClock::time_point> kNoPurgingTimeLimit;
+
+    // Start near uint32_t max so the 10 token updates below wrap fUseToken to 0.
+    resourceCache->setMaxBudget(100);
+    resourceCache->testingSetUseToken(std::numeric_limits<uint32_t>::max() - 9);
+
+    auto npSized = add_new_resource(reporter, sharedContext, resourceCache, /*gpuMemorySize=*/1);
+    Resource* sizedOld = add_new_purgeable_resource(reporter,
+                                                    sharedContext,
+                                                    resourceCache,
+                                                    /*gpuMemorySize=*/1);
+    Resource* zeroOld = add_new_purgeable_resource(reporter,
+                                                   sharedContext,
+                                                   resourceCache,
+                                                   /*gpuMemorySize=*/0);
+    auto betweenZeroTime = force_newer_timepoint(skgpu::StdSteadyClock::now());
+    auto npZero = add_new_resource(reporter, sharedContext, resourceCache, /*gpuMemorySize=*/0);
+    Resource* sizedNew = add_new_purgeable_resource(reporter,
+                                                    sharedContext,
+                                                    resourceCache,
+                                                    /*gpuMemorySize=*/2);
+    Resource* zeroNew = add_new_purgeable_resource(reporter,
+                                                   sharedContext,
+                                                   resourceCache,
+                                                   /*gpuMemorySize=*/0);
+    if (!npSized || !sizedOld || !zeroOld || !npZero || !sizedNew || !zeroNew) {
+        return;
+    }
+
+    REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 6);
+    REPORTER_ASSERT(reporter, resourceCache->testingGetUseToken() == 0);
+
+    // The next resource triggers the wrap reset, leaving fUseToken == getResourceCount().
+    auto extra = add_new_resource(reporter, sharedContext, resourceCache, /*gpuMemorySize=*/1);
+    if (!extra) {
+        return;
+    }
+
+    REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 7);
+    REPORTER_ASSERT(
+            reporter,
+            resourceCache->testingGetUseToken() == SkToU32(resourceCache->getResourceCount()));
+
+    // Check LRU order in both queues (budgeted bytes = 5, so budget 4 evicts sizedOld).
+    REPORTER_ASSERT(reporter, resourceCache->topOfSizedPurgeableQueue() == sizedOld);
+    REPORTER_ASSERT(reporter, resourceCache->topOfZeroSizedPurgeableQueue() == zeroOld);
+    resourceCache->setMaxBudget(4);
+    REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 6);
+    REPORTER_ASSERT(reporter, resourceCache->topOfSizedPurgeableQueue() == sizedNew);
+    REPORTER_ASSERT(reporter, resourceCache->topOfZeroSizedPurgeableQueue() == zeroOld);
+
+    // Evict sizedNew, then purge zeroOld by time to verify zeroNew stays.
+    resourceCache->setMaxBudget(0);
+    REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 5);
+    REPORTER_ASSERT(reporter, resourceCache->topOfSizedPurgeableQueue() == nullptr);
+    REPORTER_ASSERT(reporter, resourceCache->topOfZeroSizedPurgeableQueue() == zeroOld);
+
+    resourceCache->purgeResourcesNotUsedSince(betweenZeroTime, kNoPurgingTimeLimit);
+    REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 4);
+    REPORTER_ASSERT(reporter, resourceCache->topOfZeroSizedPurgeableQueue() == zeroNew);
+    REPORTER_ASSERT(reporter, resourceCache->testingInPurgeableQueue(zeroNew));
+
+    // Release non-purgeable resources to make sure their cache indices are still valid.
+    npSized.reset();
+    npZero.reset();
+    extra.reset();
+    resourceCache->purgeResources();
     REPORTER_ASSERT(reporter, resourceCache->getResourceCount() == 0);
 }
 

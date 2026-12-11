@@ -56,16 +56,11 @@ public:
                                  std::string_view label = {},
                                  const ScratchResourceSet* unavailable = nullptr);
 
-    // Purge resources not used since the passed point in time. Resources that have a gpu memory
-    // size of zero will not be purged.
-    // TODO: Should we add an optional flag to also allow purging of zero sized resources? Would we
-    // want to be able to differentiate between things like Pipelines (probably never want to purge)
-    // and things like descriptor sets.
+    // Purge resources not used since the passed point in time, including zero-sized resources.
     void purgeResourcesNotUsedSince(StdSteadyClock::time_point purgeTime,
                                     std::optional<StdSteadyClock::time_point> quitPurgingTime);
 
-    // Purge any unlocked resources. Resources that have a gpu memory size of zero will not be
-    // purged.
+    // Purge any unlocked resources, including zero-sized resources.
     void purgeResources();
 
     // Called by the ResourceProvider when it is dropping its ref to the ResourceCache. After this
@@ -75,7 +70,10 @@ public:
 
     ProxyCache* proxyCache() { return fProxyCache.get(); }
 
-    int getResourceCount() const { return fPurgeableQueue.count() + fNonpurgeableResources.size(); }
+    int getResourceCount() const {
+        return fPurgeableQueue.count() + fZeroSizedPurgeableQueue.count() +
+               fNonpurgeableResources.size();
+    }
 
     size_t getMaxBudget() const { return fMaxBytes; }
     void setMaxBudget(size_t bytes);
@@ -95,11 +93,15 @@ public:
     // shared Resources and all non-shareable resources that have been returned to the cache.
     int numFindableResources() const;
 
-    Resource* topOfPurgeableQueue();
+    Resource* topOfSizedPurgeableQueue() const;
+    Resource* topOfZeroSizedPurgeableQueue() const;
 
     bool testingInPurgeableQueue(Resource* resource) { return this->inPurgeableQueue(resource); }
 
     bool testingInReturnQueue(Resource* resource) { return resource->inReturnQueue(); }
+
+    void testingSetUseToken(uint32_t token) { fUseToken = token; }
+    uint32_t testingGetUseToken() const { return fUseToken; }
 
     void visitTextures(const std::function<void(const Texture*, bool purgeable)>&) const;
 #endif
@@ -132,8 +134,6 @@ private:
     Resource* processReturnedResource(Resource*);
 
     uint32_t getNextUseToken();
-    void setResourceUseToken(Resource*, uint32_t token);
-
 
     bool overbudget() const { return fBudgetedBytes > fMaxBytes; }
     void purgeAsNeeded();
@@ -144,6 +144,7 @@ private:
                         std::optional<StdSteadyClock::time_point> quitPurgingTime);
 
     bool inPurgeableQueue(const Resource*) const;
+    Resource* nextPurgeableResource() const;
 
 #if defined(SK_DEBUG)
     bool isInCache(const Resource* r) const;
@@ -170,9 +171,20 @@ private:
     using PurgeableQueue = SkTDPQueue<Resource*, CompareUseToken, AccessResourceIndex>;
     using ResourceArray = SkTDArray<Resource*>;
 
-    // NOTE: every Resource held by ResourceMap, ResourceArray, and PurgeableQueue will have a cache
-    // ref keeping them alive until after their pointer has been removed.
+    // A resource's size only changes while non-purgeable, so it never moves between these queues.
+    PurgeableQueue& purgeableQueueForResource(const Resource* resource) {
+        return resource->gpuMemorySize() == 0 ? fZeroSizedPurgeableQueue : fPurgeableQueue;
+    }
+    const PurgeableQueue& purgeableQueueForResource(const Resource* resource) const {
+        return resource->gpuMemorySize() == 0 ? fZeroSizedPurgeableQueue : fPurgeableQueue;
+    }
+
+    // NOTE: every Resource held by ResourceMap, ResourceArray, and the purgeable queues has a
+    // cache ref keeping it alive until after its pointer has been removed.
+    // Zero-sized resources live in their own queue so purgeAsNeeded() skips them while
+    // purgeResources() can still purge both queues in LRU order.
     PurgeableQueue fPurgeableQueue;
+    PurgeableQueue fZeroSizedPurgeableQueue;
     ResourceArray fNonpurgeableResources;
     ResourceMap fResourceMap;
 
@@ -183,12 +195,8 @@ private:
     size_t fBudgetedBytes = 0;
     size_t fPurgeableBytes = 0;
 
-    // Whenever a resource is added to the cache or the result of a cache lookup, fUseToken is
-    // assigned as the resource's last use token and then incremented. fPurgeableQueue orders the
-    // purgeable resources by this value, and thus is used to purge resources in LRU order.
-    // Resources with a size of zero are set to have max uint32_t value. This will also put them at
-    // the end of the LRU priority queue. This will allow us to not purge these resources even when
-    // we are over budget.
+    // Assigned to a resource and incremented whenever it is added, returned, or looked up.
+    // Both purgeable queues order resources by this token for LRU purging.
     uint32_t fUseToken = 0;
 
     // The head of the return queue if the pointer is non-null, or null if there are no returned

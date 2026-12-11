@@ -30,8 +30,6 @@ namespace skgpu::graphite {
 
 namespace {
 
-static constexpr uint32_t kMaxUseToken = 0xFFFFFFFF;
-
 // Singleton Resource subclass that provides a fixed address used to track the end of the return
 // queue and when the resource cache is shutdown.
 class Sentinel : public Resource {
@@ -110,15 +108,19 @@ void ResourceCache::shutdown() {
         back->unrefCache();
     }
 
-    while (fPurgeableQueue.count()) {
-        Resource* top = fPurgeableQueue.peek();
-        SkASSERT(!top->wasDestroyed());
-        this->removeFromPurgeableQueue(top);
+    auto shutdownQueue = [&](PurgeableQueue& queue) {
+        while (queue.count()) {
+            Resource* top = queue.peek();
+            SkASSERT(!top->wasDestroyed());
+            this->removeFromPurgeableQueue(top);
 
-        // Resources will delete themselves as needed, but record "purging" here
-        GlobalResourceStats::RecordPurgeResource(top->isProtected(), top->gpuMemorySize());
-        top->unrefCache();
-    }
+            // Resources will delete themselves as needed, but record "purging" here
+            GlobalResourceStats::RecordPurgeResource(top->isProtected(), top->gpuMemorySize());
+            top->unrefCache();
+        }
+    };
+    shutdownQueue(fPurgeableQueue);
+    shutdownQueue(fZeroSizedPurgeableQueue);
 
     GlobalResourceStats::TraceStatsSummary(); // Record the completion of all the cleanup
 
@@ -159,7 +161,7 @@ void ResourceCache::insertResource(Resource* resource,
 
     // We must set the use token before adding to the array in case the token wraps and we wind
     // up iterating over all the resources that already have use tokens.
-    this->setResourceUseToken(resource, this->getNextUseToken());
+    resource->setLastUseToken(this->getNextUseToken());
     resource->updateAccessTime();
 
     this->addToNonpurgeableArray(resource);
@@ -276,7 +278,7 @@ void ResourceCache::refAndMakeResourceMRU(Resource* resource) {
     }
     resource->initialUsageRef();
 
-    this->setResourceUseToken(resource, this->getNextUseToken());
+    resource->setLastUseToken(this->getNextUseToken());
     this->validate();
 }
 
@@ -476,7 +478,7 @@ Resource* ResourceCache::processReturnedResource(Resource* resource) {
                 resource->isProtected(), resource->gpuMemorySize(), oldSize, resource->budgeted());
     }
 
-    this->setResourceUseToken(resource, this->getNextUseToken());
+    resource->setLastUseToken(this->getNextUseToken());
 
     // If the resource was not purgeable at the time the return queue ref was released, the
     // resource should still be in the non-purgeable array from when it was originally given
@@ -503,7 +505,7 @@ Resource* ResourceCache::processReturnedResource(Resource* resource) {
         // We don't purge this resource immediately even if we are overbudget. This allows later
         // purgeAsNeeded() calls to prioritize deleting less-recently-used Resources first.
         resource->updateAccessTime();
-        fPurgeableQueue.insert(resource);
+        this->purgeableQueueForResource(resource).insert(resource);
         fPurgeableBytes += resource->gpuMemorySize();
         GlobalResourceStats::RecordResourcePurgeable(
                 resource->isProtected(), resource->gpuMemorySize());
@@ -554,7 +556,7 @@ void ResourceCache::removeFromNonpurgeableArray(Resource* resource) {
 void ResourceCache::removeFromPurgeableQueue(Resource* resource) {
     SkASSERT(this->inPurgeableQueue(resource));
 
-    fPurgeableQueue.remove(resource);
+    this->purgeableQueueForResource(resource).remove(resource);
     fPurgeableBytes -= resource->gpuMemorySize();
     GlobalResourceStats::RecordResourceNonpurgeable(
             resource->isProtected(), resource->gpuMemorySize());
@@ -566,8 +568,23 @@ void ResourceCache::removeFromPurgeableQueue(Resource* resource) {
 
 bool ResourceCache::inPurgeableQueue(const Resource* resource) const {
     int index = *resource->accessCacheIndex();
-    return index >= 0 && index < fPurgeableQueue.count() &&
-           fPurgeableQueue.at(index) == resource;
+    const PurgeableQueue& queue = this->purgeableQueueForResource(resource);
+#if defined(SK_DEBUG)
+    const PurgeableQueue& otherQueue =
+            resource->gpuMemorySize() == 0 ? fPurgeableQueue : fZeroSizedPurgeableQueue;
+    SkASSERT(index < 0 || index >= otherQueue.count() || otherQueue.at(index) != resource);
+#endif
+    return index >= 0 && index < queue.count() && queue.at(index) == resource;
+}
+
+Resource* ResourceCache::nextPurgeableResource() const {
+    Resource* sized = fPurgeableQueue.count() ? fPurgeableQueue.peek() : nullptr;
+    Resource* zeroSized =
+            fZeroSizedPurgeableQueue.count() ? fZeroSizedPurgeableQueue.peek() : nullptr;
+    if (sized && zeroSized) {
+        return CompareUseToken(sized, zeroSized) ? sized : zeroSized;
+    }
+    return sized ? sized : zeroSized;
 }
 
 #if defined(SK_DEBUG)
@@ -624,18 +641,12 @@ void ResourceCache::purgeAsNeeded() {
         // After the image cache frees resources we need to return those resources to the cache
         this->processReturnedResources();
     }
+    // Only evict sized resources; freeing zero-sized resources does not reduce fBudgetedBytes.
     while (this->overbudget() && fPurgeableQueue.count()) {
         Resource* resource = fPurgeableQueue.peek();
         SkASSERT(!resource->wasDestroyed());
         SkASSERT(fResourceMap.has(resource, resource->key()));
-
-        if (resource->lastUseToken() == kMaxUseToken) {
-            // If we hit a resource that is at kMaxUseToken, then we've hit the part of the
-            // purgeable queue with all zero sized resources. We don't want to actually remove those
-            // so we just break here.
-            SkASSERT(resource->gpuMemorySize() == 0);
-            break;
-        }
+        SkASSERT(resource->gpuMemorySize() > 0);
 
         this->purgeResource(resource);
     }
@@ -668,41 +679,19 @@ void ResourceCache::purgeResources(const StdSteadyClock::time_point* purgeTime,
                skgpu::StdSteadyClock::now() < quitPurgingTime.value();
     };
 
-    // Early out if the very first item is too new to purge to avoid sorting the queue when
-    // nothing will be deleted or if we have somehow already exceeded the time limit for purging.
-    if (fPurgeableQueue.count() &&
-        purgeTime &&
-        fPurgeableQueue.peek()->lastAccessTime() >= *purgeTime) {
-        return;
-    }
-    if (!time_remains_before_stop_time()) {
-        return;
-    }
-
-    // Sort the queue
-    fPurgeableQueue.sort();
-
-    // Make a list of the scratch resources to delete
-    SkTDArray<Resource*> resourcesToPurge;
-    for (int i = 0; i < fPurgeableQueue.count(); i++) {
-        Resource* resource = fPurgeableQueue.at(i);
-
-        const skgpu::StdSteadyClock::time_point resourceTime = resource->lastAccessTime();
-        if (purgeTime && resourceTime >= *purgeTime) {
-            // scratch or not, all later iterations will be too recently used to purge.
+    // Purge resources in LRU order across both queues. Each resource updates its use token and
+    // access time right before entering a purgeable queue, so token order matches access time.
+    while (time_remains_before_stop_time()) {
+        Resource* resource = this->nextPurgeableResource();
+        if (!resource) {
+            break;
+        }
+        if (purgeTime && resource->lastAccessTime() >= *purgeTime) {
+            // All remaining resources in both queues are newer.
             break;
         }
         SkASSERT(resource->isPurgeable());
-        *resourcesToPurge.append() = resource;
-    }
-
-    // Delete the scratch resources. This must be done as a separate pass to avoid messing up the
-    // sorted order of the queue.
-    for (int i = 0; i < resourcesToPurge.size(); i++) {
-        this->purgeResource(resourcesToPurge[i]);
-        if (!time_remains_before_stop_time()) {
-            break;
-        }
+        this->purgeResource(resource);
     }
 
     // Since we called process returned resources at the start of this call, we could still end up
@@ -714,20 +703,19 @@ void ResourceCache::purgeResources(const StdSteadyClock::time_point* purgeTime,
 
 uint32_t ResourceCache::getNextUseToken() {
     // If we wrap then all the existing resources will appear older than any resources that get
-    // a token after the wrap. We wrap one value early when we reach kMaxUseToken so that we
-    // can continue to use kMaxUseToken as a special case for zero sized resources.
-    if (fUseToken == kMaxUseToken) {
-        fUseToken = 0;
+    // a token after the wrap.
+    if (0 == fUseToken) {
         int count = this->getResourceCount();
         if (count) {
             // Reset all the tokens. We sort the resources by their use token and then assign
             // sequential tokens beginning with 0. This is O(n*lg(n)) but it should be very rare.
             SkTDArray<Resource*> sortedPurgeableResources;
-            sortedPurgeableResources.reserve(fPurgeableQueue.count());
+            sortedPurgeableResources.reserve(fPurgeableQueue.count() +
+                                             fZeroSizedPurgeableQueue.count());
 
-            while (fPurgeableQueue.count()) {
-                *sortedPurgeableResources.append() = fPurgeableQueue.peek();
-                fPurgeableQueue.pop();
+            while (Resource* resource = this->nextPurgeableResource()) {
+                *sortedPurgeableResources.append() = resource;
+                this->purgeableQueueForResource(resource).pop();
             }
 
             SkTQSort(fNonpurgeableResources.begin(), fNonpurgeableResources.end(), CompareUseToken);
@@ -742,26 +730,27 @@ uint32_t ResourceCache::getNextUseToken() {
                 uint32_t tsNP = fNonpurgeableResources[currNP]->lastUseToken();
                 SkASSERT(tsP != tsNP);
                 if (tsP < tsNP) {
-                    this->setResourceUseToken(sortedPurgeableResources[currP++], fUseToken++);
+                    sortedPurgeableResources[currP++]->setLastUseToken(fUseToken++);
                 } else {
                     // Correct the index in the nonpurgeable array stored on the resource post-sort.
                     *fNonpurgeableResources[currNP]->accessCacheIndex() = currNP;
-                    this->setResourceUseToken(fNonpurgeableResources[currNP++], fUseToken++);
+                    fNonpurgeableResources[currNP++]->setLastUseToken(fUseToken++);
                 }
             }
 
             // The above loop ended when we hit the end of one array. Finish the other one.
             while (currP < sortedPurgeableResources.size()) {
-                this->setResourceUseToken(sortedPurgeableResources[currP++], fUseToken++);
+                sortedPurgeableResources[currP++]->setLastUseToken(fUseToken++);
             }
             while (currNP < fNonpurgeableResources.size()) {
                 *fNonpurgeableResources[currNP]->accessCacheIndex() = currNP;
-                this->setResourceUseToken(fNonpurgeableResources[currNP++], fUseToken++);
+                fNonpurgeableResources[currNP++]->setLastUseToken(fUseToken++);
             }
 
-            // Rebuild the queue.
+            // Rebuild the queues.
             for (int i = 0; i < sortedPurgeableResources.size(); ++i) {
-                fPurgeableQueue.insert(sortedPurgeableResources[i]);
+                Resource* resource = sortedPurgeableResources[i];
+                this->purgeableQueueForResource(resource).insert(resource);
             }
 
             this->validate();
@@ -772,14 +761,6 @@ uint32_t ResourceCache::getNextUseToken() {
         }
     }
     return fUseToken++;
-}
-
-void ResourceCache::setResourceUseToken(Resource* resource, uint32_t token) {
-    // We always set the use token for zero-sized resources to be kMaxUseToken
-    if (resource->gpuMemorySize() == 0) {
-        token = kMaxUseToken;
-    }
-    resource->setLastUseToken(token);
 }
 
 void ResourceCache::dumpMemoryStatistics(SkTraceMemoryDump* traceMemoryDump) const {
@@ -795,6 +776,9 @@ void ResourceCache::dumpMemoryStatistics(SkTraceMemoryDump* traceMemoryDump) con
     }
     for (int i = 0; i < fPurgeableQueue.count(); ++i) {
         fPurgeableQueue.at(i)->dumpMemoryStatistics(traceMemoryDump, true);
+    }
+    for (int i = 0; i < fZeroSizedPurgeableQueue.count(); ++i) {
+        fZeroSizedPurgeableQueue.at(i)->dumpMemoryStatistics(traceMemoryDump, true);
     }
 }
 
@@ -857,12 +841,6 @@ void ResourceCache::validate() const {
                 fBudgetedBytes += resource->gpuMemorySize();
             }
 
-            if (resource->gpuMemorySize() == 0) {
-                SkASSERT(resource->lastUseToken() == kMaxUseToken);
-            } else {
-                SkASSERT(resource->lastUseToken() < kMaxUseToken);
-            }
-
             int index = *resource->accessCacheIndex();
             if (index < fPurgeableQueue->count() && fPurgeableQueue->at(index) == resource) {
                 SkASSERT(resource->isPurgeable());
@@ -902,22 +880,21 @@ void ResourceCache::validate() const {
         SkASSERT(!this->inPurgeableQueue(fNonpurgeableResources[i]));
         stats.update(fNonpurgeableResources[i]);
     }
-    bool firstPurgeableIsSizeZero = false;
     for (int i = 0; i < fPurgeableQueue.count(); ++i) {
-        if (i == 0) {
-            firstPurgeableIsSizeZero = (fPurgeableQueue.at(0)->gpuMemorySize() == 0);
-        }
-        if (firstPurgeableIsSizeZero) {
-            // If the first purgeable item (i.e. least recently used) is sized zero, then all other
-            // purgeable resources must also be sized zero since they should all have a use token of
-            // kMaxUseToken.
-            SkASSERT(fPurgeableQueue.at(i)->gpuMemorySize() == 0);
-        }
+        SkASSERT(fPurgeableQueue.at(i)->gpuMemorySize() > 0);
         SkASSERT(this->isInCache(fPurgeableQueue.at(i)));
         SkASSERT(fPurgeableQueue.at(i)->isPurgeable());
         SkASSERT(*fPurgeableQueue.at(i)->accessCacheIndex() == i);
         SkASSERT(!fPurgeableQueue.at(i)->wasDestroyed());
         stats.update(fPurgeableQueue.at(i));
+    }
+    for (int i = 0; i < fZeroSizedPurgeableQueue.count(); ++i) {
+        SkASSERT(fZeroSizedPurgeableQueue.at(i)->gpuMemorySize() == 0);
+        SkASSERT(this->isInCache(fZeroSizedPurgeableQueue.at(i)));
+        SkASSERT(fZeroSizedPurgeableQueue.at(i)->isPurgeable());
+        SkASSERT(*fZeroSizedPurgeableQueue.at(i)->accessCacheIndex() == i);
+        SkASSERT(!fZeroSizedPurgeableQueue.at(i)->wasDestroyed());
+        stats.update(fZeroSizedPurgeableQueue.at(i));
     }
 
     SkASSERT((stats.fScratch + stats.fShareable) == fResourceMap.count());
@@ -933,11 +910,12 @@ int ResourceCache::numFindableResources() const {
     return fResourceMap.count();
 }
 
-Resource* ResourceCache::topOfPurgeableQueue() {
-    if (!fPurgeableQueue.count()) {
-        return nullptr;
-    }
-    return fPurgeableQueue.peek();
+Resource* ResourceCache::topOfSizedPurgeableQueue() const {
+    return fPurgeableQueue.count() ? fPurgeableQueue.peek() : nullptr;
+}
+
+Resource* ResourceCache::topOfZeroSizedPurgeableQueue() const {
+    return fZeroSizedPurgeableQueue.count() ? fZeroSizedPurgeableQueue.peek() : nullptr;
 }
 
 void ResourceCache::visitTextures(
@@ -949,6 +927,11 @@ void ResourceCache::visitTextures(
     }
     for (int i = 0; i < fPurgeableQueue.count(); ++i) {
         if (const Texture* tex = fPurgeableQueue.at(i)->asTexture()) {
+            func(tex, /* purgeable= */ true);
+        }
+    }
+    for (int i = 0; i < fZeroSizedPurgeableQueue.count(); ++i) {
+        if (const Texture* tex = fZeroSizedPurgeableQueue.at(i)->asTexture()) {
             func(tex, /* purgeable= */ true);
         }
     }

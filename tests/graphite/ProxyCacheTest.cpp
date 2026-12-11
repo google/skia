@@ -378,7 +378,7 @@ DEF_CONDITIONAL_GRAPHITE_TEST_FOR_ALL_CONTEXTS(ProxyCacheTest9,
 
     REPORTER_ASSERT(r, proxyCache->numCached() == 0);
     REPORTER_ASSERT(r, resourceCache->getResourceCount() == baselineResourceCount);
-    REPORTER_ASSERT(r, resourceCache->topOfPurgeableQueue() == proxy1ResourcePtr);
+    REPORTER_ASSERT(r, resourceCache->topOfSizedPurgeableQueue() == proxy1ResourcePtr);
 
     // Removing the command buffer ref and returning proxy2Resource to the cache should cause it to
     // become purgeable.
@@ -387,7 +387,7 @@ DEF_CONDITIONAL_GRAPHITE_TEST_FOR_ALL_CONTEXTS(ProxyCacheTest9,
 
     REPORTER_ASSERT(r, proxyCache->numCached() == 0);
     REPORTER_ASSERT(r, resourceCache->getResourceCount() == baselineResourceCount);
-    REPORTER_ASSERT(r, resourceCache->topOfPurgeableQueue() == proxy1ResourcePtr);
+    REPORTER_ASSERT(r, resourceCache->topOfSizedPurgeableQueue() == proxy1ResourcePtr);
     REPORTER_ASSERT(r, resourceCache->testingInPurgeableQueue(proxy2ResourcePtr));
 }
 
