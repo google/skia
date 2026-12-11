@@ -574,8 +574,14 @@ void GrMtlCaps::initShaderCaps() {
     shaderCaps->fMaxFragmentSamplers = 16;
 }
 
-void GrMtlCaps::applyDriverCorrectnessWorkarounds(const GrContextOptions&, const id<MTLDevice>) {
-    // We don't have any active Metal workarounds.
+void GrMtlCaps::applyDriverCorrectnessWorkarounds(const GrContextOptions&,
+                                                  const id<MTLDevice> device) {
+    // On macOS 15 AMD Radeon Metal (e.g. the discrete GPU on MacBookPro15,1), branching around
+    // the extra sample+mix in GrTextureEffect's repeat+linear subset filtering miscompiles the
+    // fall-through path (b/438450848).
+    if ([device.name containsString:@"AMD"] || [device.name containsString:@"Radeon"]) {
+        fShaderCaps->fAvoidRepeatLinearBranching = true;
+    }
 }
 
 // Define these so we can use them to initialize arrays and work around

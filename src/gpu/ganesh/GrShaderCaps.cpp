@@ -61,6 +61,7 @@ void GrShaderCaps::dumpJSON(SkJSONWriter* writer) const {
     writer->appendBool("Must declare fragment front-facing", fMustDeclareFragmentFrontFacing);
     writer->appendBool("Cannot apply RelaxedPrecision to YCbCr sampling op",
                        fCannotUseRelaxedPrecisionOnImageSample);
+    writer->appendBool("Avoid repeat+linear branching [workaround]", fAvoidRepeatLinearBranching);
     writer->appendBool("Flat interpolation support", fFlatInterpolationSupport);
     writer->appendBool("Prefer flat interpolation", fPreferFlatInterpolation);
     writer->appendBool("No perspective interpolation support", fNoPerspectiveInterpolationSupport);
@@ -107,6 +108,7 @@ void GrShaderCaps::applyOptionsOverrides(const GrContextOptions& options) {
         SkASSERT(!fPerlinNoiseRoundingFix);
         SkASSERT(!fMustDeclareFragmentFrontFacing);
         SkASSERT(!fCannotUseRelaxedPrecisionOnImageSample);
+        SkASSERT(!fAvoidRepeatLinearBranching);
     }
     if (options.fReducedShaderVariations) {
         fReducedShaderMode = true;

@@ -19,6 +19,7 @@
 #include "src/core/SkRandom.h"
 #include "src/core/SkSLTypeShared.h"
 #include "src/gpu/KeyBuilder.h"
+#include "src/gpu/ganesh/GrShaderCaps.h"
 #include "src/gpu/ganesh/GrSurfaceProxy.h"
 #include "src/gpu/ganesh/GrTestUtils.h"
 #include "src/gpu/ganesh/GrTexture.h"
@@ -33,7 +34,6 @@
 #include <utility>
 
 enum SkAlphaType : int;
-struct GrShaderCaps;
 
 using Wrap = GrSamplerState::WrapMode;
 using Filter = GrSamplerState::Filter;
@@ -673,33 +673,54 @@ void GrTextureEffect::Impl::emitCode(EmitArgs& args) {
         // on whether both modes are kRepeat and whether we're near a single subset edge
         // or a corner. Then blend the multiple reads using the err values calculated
         // above.
-        const char* ifStr = "if";
-        if (repeatLinearFilterX && repeatLinearFilterY) {
-            auto repeatLinearReadXY = read("float2(repeatCoordX, repeatCoordY)");
-            fb->codeAppendf(
-                    "if (errX != 0 && errY != 0) {"
-                    "    errX = abs(errX);"
-                    "    textureColor = mix(mix(textureColor, %s, errX),"
-                    "                       mix(%s, %s, errX),"
-                    "                       abs(errY));"
-                    "}",
-                    repeatLinearReadX.c_str(), repeatLinearReadY.c_str(),
-                    repeatLinearReadXY.c_str());
-            ifStr = "else if";
-        }
-        if (repeatLinearFilterX) {
-            fb->codeAppendf(
-                    "%s (errX != 0) {"
-                    "    textureColor = mix(textureColor, %s, abs(errX));"
-                    "}",
-                    ifStr, repeatLinearReadX.c_str());
-        }
-        if (repeatLinearFilterY) {
-            fb->codeAppendf(
-                    "%s (errY != 0) {"
-                    "    textureColor = mix(textureColor, %s, abs(errY));"
-                    "}",
-                    ifStr, repeatLinearReadY.c_str());
+        if (args.fShaderCaps->fAvoidRepeatLinearBranching) {
+            if (repeatLinearFilterX && repeatLinearFilterY) {
+                auto repeatLinearReadXY = read("float2(repeatCoordX, repeatCoordY)");
+                fb->codeAppendf(
+                        "errX = abs(errX);"
+                        "textureColor = mix(mix(textureColor, %s, errX),"
+                        "                   mix(%s, %s, errX),"
+                        "                   abs(errY));",
+                        repeatLinearReadX.c_str(), repeatLinearReadY.c_str(),
+                        repeatLinearReadXY.c_str());
+            } else if (repeatLinearFilterX) {
+                fb->codeAppendf(
+                        "textureColor = mix(textureColor, %s, abs(errX));",
+                        repeatLinearReadX.c_str());
+            } else if (repeatLinearFilterY) {
+                fb->codeAppendf(
+                        "textureColor = mix(textureColor, %s, abs(errY));",
+                        repeatLinearReadY.c_str());
+            }
+        } else {
+            const char* ifStr = "if";
+            if (repeatLinearFilterX && repeatLinearFilterY) {
+                auto repeatLinearReadXY = read("float2(repeatCoordX, repeatCoordY)");
+                fb->codeAppendf(
+                        "if (errX != 0 && errY != 0) {"
+                        "    errX = abs(errX);"
+                        "    textureColor = mix(mix(textureColor, %s, errX),"
+                        "                       mix(%s, %s, errX),"
+                        "                       abs(errY));"
+                        "}",
+                        repeatLinearReadX.c_str(), repeatLinearReadY.c_str(),
+                        repeatLinearReadXY.c_str());
+                ifStr = "else if";
+            }
+            if (repeatLinearFilterX) {
+                fb->codeAppendf(
+                        "%s (errX != 0) {"
+                        "    textureColor = mix(textureColor, %s, abs(errX));"
+                        "}",
+                        ifStr, repeatLinearReadX.c_str());
+            }
+            if (repeatLinearFilterY) {
+                fb->codeAppendf(
+                        "%s (errY != 0) {"
+                        "    textureColor = mix(textureColor, %s, abs(errY));"
+                        "}",
+                        ifStr, repeatLinearReadY.c_str());
+            }
         }
 
         // Do soft edge shader filtering against border color for kClampToBorderFilter using

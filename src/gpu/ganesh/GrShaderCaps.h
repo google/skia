@@ -56,6 +56,11 @@ struct GrShaderCaps : SkSL::ShaderCaps {
     // should avoid using dFdx. We have found some drivers have bugs or lower precision when using
     // dFdx.
     bool fAvoidDfDxForGradientsWhenPossible = false;
+    // On macOS 15 AMD Radeon Metal (e.g. the discrete GPU on MacBookPro15,1), conditionally
+    // overwriting the sampled color inside `if (err != 0)` for repeat+linear subset filtering in
+    // GrTextureEffect miscompiles the fall-through path (b/438450848). Mixing unconditionally
+    // avoids the branch.
+    bool fAvoidRepeatLinearBranching = false;
 
     // This contains the name of an extension that must be enabled in the shader, if such a thing is
     // required in order to use a secondary output in the shader. This returns a nullptr if no such
