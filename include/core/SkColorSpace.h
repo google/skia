@@ -136,8 +136,14 @@ static constexpr skcms_TransferFunction kSRGB =
 static constexpr skcms_TransferFunction k2Dot2 =
     { 2.2f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
 
+// Guard migrating SkNamedTransferFn::kRec2020 from the BT.2020 inverse OETF to
+// the gamma 2.4 reference EOTF (matching kRec2020_10bit / kRec2020_12bit).
+#if defined(SK_USE_GAMMA_24_FOR_REC2020)
+static constexpr skcms_TransferFunction kRec2020 = {2.4f, 1.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+#else
 static constexpr skcms_TransferFunction kRec2020 = {
         2.22222f, 0.909672f, 0.0903276f, 0.222222f, 0.0812429f, 0, 0};
+#endif
 
 ////////////////////////////////////////////////////////////////////////////////
 // Transfer function defined by ITU-T H.273, table 3. Names are given by the
