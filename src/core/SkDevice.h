@@ -32,6 +32,7 @@
 #include "src/shaders/SkShaderBase.h"
 
 #include <cstdint>
+#include <optional>
 #include <utility>
 
 class GrRecordingContext;
@@ -237,11 +238,12 @@ public:
     }
 
     /**
-     *  Returns the bounding box of the current clip, in this device's coordinate space. No pixels
-     *  outside of these bounds will be touched by draws unless the clip is further modified (at
-     *  which point this will return the updated bounds).
+     *  Returns the bounding box of the current clip, in this device's coordinate space, or
+     *  std::nullopt if the clip is unbounded. When bounded, no pixels outside of these bounds
+     *  will be touched by draws unless the clip is further modified (at which point this will
+     *  return the updated bounds).
      */
-    virtual SkIRect devClipBounds() const = 0;
+    virtual std::optional<SkIRect> devClipBounds() const = 0;
 
     virtual void pushClipStack() = 0;
     virtual void popClipStack() = 0;
@@ -585,16 +587,15 @@ public:
     void clipRegion(const SkRegion& globalRgn, SkClipOp op) override;
     void replaceClip(const SkIRect& rect) override;
     bool isClipAntiAliased() const override { return this->clip().fIsAA; }
-    bool isClipEmpty() const override { return this->devClipBounds().isEmpty(); }
+    bool isClipEmpty() const override { return this->clip().fClipBounds.isEmpty(); }
     bool isClipRect() const override { return this->clip().fIsRect && !this->isClipEmpty(); }
     bool isClipWideOpen() const override {
-        return this->clip().fIsRect &&
-               this->devClipBounds() == this->bounds();
+        return this->clip().fIsRect && this->clip().fClipBounds == this->bounds();
     }
     void android_utils_clipAsRgn(SkRegion* rgn) const override {
-        rgn->setRect(this->devClipBounds());
+        rgn->setRect(this->clip().fClipBounds);
     }
-    SkIRect devClipBounds() const override { return this->clip().fClipBounds; }
+    std::optional<SkIRect> devClipBounds() const override { return this->clip().fClipBounds; }
 
 protected:
 

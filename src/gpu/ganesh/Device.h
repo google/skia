@@ -31,6 +31,7 @@
 #include "src/text/gpu/SubRunControl.h"
 
 #include <memory>
+#include <optional>
 #include <utility>
 
 class GrBackendSemaphore;
@@ -262,7 +263,7 @@ public:
 
     Device* asGaneshDevice() override { return this; }
 
-    SkIRect devClipBounds() const override { return fClip.getConservativeBounds(); }
+    std::optional<SkIRect> devClipBounds() const override { return fClip.getConservativeBounds(); }
 
     void pushClipStack() override { fClip.save(); }
     void popClipStack() override { fClip.restore(); }

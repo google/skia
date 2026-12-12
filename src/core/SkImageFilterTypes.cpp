@@ -42,6 +42,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 
 namespace skif {
 
@@ -1470,11 +1471,18 @@ void FilterResult::draw(const Context& ctx,
         return;
     }
 
+    // Drawing a FilterResult requires finite output bounds; only SkNoPixelsDevice (which produces
+    // no pixels) can have an unbounded clip.
+    const std::optional<SkIRect> devClipBounds = device->devClipBounds();
+    if (!devClipBounds) {
+        SkASSERT(device->isNoPixelsDevice());
+        return;
+    }
+
     BoundsScope scope = blendAffectsTransparentBlack ? BoundsScope::kShaderOnly
                                                      : BoundsScope::kCanDrawDirectly;
-    SkEnumBitMask<BoundsAnalysis> analysis = this->analyzeBounds(device->localToDevice(),
-                                                                 device->devClipBounds(),
-                                                                 scope);
+    SkEnumBitMask<BoundsAnalysis> analysis =
+            this->analyzeBounds(device->localToDevice(), *devClipBounds, scope);
 
     if (analysis & BoundsAnalysis::kRequiresLayerCrop) {
         if (blendAffectsTransparentBlack) {
@@ -1485,8 +1493,8 @@ void FilterResult::draw(const Context& ctx,
             // the transforms are the same), or drawing to intermediate layer images (where they
             // are not the same).
             LayerSpace<SkIRect> dstBounds;
-            if (!LayerSpace<SkMatrix>(device->localToDevice()).inverseMapRect(
-                        LayerSpace<SkIRect>(device->devClipBounds()), &dstBounds)) {
+            if (!LayerSpace<SkMatrix>(device->localToDevice())
+                         .inverseMapRect(LayerSpace<SkIRect>(*devClipBounds), &dstBounds)) {
                 return;
             }
             // Regardless of the scenario, the end result is that it's in layer space.

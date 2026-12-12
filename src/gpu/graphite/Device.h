@@ -30,6 +30,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -198,7 +199,7 @@ public:
     }
 
     bool isClipAntiAliased() const override;
-    SkIRect devClipBounds() const override;
+    std::optional<SkIRect> devClipBounds() const override;
     void android_utils_clipAsRgn(SkRegion*) const override;
 
     void clipRect(const SkRect& rect, SkClipOp, bool aa) override;

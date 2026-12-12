@@ -22,6 +22,8 @@
 #include "src/partition_alloc/raw_ptr.h"
 #include "src/partition_alloc/raw_ptr_exclusion.h"
 
+#include <optional>
+
 class SkBlender;
 class SkImage;
 class SkMatrix;
@@ -108,7 +110,7 @@ public:
     bool isClipRect() const override;
     bool isClipWideOpen() const override;
     void android_utils_clipAsRgn(SkRegion*) const override;
-    SkIRect devClipBounds() const override;
+    std::optional<SkIRect> devClipBounds() const override;
 
     ///////////////////////////////////////////////////////////////////////////
 

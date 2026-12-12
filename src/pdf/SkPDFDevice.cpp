@@ -88,6 +88,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -512,7 +513,7 @@ void SkPDFDevice::drawPoints(SkCanvas::PointMode mode,
     // We only use this when there's a path effect or perspective because of the overhead
     // of multiple calls to setUpContentEntry it causes.
     if (paint->getPathEffect() || this->localToDevice().hasPerspective()) {
-        draw_points(mode, points, *paint, this->devClipBounds(), this);
+        draw_points(mode, points, *paint, *this->devClipBounds(), this);
         return;
     }
 
@@ -1754,7 +1755,7 @@ void SkPDFDevice::internalDrawImageRect(SkKeyedImage imageSubset,
 
         // Retrieve the bounds of the new shape.
         SkRect outlineBounds = perspectiveOutline.getBounds();
-        if (!outlineBounds.intersect(SkRect::Make(this->devClipBounds()))) {
+        if (!outlineBounds.intersect(SkRect::Make(*this->devClipBounds()))) {
             return;
         }
 

@@ -841,13 +841,13 @@ bool Device::isClipAntiAliased() const {
     }
 }
 
-SkIRect Device::devClipBounds() const {
+std::optional<SkIRect> Device::devClipBounds() const {
     return rect_to_pixelbounds(fClip.conservativeBounds());
 }
 
 // TODO: This is easy enough to support, but do we still need this API in Skia at all?
 void Device::android_utils_clipAsRgn(SkRegion* region) const {
-    SkIRect bounds = this->devClipBounds();
+    const SkIRect bounds = rect_to_pixelbounds(fClip.conservativeBounds());
     // Assume wide open and then perform intersect/difference operations reducing the region
     region->setRect(bounds);
     const SkRegion deviceBounds(bounds);

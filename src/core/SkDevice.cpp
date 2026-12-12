@@ -43,7 +43,7 @@
 
 #include <cstddef>
 #include <cstdint>
-
+#include <optional>
 
 SkDevice::SkDevice(const SkImageInfo& info, const SkSurfaceProps& surfaceProps)
         : fInfo(info)
@@ -350,8 +350,15 @@ void SkDevice::drawFilteredImage(const skif::Mapping& mapping,
                                  const SkPaint& paint) {
     SkASSERT(!paint.getImageFilter() && !paint.getMaskFilter());
 
-    skif::LayerSpace<SkIRect> targetOutput = mapping.deviceToLayer(
-            skif::DeviceSpace<SkIRect>(this->devClipBounds()));
+    // Image filtering requires finite output bounds; only SkNoPixelsDevice (which produces no
+    // pixels) can have an unbounded clip.
+    const std::optional<SkIRect> devClip = this->devClipBounds();
+    if (!devClip) {
+        SkASSERT(this->isNoPixelsDevice());
+        return;
+    }
+    skif::LayerSpace<SkIRect> targetOutput =
+            mapping.deviceToLayer(skif::DeviceSpace<SkIRect>(*devClip));
 
     if (colorType == kUnknown_SkColorType) {
         colorType = kRGBA_8888_SkColorType;

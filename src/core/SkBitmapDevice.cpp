@@ -40,6 +40,7 @@
 #include "src/shaders/SkImageShader.h"
 #include "src/text/GlyphRun.h"
 
+#include <optional>
 #include <utility>
 
 class SkVertices;
@@ -729,6 +730,4 @@ void SkBitmapDevice::android_utils_clipAsRgn(SkRegion* rgn) const {
     }
 }
 
-SkIRect SkBitmapDevice::devClipBounds() const {
-    return fRCStack.rc().getBounds();
-}
+std::optional<SkIRect> SkBitmapDevice::devClipBounds() const { return fRCStack.rc().getBounds(); }

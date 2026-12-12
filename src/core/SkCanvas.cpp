@@ -54,6 +54,7 @@
 #include "src/core/SkMaskFilterBase.h"
 #include "src/core/SkMatrixPriv.h"
 #include "src/core/SkPaintPriv.h"
+#include "src/core/SkRectPriv.h"
 #include "src/core/SkSpecialImage.h"
 #include "src/core/SkSurfacePriv.h"
 #include "src/core/SkTraceEvent.h"
@@ -112,7 +113,7 @@ bool SkCanvas::wouldOverwriteEntireSurface(const SkRect* rect, const SkPaint* pa
         if (root != top) {
             return false;   // we're in a saveLayer, so conservatively don't assume we'll overwrite
         }
-        if (!root->isClipWideOpen()) {
+        if (!root->isClipWideOpen() || !root->devClipBounds()) {
             return false;
         }
     }
@@ -719,6 +720,15 @@ void SkCanvas::internalDrawDeviceWithFilter(SkDevice* src,
     // backdrop filters, 'src' is the parent device and 'dst' is the layer.
     SkASSERT(dst);
 
+    // Image filtering requires finite output bounds; only SkNoPixelsDevice (which produces no
+    // pixels) can have an unbounded clip.
+    const std::optional<SkIRect> dstClip = dst->devClipBounds();
+    if (!dstClip) {
+        SkASSERT(dst->isNoPixelsDevice());
+        return;
+    }
+    skif::DeviceSpace<SkIRect> outputBounds{*dstClip};
+
     sk_sp<SkColorSpace> filterColorSpace = filterColorInfo.refColorSpace();
 
     const SkColorType filterColorType =
@@ -736,7 +746,6 @@ void SkCanvas::internalDrawDeviceWithFilter(SkDevice* src,
 
     skif::Mapping mapping;
     skif::LayerSpace<SkIRect> requiredInput;
-    skif::DeviceSpace<SkIRect> outputBounds{dst->devClipBounds()};
     if (compat != DeviceCompatibleWithFilter::kUnknown) {
         // Just use the relative transform from src to dst and the src's whole image, since
         // internalSaveLayer should have already determined what was necessary. We explicitly
@@ -941,11 +950,24 @@ void SkCanvas::internalSaveLayer(const SaveLayerRec& rec,
                 (blender && as_BB(blender)->affectsTransparentBlack()));
     const bool trivialRestore = !filtersPriorDevice && !drawDeviceMustFillClip;
 
+    auto abortLayer = [this]() {
+        // The filtered content would not draw anything, or the new device space has an invalid
+        // coordinate system, in which case we mark the current top device as empty so that nothing
+        // draws until the canvas is restored past this saveLayer.
+        AutoUpdateQRBounds aqr(this);
+        this->topDevice()->clipRect(SkRect::MakeEmpty(), SkClipOp::kIntersect, /* aa */ false);
+    };
+
     // Size the new layer relative to the prior device, which may already be aligned for filters.
     SkDevice* priorDevice = this->topDevice();
-    skif::Mapping newLayerMapping;
-    skif::LayerSpace<SkIRect> layerBounds;
-    skif::DeviceSpace<SkIRect> outputBounds{priorDevice->devClipBounds()};
+    const std::optional<SkIRect> priorClip = priorDevice->devClipBounds();
+    if (!priorClip) {
+        // No device returns std::nullopt in this prep CL; follow-up CL wires unbounded saveLayers.
+        SkASSERT(priorDevice->isNoPixelsDevice());
+        abortLayer();
+        return;
+    }
+    skif::DeviceSpace<SkIRect> outputBounds{*priorClip};
 
     std::optional<skif::ParameterSpace<SkRect>> contentBounds;
     // Set the bounds hint if provided and there's no further effects on prior device content
@@ -956,20 +978,13 @@ void SkCanvas::internalSaveLayer(const SaveLayerRec& rec,
     auto mappingAndBounds = get_layer_mapping_and_bounds(
             filters, priorDevice->localToDevice44(), outputBounds, contentBounds);
 
-    auto abortLayer = [this]() {
-        // The filtered content would not draw anything, or the new device space has an invalid
-        // coordinate system, in which case we mark the current top device as empty so that nothing
-        // draws until the canvas is restored past this saveLayer.
-        AutoUpdateQRBounds aqr(this);
-        this->topDevice()->clipRect(SkRect::MakeEmpty(), SkClipOp::kIntersect, /* aa */ false);
-    };
-
     if (!mappingAndBounds) {
         abortLayer();
         return;
     }
 
-    std::tie(newLayerMapping, layerBounds) = *mappingAndBounds;
+    const skif::Mapping& newLayerMapping = mappingAndBounds->first;
+    skif::LayerSpace<SkIRect> layerBounds = mappingAndBounds->second;
 
     bool paddedLayer = false;
     if (layerBounds.isEmpty()) {
@@ -1061,9 +1076,12 @@ void SkCanvas::internalSaveLayer(const SaveLayerRec& rec,
     // Clip while the device coordinate space is the identity so it's easy to define the rect that
     // excludes the added padding pixels. This ensures they remain cleared to transparent black.
     if (paddedLayer) {
-        newDevice->clipRect(SkRect::Make(newDevice->devClipBounds().makeInset(skif::kLayerPadding,
-                                                                              skif::kLayerPadding)),
-                            SkClipOp::kIntersect, /*aa=*/false);
+        const std::optional<SkIRect> newClip = newDevice->devClipBounds();
+        SkASSERT(newClip.has_value());
+        newDevice->clipRect(
+                SkRect::Make(newClip->makeInset(skif::kLayerPadding, skif::kLayerPadding)),
+                SkClipOp::kIntersect,
+                /*aa=*/false);
     }
 
     // Configure device to match determined mapping for any image filters.
@@ -1118,15 +1136,21 @@ void SkCanvas::internalSaveBehind(const SkRect* localBounds) {
 
     // Map the local bounds into the top device's coordinate space (this is not
     // necessarily the full global CTM transform).
+    // Saving behind requires finite pixel bounds; only SkNoPixelsDevice can be unbounded.
+    const std::optional<SkIRect> devClip = device->devClipBounds();
+    if (!devClip) {
+        SkASSERT(device->isNoPixelsDevice());
+        return;
+    }
     SkIRect devBounds;
     if (localBounds) {
         SkRect tmp;
         device->localToDevice().mapRect(&tmp, *localBounds);
-        if (!devBounds.intersect(tmp.round(), device->devClipBounds())) {
+        if (!devBounds.intersect(tmp.round(), *devClip)) {
             devBounds.setEmpty();
         }
     } else {
-        devBounds = device->devClipBounds();
+        devBounds = *devClip;
     }
     if (devBounds.isEmpty()) {
         return;
@@ -1657,16 +1681,18 @@ SkRect SkCanvas::computeDeviceClipBounds(bool outsetForAA) const {
     const SkDevice* dev = this->topDevice();
     if (dev->isClipEmpty()) {
         return SkRect::MakeEmpty();
-    } else {
-        SkRect devClipBounds =
-                SkMatrixPriv::MapRect(dev->deviceToGlobal(), SkRect::Make(dev->devClipBounds()));
-        if (outsetForAA) {
-            // Expand bounds out by 1 in case we are anti-aliasing.  We store the
-            // bounds as floats to enable a faster quick reject implementation.
-            devClipBounds.outset(1.f, 1.f);
-        }
-        return devClipBounds;
     }
+    const std::optional<SkIRect> devBounds = dev->devClipBounds();
+    if (!devBounds) {
+        return SkRectPriv::MakeLargest();
+    }
+    SkRect devClipBounds = SkMatrixPriv::MapRect(dev->deviceToGlobal(), SkRect::Make(*devBounds));
+    if (outsetForAA) {
+        // Expand bounds out by 1 in case we are anti-aliasing.  We store the
+        // bounds as floats to enable a faster quick reject implementation.
+        devClipBounds.outset(1.f, 1.f);
+    }
+    return devClipBounds;
 }
 
 ///////////////////////////////////////////////////////////////////////
@@ -2319,9 +2345,16 @@ void SkCanvas::onDrawImageRect2(const SkImage* image, const SkRect& src, const S
     // would likely be equivalent to using the existing AutoLayerForImageFilter functionality.
     if (realPaint.getImageFilter() && !image->isAlphaOnly() && !realPaint.getMaskFilter()) {
         SkDevice* device = this->topDevice();
+        // Direct image-filter evaluation requires finite output bounds; only SkNoPixelsDevice
+        // (which produces no pixels) can be unbounded.
+        const std::optional<SkIRect> devClip = device->devClipBounds();
+        if (!devClip) {
+            SkASSERT(device->isNoPixelsDevice());
+            return;
+        }
 
         skif::ParameterSpace<SkRect> imageBounds{dst};
-        skif::DeviceSpace<SkIRect> outputBounds{device->devClipBounds()};
+        skif::DeviceSpace<SkIRect> outputBounds{*devClip};
         FilterToSpan filterAsSpan(realPaint.getImageFilter());
         auto mappingAndBounds = get_layer_mapping_and_bounds(filterAsSpan,
                                                              device->localToDevice44(),
@@ -3011,7 +3044,7 @@ SkRasterHandleAllocator::Handle SkCanvas::accessTopRasterHandle() const {
     const SkDevice* dev = this->topDevice();
     if (fAllocator) {
         SkRasterHandleAllocator::Handle handle = dev->getRasterHandle();
-        SkIRect clip = dev->devClipBounds();
+        SkIRect clip = dev->devClipBounds().value_or(SkIRect::MakeSize(dev->size()));
         if (!clip.intersect({0, 0, dev->width(), dev->height()})) {
             clip.setEmpty();
         }

@@ -22,6 +22,7 @@
 #include "src/image/SkImage_Raster.h"
 
 #include <functional>
+#include <optional>
 
 //////////////////////////////////////////////////////////////////////////////
 //  Helper functions for tiling a large SkBitmap
@@ -403,7 +404,8 @@ std::tuple<bool, size_t> TiledTextureUtils::DrawAsTiledImageRect(
             sampling = SkSamplingOptions(sampling.filter);
         }
 
-        SkIRect clipRect = device->devClipBounds();
+        const SkIRect clipRect =
+                device->devClipBounds().value_or(SkIRect::MakeSize(device->size()));
 
         int tileFilterPad;
         if (sampling.useCubic) {

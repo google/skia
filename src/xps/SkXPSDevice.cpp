@@ -60,6 +60,8 @@
 #include "src/utils/win/SkTScopedComPtr.h"
 #include "src/xps/SkXPSDevice.h"
 
+#include <optional>
+
 using namespace skia_private;
 
 //Windows defines a FLOAT type,
@@ -1550,11 +1552,7 @@ void SkXPSDevice::drawPath(const SkPath& platonicPath,
     if (filter) {
         SkIRect clipIRect;
         SkVector ppuScale;
-        this->convertToPpm(filter,
-                           &matrix,
-                           &ppuScale,
-                           this->devClipBounds(),
-                           &clipIRect);
+        this->convertToPpm(filter, &matrix, &ppuScale, *this->devClipBounds(), &clipIRect);
 
         //[Fillable-path -> Pixel-path]
         SkPath* pixelPath = pathIsMutable ? fillablePath : &modifiedPath;

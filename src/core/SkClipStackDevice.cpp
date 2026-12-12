@@ -17,12 +17,13 @@
 #include "include/private/SkAssert.h"
 #include "src/core/SkMatrixPriv.h"
 
+#include <optional>
 #include <utility>
 
 class SkRRect;
 enum class SkClipOp;
 
-SkIRect SkClipStackDevice::devClipBounds() const {
+std::optional<SkIRect> SkClipStackDevice::devClipBounds() const {
     SkIRect r = fClipStack.bounds(this->imageInfo().bounds()).roundOut();
     if (!r.isEmpty()) {
         SkASSERT(this->imageInfo().bounds().contains(r));

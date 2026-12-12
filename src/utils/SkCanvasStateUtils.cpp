@@ -20,12 +20,14 @@
 #include "include/core/SkSize.h"
 #include "include/private/SkMalloc.h"
 #include "src/core/SkDevice.h"
+#include "src/core/SkRectPriv.h"
 #include "src/core/SkWriter32.h"
 #include "src/partition_alloc/raw_ptr_exclusion.h"
 #include "src/utils/SkCanvasStack.h"
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <utility>
 
 /*
@@ -234,7 +236,9 @@ SkCanvasState* SkCanvasStateUtils::CaptureCanvasState(SkCanvas* canvas) {
     layerState->raster.rowBytes = pmap.rowBytes();
     layerState->raster.pixels = pmap.writable_addr();
 
-    setup_MC_state(&layerState->mcState, device->localToDevice(), device->devClipBounds());
+    setup_MC_state(&layerState->mcState,
+                   device->localToDevice(),
+                   device->devClipBounds().value_or(SkRectPriv::MakeILarge()));
 
     // allocate memory for the layers and then and copy them to the struct
     SkASSERT(layerWriter.bytesWritten() == sizeof(SkCanvasLayerState));

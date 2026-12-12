@@ -14,6 +14,7 @@
 #include "src/core/SkDevice.h"
 
 #include <cstdint>
+#include <optional>
 
 class SkPath;
 class SkRRect;
@@ -50,7 +51,7 @@ public:
 
     void android_utils_clipAsRgn(SkRegion*) const override;
 
-    SkIRect devClipBounds() const override;
+    std::optional<SkIRect> devClipBounds() const override;
 
 private:
     // empirically determined, adjust as needed to reduce mallocs

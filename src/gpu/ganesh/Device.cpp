@@ -524,7 +524,7 @@ void Device::drawPoints(SkCanvas::PointMode mode, SkSpan<const SkPoint> pts, con
         paint.getPathEffect() ||
         paint.getMaskFilter() ||
         fSurfaceDrawContext->chooseAAType(aa) == GrAAType::kCoverage) {
-        SkRasterClip rc(this->devClipBounds());
+        SkRasterClip rc(fClip.getConservativeBounds());
         skcpu::Draw draw;
         // don't need to set fBlitterChoose, as it should never get used
         draw.fDst = SkPixmap(SkImageInfo::MakeUnknown(this->width(), this->height()), nullptr, 0);
@@ -1164,9 +1164,8 @@ void Device::drawDrawable(SkCanvas* canvas, SkDrawable* drawable, const SkMatrix
     if (GrBackendApi::kVulkan == api) {
         const SkMatrix& ctm = this->localToDevice();
         const SkMatrix& combinedMatrix = matrix ? SkMatrix::Concat(ctm, *matrix) : ctm;
-        std::unique_ptr<SkDrawable::GpuDrawHandler> gpuDraw =
-                drawable->snapGpuDrawHandler(api, combinedMatrix, this->devClipBounds(),
-                                             this->imageInfo());
+        std::unique_ptr<SkDrawable::GpuDrawHandler> gpuDraw = drawable->snapGpuDrawHandler(
+                api, combinedMatrix, fClip.getConservativeBounds(), this->imageInfo());
         if (gpuDraw) {
             fSurfaceDrawContext->drawDrawable(
                     std::move(gpuDraw), combinedMatrix.mapRect(drawable->getBounds()));
