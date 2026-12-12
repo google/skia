@@ -95,7 +95,11 @@ std::unique_ptr<GraphiteTestContext> DawnTestContext::Make(wgpu::BackendType bac
     desc.requiredFeatures      = features.data();
     desc.nextInChain           = &togglesDesc;
 
+    wgpu::DawnTexelCopyBufferRowAlignmentLimits alignmentLimits = {};
     wgpu::Limits limits = {};
+    if (adapter.HasFeature(wgpu::FeatureName::DawnTexelCopyBufferRowAlignment)) {
+        limits.nextInChain = &alignmentLimits;
+    }
     adapter.GetLimits(&limits);
     desc.requiredLimits = &limits;
 
