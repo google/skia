@@ -86,8 +86,8 @@ exports_files(
 )
 """,
         cipd_package = "infra/3pp/tools/cpython3/linux-amd64",
-        sha256 = "a06bad297267859aad818d2d6c9cc2865f4b0087c71dbf020f6b8e0cb92746c2",
-        tag = "version:3@3.11.9.chromium.36",
+        sha256 = "bd112cf08515991a97b7040371c8ad72d1de94ac7a1e98f48e7fd6362f28daf9",
+        tag = "version:3@3.11.9.chromium.39",
     )
 
     cipd_install(
@@ -99,8 +99,8 @@ exports_files(
 )
 """,
         cipd_package = "infra/3pp/tools/cpython3/mac-amd64",
-        sha256 = "787e1e98b6220b4bf887ae04a8a80fb4939ad3c24ca6e2e7753541048c97224a",
-        tag = "version:3@3.11.9.chromium.36",
+        sha256 = "4d4c4324585ea502c82f984b1db231831b5a9d9d8e5f4a83327bb09fe4c852c1",
+        tag = "version:3@3.11.9.chromium.39",
     )
 
     cipd_install(
@@ -112,8 +112,8 @@ exports_files(
 )
 """,
         cipd_package = "infra/3pp/tools/cpython3/mac-arm64",
-        sha256 = "6c7fb45e6ac6363c00b9820b259132554190a197d65437a0912025fa9c27e161",
-        tag = "version:3@3.11.9.chromium.36",
+        sha256 = "b774c62241f3bc4ff4d302f5074dcdf82cec065fdbf357db53682d7bbdaa2a9b",
+        tag = "version:3@3.11.9.chromium.39",
     )
 
     cipd_install(
@@ -125,8 +125,8 @@ exports_files(
 )
 """,
         cipd_package = "infra/3pp/tools/cpython3/windows-amd64",
-        sha256 = "cdc51dd7d25bc6a249b076e117cdfe29456a93cddd48d4193ca3742a20ea7699",
-        tag = "version:3@3.11.9.chromium.36",
+        sha256 = "5acc6327e10f677b11816c728860a7921172be2a4cc6708401f2df34578dbc0e",
+        tag = "version:3@3.11.9.chromium.39",
     )
 
 cipd_deps = module_extension(
