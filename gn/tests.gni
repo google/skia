@@ -339,6 +339,7 @@ graphite_tests_sources = [
   "$_tests/graphite/RecordingOrderTest.cpp",
   "$_tests/graphite/RecordingSurfacesTest.cpp",
   "$_tests/graphite/RectTest.cpp",
+  "$_tests/graphite/ScratchResourceManagerTest.cpp",
   "$_tests/graphite/ShapeTest.cpp",
   "$_tests/graphite/StorageContextTest.cpp",
   "$_tests/graphite/SubgroupComputeTest.cpp",
