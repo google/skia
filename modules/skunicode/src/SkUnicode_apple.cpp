@@ -184,11 +184,11 @@ private:
 
 // Tokenize [0, len16) with CFStringTokenizer and invoke callback with each token's UTF-16 CFRange
 template <typename Callback>
-bool Tokenize(CFStringRef str,
-              CFIndex len16,
-              CFOptionFlags unit,
-              const char* locale,
-              Callback&& callback) {
+[[nodiscard]] bool Tokenize(CFStringRef str,
+                            CFIndex len16,
+                            CFOptionFlags unit,
+                            const char* locale,
+                            Callback&& callback) {
     if (len16 <= 0 || !str) {
         return true;
     }
@@ -418,7 +418,10 @@ private:
     // Always bracket token boundaries with 0 and totalUnits so inputs skipped by CFStringTokenizer
     // (such as standalone CR or punctuation-only strings) still yield valid [0, end] break ranges
     template <typename MapFn>
-    bool populateBreaks(CFStringRef str, CFIndex len16, Position totalUnits, MapFn&& map16) {
+    [[nodiscard]] bool populateBreaks(CFStringRef str,
+                                      CFIndex len16,
+                                      Position totalUnits,
+                                      MapFn&& map16) {
         const char* loc = fLocale.empty() ? nullptr : fLocale.c_str();
         if (fType == SkUnicode::BreakType::kLines) {
             // Line-break tokens span between wrap opportunities, so candidate breaks occur at the
@@ -678,11 +681,13 @@ public:
 
         // Map UTF-16 grapheme and line break boundaries to UTF-8 byte positions and apply
         // per-codepoint property flags across all bytes of each sequence
-        this->computeBreakFlags(str.get(),
-                                CFStringGetLength(str.get()),
-                                utf8Units,
-                                Utf16ToUtf8Mapper(utf8, utf8Units),
-                                results);
+        if (!this->computeBreakFlags(str.get(),
+                                     CFStringGetLength(str.get()),
+                                     utf8Units,
+                                     Utf16ToUtf8Mapper(utf8, utf8Units),
+                                     results)) {
+            return false;
+        }
 
         this->forEachCodepoint(utf8,
                                utf8Units,
@@ -716,11 +721,14 @@ public:
         }
 
         // Populate grapheme, line break, and codepoint property flags directly in UTF-16 coordinates
-        this->computeBreakFlags(str.get(),
-                                utf16Units,
-                                utf16Units,
-                                [](CFIndex pos16) { return SkTo<Position>(pos16); },
-                                results);
+        if (!this->computeBreakFlags(
+                    str.get(),
+                    utf16Units,
+                    utf16Units,
+                    [](CFIndex pos16) { return SkTo<Position>(pos16); },
+                    results)) {
+            return false;
+        }
 
         this->forEachCodepoint(
                 utf16, utf16Units, [&](SkUnichar unichar, int32_t start, int32_t end) {
@@ -731,25 +739,24 @@ public:
 
 private:
     // Share grapheme and soft line break flag population between UTF-8 and UTF-16 overloads via
-    // a coordinate-mapping callback, always marking index 0 and the trailing sentinel at units
+    // a coordinate-mapping callback, always marking index 0 and the trailing sentinel at units.
+    // Returns false when the line break tokenizer fails
     template <typename MapFn>
-    void computeBreakFlags(CFStringRef str,
-                           CFIndex len16,
-                           int units,
-                           MapFn&& map16,
-                           TArray<CodeUnitFlags, true>* results) {
+    [[nodiscard]] bool computeBreakFlags(CFStringRef str,
+                                         CFIndex len16,
+                                         int units,
+                                         MapFn&& map16,
+                                         TArray<CodeUnitFlags, true>* results) {
         ForEachGraphemeBoundary(str, len16, [&](CFIndex pos16) {
             (*results)[map16(pos16)] |= CodeUnitFlags::kGraphemeStart;
         });
         (*results)[units] |= CodeUnitFlags::kGraphemeStart;
 
         (*results)[0] |= CodeUnitFlags::kSoftLineBreakBefore;
-        Tokenize(str, len16, kCFStringTokenizerUnitLineBreak, nullptr,
-                 [&](CFRange r) {
-                     (*results)[map16(r.location + r.length)] |=
-                             CodeUnitFlags::kSoftLineBreakBefore;
-                 });
         (*results)[units] |= CodeUnitFlags::kSoftLineBreakBefore;
+        return Tokenize(str, len16, kCFStringTokenizerUnitLineBreak, nullptr, [&](CFRange r) {
+            (*results)[map16(r.location + r.length)] |= CodeUnitFlags::kSoftLineBreakBefore;
+        });
     }
 
     // Share per-codepoint property flag assignment and optional tab-to-space replacement between
