@@ -95,6 +95,6 @@ skia_objc_library(
         "//:core",
         "//src/core:core_priv",
         "//src/utils/mac:cf_utils",
-        "@icu",
+        "@icu//:icu_bidi",
     ],
 )

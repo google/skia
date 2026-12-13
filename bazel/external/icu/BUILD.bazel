@@ -1094,3 +1094,46 @@ cc_library(
     ],
     visibility = ["//visibility:public"],
 )
+
+# BiDi-only ICU for skunicode_apple: the sources of //third_party/icu_bidi/BUILD.gn, no ICU
+# data. The _skia suffix keeps its symbols apart from a full ICU in the same binary. GN sets
+# the suffix defines on skunicode_apple itself; here they are public so its sources call the
+# renamed symbols
+cc_library(
+    name = "icu_bidi",
+    srcs = [
+        "source/common/cmemory.cpp",
+        "source/common/cstring.cpp",
+        "source/common/ubidi.cpp",
+        "source/common/ubidi_props.cpp",
+        "source/common/ubidiln.cpp",
+        "source/common/ubidiwrt.cpp",
+        "source/common/uchar.cpp",
+        "source/common/ucptrie.cpp",
+        "source/common/udataswp.cpp",
+        "source/common/uinvchar.cpp",
+        "source/common/ustring.cpp",
+        "source/common/ustrtrns.cpp",
+        "source/common/utf_impl.cpp",
+        "source/common/utrie2.cpp",
+        "source/common/utypes.cpp",
+    ],
+    hdrs = ICU_HDRS,
+    defines = [
+        "U_USING_ICU_NAMESPACE=0",
+        "U_DISABLE_VERSION_SUFFIX=1",
+        "U_HAVE_LIB_SUFFIX=1",
+        "U_LIB_SUFFIX_C_NAME=_skia",
+    ],
+    includes = [
+        "source/common",
+        "source/i18n",
+    ],
+    local_defines = [
+        "U_COMMON_IMPLEMENTATION",
+        "U_STATIC_IMPLEMENTATION",
+        "U_I18N_IMPLEMENTATION",
+        "_XOPEN_SOURCE=0",
+    ],
+    visibility = ["//visibility:public"],
+)
