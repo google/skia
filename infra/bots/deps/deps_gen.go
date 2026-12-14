@@ -34,7 +34,7 @@ var deps = deps_parser.DepsEntries{
 	},
 	"chromium.googlesource.com/chromium/agents": {
 		Id:      "chromium.googlesource.com/chromium/agents",
-		Version: "b6ef8c67383e536f4a7c3f842ea99a9fdadac7cc",
+		Version: "5be6fd6edda5045a7dbf2b5b400bbfe07100edcd",
 		Path:    "_agents/chromium-shared",
 	},
 	"chromium.googlesource.com/chromium/deps/icu": {
