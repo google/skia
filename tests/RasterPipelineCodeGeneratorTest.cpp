@@ -498,3 +498,73 @@ DEF_TEST(SkSLRasterPipelineNeutralizeBranchesOnFailure, r) {
     REPORTER_ASSERT(r, out[0] == SkColors::kGreen.toBytes_RGBA());
 }
 
+DEF_TEST(SkSLRasterPipelineIndexedSwizzleClonedCallSlotReuse, r) {
+    // Regression test: Generator::makeLValue rewrites indexed swizzles via
+    // Transform::RewriteIndexedSwizzle, which clones base and index subexpressions (including any
+    // FunctionCall nodes). Keeping those clones alive only for the LValue's lifetime left dangling
+    // FunctionCall* keys in SlotManager::fSlotMap; if a later cloned FunctionCall reused the same
+    // address, it inherited the stale return-slot range (and slot count), corrupting stack depth.
+    static constexpr int32_t kUniforms[] = {1};
+    test(r,
+         R"__SkSL__(
+             uniform int u;
+
+             noinline int smallCall() {
+                 if (u > 0) {
+                     return 2;
+                 }
+                 return 1;
+             }
+
+             noinline float4 bigCall() {
+                 if (u > 0) {
+                     return float4(16.0, 32.0, 64.0, 128.0);
+                 }
+                 return float4(0.0);
+             }
+
+             half4 main(half4) {
+                 float4 v = float4(1.0, 2.0, 4.0, 8.0);
+                 float sum = 0.0;
+                 sum += v.wzyx[smallCall()];                                // 2.0
+                 sum += bigCall().wzyx[u];                                  // 64.0
+                 sum += float4(0.0, 0.0, float(smallCall()), 0.0).wzyx[u];  // 2.0
+                 sum += v.wzyx[int(bigCall().y > 0.0)];                     // 4.0
+                 return (sum == 72.0) ? half4(0.0, 1.0, 0.0, 1.0)
+                                      : half4(1.0, 0.0, 0.0, 1.0);
+             }
+         )__SkSL__",
+         SkSpan((const float*)kUniforms, std::size(kUniforms)),
+         /*startingColor=*/SkColor4f{0.0, 0.0, 0.0, 0.0},
+         /*expectedResult=*/SkColor4f{0.0, 1.0, 0.0, 1.0});
+
+    // Also exercise cached rewrite reuse across repeated helper calls, nested indexed swizzles,
+    // and writable indexed-swizzle lvalues.
+    test(r,
+         R"__SkSL__(
+             uniform int u;
+
+             noinline int smallCall() {
+                 if (u > 0) {
+                     return 2;
+                 }
+                 return 1;
+             }
+
+             noinline float helper(float4 v, int idx) {
+                 return float4(0.0, 0.0, v.wzyx[smallCall()], 0.0).wzyx[idx];
+             }
+
+             half4 main(half4) {
+                 float4 v = float4(1.0, 2.0, 4.0, 8.0);
+                 float a = helper(v, u);
+                 v.wzyx[smallCall()] = 16.0;
+                 float b = helper(v, u);
+                 return (a + b == 18.0) ? half4(0.0, 1.0, 0.0, 1.0)
+                                        : half4(1.0, 0.0, 0.0, 1.0);
+             }
+         )__SkSL__",
+         SkSpan((const float*)kUniforms, std::size(kUniforms)),
+         /*startingColor=*/SkColor4f{0.0, 0.0, 0.0, 0.0},
+         /*expectedResult=*/SkColor4f{0.0, 1.0, 0.0, 1.0});
+}
