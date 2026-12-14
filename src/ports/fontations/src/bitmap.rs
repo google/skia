@@ -5,12 +5,12 @@
 use read_fonts::{
     tables::{
         bitmap::{BitmapContent, BitmapData, BitmapDataFormat, BitmapMetrics, BitmapSize},
-        sbix::GlyphData,
+        sbix::{GlyphData, Strike},
     },
     FontRef, TableProvider,
 };
 
-use font_types::{BoundingBox, GlyphId};
+use font_types::{BoundingBox, GlyphId, Tag};
 use skrifa::{
     bitmap::MaskData,
     instance::{LocationRef, Size},
@@ -41,6 +41,7 @@ struct BitmapTableGlyph<'a> {
 struct SbixGlyph<'a> {
     glyph_data: GlyphData<'a>,
     ppem: u16,
+    flip_horizontal: bool,
 }
 
 #[derive(Default)]
@@ -88,6 +89,36 @@ where
     })
 }
 
+// Match FreeType's indirection limit for `sbix` `dupe`/`flip` entries.
+const MAX_SBIX_INDIRECTION_DEPTH: usize = 4;
+
+fn resolve_sbix_glyph<'a>(
+    strike: &Strike<'a>,
+    mut glyph_id: GlyphId,
+) -> Option<(GlyphData<'a>, bool)> {
+    const TAG_PNG: Tag = Tag::new(b"png ");
+    const TAG_DUPE: Tag = Tag::new(b"dupe");
+    const TAG_FLIP: Tag = Tag::new(b"flip");
+
+    let mut flip_horizontal = false;
+    for _ in 0..=MAX_SBIX_INDIRECTION_DEPTH {
+        let glyph_data = strike.glyph_data(glyph_id).ok()??;
+        let graphic_type = glyph_data.graphic_type();
+        match graphic_type {
+            TAG_PNG => return Some((glyph_data, flip_horizontal)),
+            TAG_FLIP | TAG_DUPE => {
+                if graphic_type == TAG_FLIP {
+                    flip_horizontal = !flip_horizontal;
+                }
+                let target_bytes: [u8; 2] = glyph_data.data().get(..2)?.try_into().ok()?;
+                glyph_id = GlyphId::from(u16::from_be_bytes(target_bytes));
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+
 fn sbix_glyph<'a>(
     font_ref: &'a FontRef,
     glyph_id: GlyphId,
@@ -96,9 +127,11 @@ fn sbix_glyph<'a>(
     let sbix = font_ref.sbix().ok()?;
     let mut strikes = sbix.strikes().iter().filter_map(|strike| {
         let strike = strike.ok()?;
+        let (glyph_data, flip_horizontal) = resolve_sbix_glyph(&strike, glyph_id)?;
         Some(SbixGlyph {
             ppem: strike.ppem(),
-            glyph_data: strike.glyph_data(glyph_id).ok()??,
+            glyph_data,
+            flip_horizontal,
         })
     });
 
@@ -235,6 +268,7 @@ pub unsafe fn bitmap_glyph<'a>(
                         ppem_y: sbix_glyph.ppem as f32,
                         placement_origin_bottom_left: true,
                         advance: f32::NAN,
+                        flip_horizontal: sbix_glyph.flip_horizontal,
                     },
                 }));
             } else if let Some(blc_glyph) = bitmap_table_glyph(font, glyph_id, Some(font_size)) {
@@ -260,6 +294,7 @@ pub unsafe fn bitmap_glyph<'a>(
                     ppem_y: blc_glyph.ppem_y as f32,
                     placement_origin_bottom_left: false,
                     advance: advance,
+                    flip_horizontal: false,
                 };
                 match blc_glyph.bitmap_data.content {
                     BitmapContent::Data(BitmapDataFormat::Png, png_buffer) => {
@@ -346,18 +381,21 @@ mod test {
     const TEST_SBIX_FILENAME: &str = "resources/fonts/sbix.ttf";
     const LAST_GLYPH_ID: u16 = 3;
 
+    fn table_offset(font: &FontRef, tag: Tag) -> usize {
+        font.table_directory
+            .table_records()
+            .iter()
+            .find(|r| r.tag() == tag)
+            .unwrap()
+            .offset() as usize
+    }
+
     // Zeroes out the last glyph's data range in `strike_index` by setting its
     // end offset equal to its start offset in `glyphDataOffsets`.
     fn clear_last_sbix_glyph_in_strike(font_buffer: &mut [u8], strike_index: usize) {
         let (start_offset, end_offset_pos) = {
             let font = FontRef::new(font_buffer).unwrap();
-            let sbix_record = font
-                .table_directory
-                .table_records()
-                .iter()
-                .find(|r| r.tag() == Tag::new(b"sbix"))
-                .unwrap();
-            let sbix_offset = sbix_record.offset() as usize;
+            let sbix_offset = table_offset(&font, Tag::new(b"sbix"));
             let sbix = font.sbix().unwrap();
             let strike_offset =
                 sbix_offset + sbix.strike_offsets()[strike_index].get().to_usize();
@@ -380,6 +418,186 @@ mod test {
             .glyph_data(GlyphId::from(LAST_GLYPH_ID))
             .unwrap()
             .is_none());
+    }
+
+    // Replaces `glyph_id`'s entry in `strike_index` in place with `graphic_type`
+    // and `payload`, updating `glyphDataOffsets[glyph_id + 1]`. Callers
+    // rewriting glyph 2 must also rewrite glyph 3 immediately afterward.
+    fn set_sbix_glyph_entry(
+        font_buffer: &mut [u8],
+        strike_index: usize,
+        glyph_id: u16,
+        graphic_type: Tag,
+        payload: &[u8],
+    ) {
+        let entry_len = 8 + payload.len();
+        let (entry_pos, end_offset, end_offset_pos) = {
+            let font = FontRef::new(font_buffer).unwrap();
+            let sbix_offset = table_offset(&font, Tag::new(b"sbix"));
+            let sbix = font.sbix().unwrap();
+            let strike_offset =
+                sbix_offset + sbix.strike_offsets()[strike_index].get().to_usize();
+            let strike = sbix.strikes().get(strike_index).unwrap();
+            let offsets = strike.glyph_data_offsets();
+            let glyph_index = glyph_id as usize;
+            let start = offsets[glyph_index].get() as usize;
+            let end = offsets[glyph_index + 1].get() as usize;
+            assert!(start + entry_len <= end);
+            let end_pos = strike_offset + 4 + (glyph_index + 1) * 4;
+            (strike_offset + start, (start + entry_len) as u32, end_pos)
+        };
+        font_buffer[entry_pos..entry_pos + 4].copy_from_slice(&[0; 4]);
+        font_buffer[entry_pos + 4..entry_pos + 8].copy_from_slice(&graphic_type.to_be_bytes());
+        font_buffer[entry_pos + 8..entry_pos + entry_len].copy_from_slice(payload);
+        font_buffer[end_offset_pos..end_offset_pos + 4]
+            .copy_from_slice(&end_offset.to_be_bytes());
+    }
+
+    #[test]
+    fn test_sbix_flip_and_dupe() {
+        let base_buffer =
+            fs::read(TEST_SBIX_FILENAME).expect("sbix test font could not be opened.");
+
+        // Single `flip`: glyph 3 -> glyph 2.
+        let mut flip_buf = base_buffer.clone();
+        set_sbix_glyph_entry(&mut flip_buf, 0, 3, Tag::new(b"flip"), &2u16.to_be_bytes());
+        let font_ref = make_font_ref(&flip_buf, 0);
+        assert!(has_bitmap_glyph(&font_ref, 3));
+        unsafe {
+            let target = bitmap_glyph(&font_ref, 2, 16.0);
+            let flipped = bitmap_glyph(&font_ref, 3, 16.0);
+            assert!(!png_data(&target).is_empty());
+            assert_eq!(png_data(&flipped), png_data(&target));
+            assert_eq!(bitmap_metrics(&flipped).ppem_x, 16.0);
+            assert!(!bitmap_metrics(&target).flip_horizontal);
+            assert!(bitmap_metrics(&flipped).flip_horizontal);
+        }
+
+        // Single `dupe`: glyph 3 -> glyph 2.
+        let mut dupe_buf = base_buffer.clone();
+        set_sbix_glyph_entry(&mut dupe_buf, 0, 3, Tag::new(b"dupe"), &2u16.to_be_bytes());
+        let font_ref = make_font_ref(&dupe_buf, 0);
+        unsafe {
+            let target = bitmap_glyph(&font_ref, 2, 16.0);
+            let duped = bitmap_glyph(&font_ref, 3, 16.0);
+            assert_eq!(png_data(&duped), png_data(&target));
+            assert_eq!(bitmap_metrics(&duped).ppem_x, 16.0);
+            assert!(!bitmap_metrics(&duped).flip_horizontal);
+        }
+
+        // Chained `flip` -> `flip` -> `png ` cancels out the horizontal flip.
+        let mut double_flip_buf = base_buffer.clone();
+        set_sbix_glyph_entry(
+            &mut double_flip_buf,
+            0,
+            2,
+            Tag::new(b"flip"),
+            &0u16.to_be_bytes(),
+        );
+        set_sbix_glyph_entry(
+            &mut double_flip_buf,
+            0,
+            3,
+            Tag::new(b"flip"),
+            &2u16.to_be_bytes(),
+        );
+        let font_ref = make_font_ref(&double_flip_buf, 0);
+        unsafe {
+            let target = bitmap_glyph(&font_ref, 0, 16.0);
+            let single = bitmap_glyph(&font_ref, 2, 16.0);
+            let double = bitmap_glyph(&font_ref, 3, 16.0);
+            assert_eq!(png_data(&single), png_data(&target));
+            assert!(bitmap_metrics(&single).flip_horizontal);
+            assert_eq!(png_data(&double), png_data(&target));
+            assert!(!bitmap_metrics(&double).flip_horizontal);
+        }
+
+        // Chained `flip` -> `dupe` -> `png ` preserves the horizontal flip.
+        let mut flip_dupe_buf = base_buffer.clone();
+        set_sbix_glyph_entry(
+            &mut flip_dupe_buf,
+            0,
+            2,
+            Tag::new(b"dupe"),
+            &0u16.to_be_bytes(),
+        );
+        set_sbix_glyph_entry(
+            &mut flip_dupe_buf,
+            0,
+            3,
+            Tag::new(b"flip"),
+            &2u16.to_be_bytes(),
+        );
+        let font_ref = make_font_ref(&flip_dupe_buf, 0);
+        unsafe {
+            let target = bitmap_glyph(&font_ref, 0, 16.0);
+            let resolved = bitmap_glyph(&font_ref, 3, 16.0);
+            assert_eq!(png_data(&resolved), png_data(&target));
+            assert!(bitmap_metrics(&resolved).flip_horizontal);
+        }
+
+        // Mutual cycle in strike 0 terminates and skips strike 0.
+        let mut cycle_buf = base_buffer.clone();
+        set_sbix_glyph_entry(&mut cycle_buf, 0, 2, Tag::new(b"flip"), &3u16.to_be_bytes());
+        set_sbix_glyph_entry(&mut cycle_buf, 0, 3, Tag::new(b"flip"), &2u16.to_be_bytes());
+        let font_ref = make_font_ref(&cycle_buf, 0);
+        unsafe {
+            let fallback = bitmap_glyph(&font_ref, 3, 16.0);
+            assert!(!png_data(&fallback).is_empty());
+            assert_eq!(bitmap_metrics(&fallback).ppem_x, 64.0);
+            assert!(!bitmap_metrics(&fallback).flip_horizontal);
+        }
+
+        // Self-cycle in every strike reports no bitmap glyph.
+        let mut all_cycle_buf = base_buffer.clone();
+        for strike in 0..3 {
+            set_sbix_glyph_entry(
+                &mut all_cycle_buf,
+                strike,
+                3,
+                Tag::new(b"flip"),
+                &3u16.to_be_bytes(),
+            );
+        }
+        let font_ref = make_font_ref(&all_cycle_buf, 0);
+        assert!(!has_bitmap_glyph(&font_ref, 3));
+
+        // Unsupported graphic type and invalid payload length skip strike 0.
+        let mut invalid_buf = base_buffer.clone();
+        set_sbix_glyph_entry(&mut invalid_buf, 0, 3, Tag::new(b"jpg "), &[1, 2, 3, 4]);
+        let font_ref = make_font_ref(&invalid_buf, 0);
+        unsafe {
+            let fallback = bitmap_glyph(&font_ref, 3, 16.0);
+            assert!(!png_data(&fallback).is_empty());
+            assert_eq!(bitmap_metrics(&fallback).ppem_x, 64.0);
+        }
+
+        let mut truncated_buf = base_buffer.clone();
+        set_sbix_glyph_entry(&mut truncated_buf, 0, 3, Tag::new(b"flip"), &[0x00]);
+        let font_ref = make_font_ref(&truncated_buf, 0);
+        unsafe {
+            let fallback = bitmap_glyph(&font_ref, 3, 16.0);
+            assert!(!png_data(&fallback).is_empty());
+            assert_eq!(bitmap_metrics(&fallback).ppem_x, 64.0);
+        }
+
+        // Trailing padding beyond the 2-byte glyph ID is allowed.
+        let mut padded_buf = base_buffer;
+        set_sbix_glyph_entry(
+            &mut padded_buf,
+            0,
+            3,
+            Tag::new(b"flip"),
+            &[0x00, 0x02, 0x00, 0x00],
+        );
+        let font_ref = make_font_ref(&padded_buf, 0);
+        unsafe {
+            let target = bitmap_glyph(&font_ref, 2, 16.0);
+            let flipped = bitmap_glyph(&font_ref, 3, 16.0);
+            assert_eq!(png_data(&flipped), png_data(&target));
+            assert_eq!(bitmap_metrics(&flipped).ppem_x, 16.0);
+            assert!(bitmap_metrics(&flipped).flip_horizontal);
+        }
     }
 
     #[test]
