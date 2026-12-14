@@ -1529,6 +1529,12 @@ GrClip::Effect ClipStack::apply(GrRecordingContext* rContext,
         bool hasSWMask = false;
         if ((sdc->numSamples() <= 1 && !sdc->canUseDynamicMSAA() && maskRequiresAA) ||
             stencilUnavailable) {
+            // The SW mask is only valid inside scissorBounds, so always scissor the draw to
+            // prevent ops whose GPU geometry rasterizes past op->bounds() from sampling outside
+            // the mask subset.
+            if (!out->hardClip().addScissor(scissorBounds, bounds)) {
+                return Effect::kClippedOut;
+            }
             // Must use a texture mask to represent the combined clip elements since the stencil
             // cannot be used, or cannot handle smooth clips.
             std::tie(hasSWMask, clipFP) = GetSWMaskFP(
@@ -1693,11 +1699,9 @@ GrFPResult ClipStack::GetSWMaskFP(GrRecordingContext* context, Mask::Stack* mask
     auto m = SkMatrix::Translate(-maskBounds.fLeft, -maskBounds.fTop);
     auto subset = SkRect::Make(bounds);
     subset.offset(-maskBounds.fLeft, -maskBounds.fTop);
-    // We scissor to bounds. The mask's texel centers are aligned to device space
-    // pixel centers. Hence this domain of texture coordinates.
-    auto domain = subset.makeInset(0.5, 0.5);
+    // Omit domain so GrTextureEffect enforces subset clamp/border on approx-fit masks.
     auto fp = GrTextureEffect::MakeSubset(std::move(maskProxy), kPremul_SkAlphaType, m,
-                                          samplerState, subset, domain, *context->priv().caps());
+                                          samplerState, subset, *context->priv().caps());
     fp = GrFragmentProcessor::DeviceSpace(std::move(fp));
 
     // Must combine the coverage sampled from the texture effect with the previous coverage
