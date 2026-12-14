@@ -810,6 +810,11 @@ protected:
 
         canvas.translate(0, -heightAdjustment);
 
+        if (bitmapMetrics.flip_horizontal) {
+            canvas.translate(srcImage->width(), 0);
+            canvas.scale(-1, 1);
+        }
+
         SkSamplingOptions sampling(SkFilterMode::kLinear, SkMipmapMode::kNearest);
         canvas.drawImage(srcImage, 0, 0, sampling);
     }

@@ -165,6 +165,9 @@ pub mod ffi {
         // Account for the fact that Sbix and CBDT/CBLC have a different origin
         // definition.
         placement_origin_bottom_left: bool,
+        // True when an `sbix` glyph resolved through an odd number of `flip`
+        // entries and must be mirrored horizontally when drawn.
+        flip_horizontal: bool,
         // Specified as a pixel value, to be scaled by `ppem_*` as an
         // offset applied to placing the image within the bounds rectangle.
         inner_bearing_x: f32,
