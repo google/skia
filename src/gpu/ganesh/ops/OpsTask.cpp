@@ -1011,7 +1011,7 @@ void OpsTask::gatherProxyIntervals(GrResourceAllocator* alloc) const {
         // they can be recycled. This is a bit unfortunate because a flush can proceed in waves
         // with sub-flushes. The deferred proxies only need to be pinned from the start of
         // the sub-flush in which they appear.
-        alloc->addInterval(fDeferredProxies[i], 0, 0, GrResourceAllocator::ActualUse::kNo,
+        alloc->addInterval(fDeferredProxies[i].get(), 0, 0, GrResourceAllocator::ActualUse::kNo,
                            GrResourceAllocator::AllowRecycling::kYes);
     }
 

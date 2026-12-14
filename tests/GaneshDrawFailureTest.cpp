@@ -7,14 +7,19 @@
 
 #include "include/core/SkBitmap.h"
 #include "include/core/SkCanvas.h"
+#include "include/core/SkClipOp.h"
 #include "include/core/SkColor.h"
 #include "include/core/SkColorSpace.h"
+#include "include/core/SkExecutor.h"
 #include "include/core/SkImage.h"
 #include "include/core/SkImageInfo.h"
 #include "include/core/SkPaint.h"
+#include "include/core/SkPath.h"
+#include "include/core/SkPathBuilder.h"
 #include "include/core/SkRRect.h"
 #include "include/core/SkRect.h"
 #include "include/core/SkRefCnt.h"
+#include "include/core/SkScalar.h"
 #include "include/core/SkSurface.h"
 #include "include/gpu/GpuTypes.h"
 #include "include/gpu/ganesh/GrBackendSurface.h"
@@ -23,8 +28,15 @@
 #include "include/gpu/ganesh/SkImageGanesh.h"
 #include "include/gpu/ganesh/SkSurfaceGanesh.h"
 #include "include/gpu/ganesh/mock/GrMockTypes.h"
+#include "include/private/chromium/GrDeferredDisplayList.h"
+#include "include/private/chromium/GrDeferredDisplayListRecorder.h"
+#include "include/private/chromium/GrSurfaceCharacterization.h"
+#include "src/core/SkExecutors.h"
 #include "tests/CtsEnforcement.h"
 #include "tests/Test.h"
+
+#include <cmath>
+#include <memory>
 
 // These tests use GrMockOptions::fMaxVertexAttributes to force GrOpsRenderPass::bindPipeline() to
 // fail for any draw whose geometry processor needs more vertex attributes than the limit. The
@@ -347,3 +359,116 @@ DEF_GANESH_TEST(GaneshDrawFailure_FailedFlushAbandonsContext,
                         "flush after a failed mixed flush should fail");
     }
 }
+
+#if !defined(SK_ENABLE_OPTIMIZE_SIZE)
+// When PathInnerTriangulateOp fails CPU triangulation (e.g. a highly self-intersecting path that
+// exceeds GrTriangulator's edge-growth limit), the failure must be surfaced through FlushResult and
+// abandon the context without prematurely freeing clip-mask proxies (or their deferred uploaders).
+DEF_GANESH_TEST(GaneshDrawFailure_PathInnerTriangulateFailure,
+                reporter,
+                options,
+                CtsEnforcement::kNever) {
+    // Build a 175-point {175/87} star polygon whose verb count is small enough to select
+    // PathInnerTriangulateOp on a 1024x1024 surface, but whose self-intersections exceed
+    // GrTriangulator::simplify's 170x edge-growth limit.
+    constexpr int kDim = 1024;
+    constexpr int kNumVerts = 175;
+    constexpr int kStep = 87;
+    SkPathBuilder pb;
+    for (int i = 0; i < kNumVerts; ++i) {
+        float angle = (2.0f * SK_ScalarPI * ((i * kStep) % kNumVerts)) / kNumVerts;
+        float x = kDim * 0.5f + kDim * 0.5f * std::cos(angle);
+        float y = kDim * 0.5f + kDim * 0.5f * std::sin(angle);
+        if (i == 0) {
+            pb.moveTo(x, y);
+        } else {
+            pb.lineTo(x, y);
+        }
+    }
+    pb.close();
+    SkPath star = pb.detach();
+    // Mark volatile so TriangulatingPathRenderer declines the non-AA path and
+    // TessellationPathRenderer selects PathInnerTriangulateOp.
+    star.setIsVolatile(true);
+
+    // Non-convex clip covering the full 1024x1024 surface; when anti-aliased on a non-MSAA
+    // surface with an executor, ClipStack::GetSWMaskFP creates a GrDeferredProxyUploader whose
+    // proxy is owned by the draw's GrAppliedClip.
+    SkPath clipPath = SkPathBuilder()
+            .moveTo(0, 0)
+            .lineTo(kDim, 0)
+            .lineTo(kDim, kDim)
+            .lineTo(kDim * 0.5f, kDim - 24.0f)
+            .lineTo(0, kDim)
+            .close()
+            .detach();
+
+    SkPaint paint;
+    paint.setColor(SK_ColorRED);
+    paint.setAntiAlias(false);
+
+    SkImageInfo info = SkImageInfo::Make(kDim, kDim, kRGBA_8888_SkColorType, kPremul_SkAlphaType,
+                                         SkColorSpace::MakeSRGB());
+
+    std::unique_ptr<SkFunctionalExecutor> executor = SkFunctionalExecutors::MakeFIFOThreadPool(1);
+
+    auto makeContext = [&]() {
+        GrMockOptions mockOptions;
+        mockOptions.fDrawInstancedSupport = true;
+        GrContextOptions ctxOptions = options;
+        ctxOptions.fExecutor = executor.get();
+        return GrDirectContext::MakeMock(&mockOptions, ctxOptions);
+    };
+
+    // Direct draw with AA clip (threaded SW clip mask / GrDeferredProxyUploader).
+    {
+        sk_sp<GrDirectContext> dContext = makeContext();
+        REPORTER_ASSERT(reporter, dContext);
+        sk_sp<SkSurface> surface =
+                SkSurfaces::RenderTarget(dContext.get(), skgpu::Budgeted::kNo, info, 1, nullptr);
+        REPORTER_ASSERT(reporter, surface);
+        if (!surface) {
+            return;
+        }
+
+        SkCanvas* canvas = surface->getCanvas();
+        canvas->clipPath(clipPath, SkClipOp::kIntersect, /*doAntiAlias=*/true);
+        canvas->drawPath(star, paint);
+
+        REPORTER_ASSERT(reporter, !skgpu::ganesh::Flush(surface.get()).fSuccess,
+                        "PathInnerTriangulateOp triangulation failure should fail flush");
+        REPORTER_ASSERT(reporter, dContext->abandoned(),
+                        "failed flush should abandon the context");
+    }
+
+    // DDL path: prePrepare encounters the triangulation failure and onPrepare must still surface
+    // it without dropping clip proxies prematurely.
+    {
+        sk_sp<GrDirectContext> dContext = makeContext();
+        REPORTER_ASSERT(reporter, dContext);
+        sk_sp<SkSurface> surface =
+                SkSurfaces::RenderTarget(dContext.get(), skgpu::Budgeted::kNo, info, 1, nullptr);
+        REPORTER_ASSERT(reporter, surface);
+        if (!surface) {
+            return;
+        }
+
+        GrSurfaceCharacterization characterization;
+        REPORTER_ASSERT(reporter, surface->characterize(&characterization));
+
+        GrDeferredDisplayListRecorder recorder(characterization);
+        SkCanvas* ddlCanvas = recorder.getCanvas();
+        REPORTER_ASSERT(reporter, ddlCanvas);
+        ddlCanvas->clipPath(clipPath, SkClipOp::kIntersect, /*doAntiAlias=*/true);
+        ddlCanvas->drawPath(star, paint);
+        sk_sp<GrDeferredDisplayList> ddl = recorder.detach();
+        REPORTER_ASSERT(reporter, ddl);
+
+        REPORTER_ASSERT(reporter, skgpu::ganesh::DrawDDL(surface, ddl));
+        REPORTER_ASSERT(reporter, !skgpu::ganesh::Flush(surface.get()).fSuccess,
+                        "DDL PathInnerTriangulateOp triangulation failure should fail flush");
+        REPORTER_ASSERT(reporter, dContext->abandoned(),
+                        "DDL failed flush should abandon the context");
+    }
+}
+#endif  // !defined(SK_ENABLE_OPTIMIZE_SIZE)

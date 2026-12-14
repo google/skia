@@ -38,6 +38,7 @@ class GrPipeline;
 class GrProgramInfo;
 class GrRecordingContext;
 class GrSurfaceProxyView;
+class SkArenaAlloc;
 enum class GrXferBarrierFlags;
 struct GrUserStencilSettings;
 struct SkRect;
@@ -81,11 +82,16 @@ private:
     FixedFunctionFlags fixedFunctionFlags() const override;
     GrProcessorSet::Analysis finalize(const GrCaps&, const GrAppliedClip*, GrClampType) override;
 
+    // Triangulates the inner fan before detaching GrAppliedClip so any clip proxies remain alive
+    // in the OpChain if the path is empty or triangulation fails.
+    bool prePrepareTriangulation(SkArenaAlloc* arena, bool* isLinear);
+
     // These calls set up the stencil & fill programs we will use prior to preparing and executing.
     void pushFanStencilProgram(const GrTessellationShader::ProgramArgs&,
                                const GrPipeline* pipelineForStencils, const GrUserStencilSettings*);
     void pushFanFillProgram(const GrTessellationShader::ProgramArgs&, const GrUserStencilSettings*);
-    void prePreparePrograms(const GrTessellationShader::ProgramArgs&, GrAppliedClip&&);
+    void prePreparePrograms(const GrTessellationShader::ProgramArgs&, GrAppliedClip&&,
+                            bool isLinear);
 
     void onPrePrepare(GrRecordingContext*, const GrSurfaceProxyView&, GrAppliedClip*,
                       const GrDstProxyView&, GrXferBarrierFlags, GrLoadOp colorLoadOp) override;
@@ -97,6 +103,7 @@ private:
     const SkPath fPath;
     const GrAAType fAAType;
     SkPMColor4f fColor;
+    bool fTriangulationFailed = false;
     GrProcessorSet fProcessors;
 
     // Triangulates the inner fan.
