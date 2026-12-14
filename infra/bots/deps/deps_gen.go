@@ -29,7 +29,7 @@ var deps = deps_parser.DepsEntries{
 	},
 	"chromium.googlesource.com/angle/angle": {
 		Id:      "chromium.googlesource.com/angle/angle",
-		Version: "169e6e55483cbee6f5eb86dd8ccc6e1fb5eb742a",
+		Version: "dbb8d2a8eb9fc8923b70cb429a78e2de07688f97",
 		Path:    "third_party/externals/angle2",
 	},
 	"chromium.googlesource.com/chromium/agents": {
