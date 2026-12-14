@@ -332,8 +332,9 @@ public:
      *  caller may then decide to explicitly create a bitmapdevice, knowing that later it could not
      *  call drawDevice with it (but it could call drawSprite or drawBitmap).
      *
-     *  Whether restore filters the layer comes from CreateInfo::fHasLayerFilters, not the paint,
-     *  which never carries SaveLayerRec::fFilters.
+     *  SkCanvas passes the restore paint, which never carries an image filter: whether restore
+     *  filters the layer comes from CreateInfo::fHasLayerFilters. The paint is kept for its other
+     *  restore state, e.g. SkPDFDevice falls back to a raster layer for a color filter.
      */
     virtual sk_sp<SkDevice> createDevice(const CreateInfo&, const SkPaint*) { return nullptr; }
 

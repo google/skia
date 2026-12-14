@@ -48,6 +48,7 @@
 #include "include/private/SkTArray.h"
 #include "include/private/SkTo.h"
 #include "src/core/SkBitmapDevice.h"
+#include "src/core/SkCanvasPriv.h"
 #include "src/core/SkDevice.h"
 #include "src/core/SkImageFilterTypes.h"
 #include "src/core/SkImageFilter_Base.h"
@@ -3565,6 +3566,40 @@ DEF_GANESH_TEST_FOR_RENDERING_CONTEXTS(ImageFilterMipmap_SharedExactifiedProxy_G
     check_for_green(reporter, finalSurface.get());
 }
 #endif // SK_GANESH
+
+// SkBitmapDevice allocates filtered layers as N32, so a filtered layer on an F16 raster canvas is
+// N32 whether the filter comes from the layer paint or from SaveLayerRec::fFilters
+DEF_TEST(ImageFilterF16RasterFilteredLayerIsN32, reporter) {
+    sk_sp<SkSurface> surface = SkSurfaces::Raster(SkImageInfo::Make(
+            16, 16, kRGBA_F16_SkColorType, kPremul_SkAlphaType, SkColorSpace::MakeSRGB()));
+    SkCanvas* canvas = surface->getCanvas();
+    sk_sp<SkImageFilter> blur = SkImageFilters::Blur(2, 2, nullptr);
+
+    canvas->saveLayer(/*bounds=*/nullptr, /*paint=*/nullptr);
+    SkColorType plainLayerCT = SkCanvasPriv::TopDevice(canvas)->imageInfo().colorType();
+    canvas->restore();
+    REPORTER_ASSERT(
+            reporter, plainLayerCT == kRGBA_F16_SkColorType, "unfiltered layer: %d", plainLayerCT);
+
+    SkPaint filterPaint;
+    filterPaint.setImageFilter(blur);
+    canvas->saveLayer(SkCanvas::SaveLayerRec(/*bounds=*/nullptr, &filterPaint));
+    SkColorType paintLayerCT = SkCanvasPriv::TopDevice(canvas)->imageInfo().colorType();
+    canvas->restore();
+    REPORTER_ASSERT(
+            reporter, paintLayerCT == kN32_SkColorType, "paint filter layer: %d", paintLayerCT);
+
+    canvas->saveLayer(SkCanvasPriv::ScaledBackdropLayer(/*bounds=*/nullptr,
+                                                        /*paint=*/nullptr,
+                                                        /*backdrop=*/nullptr,
+                                                        /*backdropScale=*/1.f,
+                                                        /*saveLayerFlags=*/0,
+                                                        SkCanvas::FilterSpan{&blur, 1}));
+    SkColorType spanLayerCT = SkCanvasPriv::TopDevice(canvas)->imageInfo().colorType();
+    canvas->restore();
+    REPORTER_ASSERT(
+            reporter, spanLayerCT == kN32_SkColorType, "filter span layer: %d", spanLayerCT);
+}
 
 #if defined(SK_GANESH) || defined(SK_GRAPHITE)
 namespace {

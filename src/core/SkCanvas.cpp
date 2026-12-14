@@ -1058,7 +1058,7 @@ void SkCanvas::internalSaveLayer(const SaveLayerRec& rec,
                                       : kUnknown_SkPixelGeometry;
         const auto createInfo = SkDevice::CreateInfo(
                 info, geo, fAllocator.get(), /*hasLayerFilters=*/!filters.empty());
-        newDevice = priorDevice->createDevice(createInfo, rec.fPaint);
+        newDevice = priorDevice->createDevice(createInfo, &restorePaint);
     }
 
     bool initBackdrop = (rec.fSaveLayerFlags & kInitWithPrevious_SaveLayerFlag) || rec.fBackdrop;

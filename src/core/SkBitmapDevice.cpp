@@ -306,14 +306,14 @@ void SkBitmapDevice::replaceBitmapBackendForRasterSurface(const SkBitmap& bm) {
     fBitmap = bm;   // intent is to use bm's pixelRef (and rowbytes/config)
 }
 
-sk_sp<SkDevice> SkBitmapDevice::createDevice(const CreateInfo& cinfo, const SkPaint* layerPaint) {
+sk_sp<SkDevice> SkBitmapDevice::createDevice(const CreateInfo& cinfo, const SkPaint*) {
     const SkSurfaceProps surfaceProps =
         this->surfaceProps().cloneWithPixelGeometry(cinfo.fPixelGeometry);
 
-    // Need to force L32 for now if we have an image filter.
+    // Need to force N32 for now if the layer has image filters (paint or SaveLayerRec::fFilters).
     // If filters ever support other colortypes, e.g. F16, we can modify this check.
     SkImageInfo info = cinfo.fInfo;
-    if (layerPaint && layerPaint->getImageFilter()) {
+    if (cinfo.fHasLayerFilters) {
         // TODO: can we query the imagefilter, to see if it can handle floats (so we don't always
         //       use N32 when the layer itself was float)?
         info = info.makeColorType(kN32_SkColorType);
