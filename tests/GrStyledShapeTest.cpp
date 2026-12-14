@@ -947,7 +947,8 @@ template <typename T>
 static void test_stroke_param_impl(skiatest::Reporter* reporter, const Geo& geo,
                                    std::function<void(SkPaint*, T)> setter, T a, T b,
                                    bool paramAffectsStroke,
-                                   bool paramAffectsDashAndStroke) {
+                                   bool paramAffectsDashAndStroke,
+                                   bool paramAffectsConvertedStrokeAndFill = true) {
     // Set the stroke width so that we don't get hairline. However, call the setter afterward so
     // that it can override the stroke width.
     SkPaint strokeA;
@@ -987,7 +988,9 @@ static void test_stroke_param_impl(skiatest::Reporter* reporter, const Geo& geo,
         if (geo.strokeAndFillIsConvertedToFill(strokeAndFillA) ||
             geo.strokeAndFillIsConvertedToFill(strokeAndFillB)) {
             strokeAndFillACase.compare(reporter, strokeAndFillBCase,
-                                       TestCase::kAllDifferent_ComparisonExpecation);
+                                       paramAffectsConvertedStrokeAndFill
+                                               ? TestCase::kAllDifferent_ComparisonExpecation
+                                               : TestCase::kAllSame_ComparisonExpecation);
         } else {
             strokeAndFillACase.compare(reporter, strokeAndFillBCase,
                                        TestCase::kSameUpToStroke_ComparisonExpecation);
@@ -1026,21 +1029,21 @@ static void test_stroke_param(skiatest::Reporter* reporter, const Geo& geo,
 }
 
 static void test_stroke_cap(skiatest::Reporter* reporter, const Geo& geo) {
-    SkPaint hairline;
-    hairline.setStrokeWidth(0);
-    hairline.setStyle(SkPaint::kStroke_Style);
-    GrStyledShape shape = geo.makeShape(hairline);
-    // The cap should only affect shapes that may be open.
-    bool affectsStroke = !shape.knownToBeClosed();
+    // Closed shapes are keyed by cap too: zero-length closed contours still draw caps
+    bool affectsStroke = true;
     // Dashing adds ends that need caps.
     bool affectsDashAndStroke = true;
+    // Stroke-and-fill rects become an outset rect fill that ignores the cap; only axis-aligned
+    // lines become a cap-dependent rect or rrect
+    bool affectsConvertedStrokeAndFill = geo.strokeIsConvertedToFill();
     test_stroke_param_impl<SkPaint::Cap>(
         reporter,
         geo,
         [](SkPaint* p, SkPaint::Cap c) { p->setStrokeCap(c);},
         SkPaint::kButt_Cap, SkPaint::kRound_Cap,
         affectsStroke,
-        affectsDashAndStroke);
+        affectsDashAndStroke,
+        affectsConvertedStrokeAndFill);
 }
 
 static bool shape_known_not_to_have_joins(const GrStyledShape& shape) {
@@ -2098,6 +2101,57 @@ DEF_TEST(GrStyledShape_short_path_keys, r) {
     pathB.conicTo(20.f, 20.f, 20.f, 30.f, 0.7f);
     pathB.close();
     compare(pathA, pathB.detach(), TestCase::kAllDifferent_ComparisonExpecation);
+}
+
+// Closed contours can still produce cap-dependent stroke geometry (zero-length contours, curves
+// that degenerate at the stroke's resolution scale), so styled path keys must include the cap
+DEF_TEST(GrStyledShape_closed_stroke_cap_keys, r) {
+    struct Case {
+        SkPath path;
+        SkPaint::Style style;
+        float width;
+        float scale;
+    };
+    const std::array<Case, 2> cases = {{
+            // Stroke-and-fill keeps all three results as paths, so their keys are inherited from
+            // the unstyled key plus the style key rather than derived from simplified geometry
+            {SkPathBuilder().moveTo(10.f, 10.f).quadTo(10.f, 10.f, 10.f, 10.f).close().detach(),
+             SkPaint::kStrokeAndFill_Style, 10.f, 1.f},
+            // The first cubic handle underflows to zero at this scale: butt collapses the curve
+            // to a line while square and round synthesize a tangent
+            {SkPathBuilder()
+                     .moveTo(0.f, 0.f)
+                     .cubicTo(1e-42f, 0.f, 0.f, 200000.f, 2000.f, 0.f)
+                     .lineTo(0.f, 0.f)
+                     .close()
+                     .detach(),
+             SkPaint::kStroke_Style, 24000000.f, 0.0005f},
+    }};
+    for (const Case& c : cases) {
+        std::array<Key, SkPaint::kCapCount> keys;
+        std::array<SkRect, SkPaint::kCapCount> strokedBounds;
+        for (int cap = 0; cap < SkPaint::kCapCount; ++cap) {
+            SkPaint paint;
+            paint.setStyle(c.style);
+            paint.setStrokeWidth(c.width);
+            paint.setStrokeCap(static_cast<SkPaint::Cap>(cap));
+            GrStyledShape shape(c.path, paint);
+            REPORTER_ASSERT(r, shape.knownToBeClosed());
+            GrStyledShape stroked =
+                    shape.applyStyle(GrStyle::Apply::kPathEffectAndStrokeRec, c.scale);
+            REPORTER_ASSERT(r, stroked.testingOnly_isPath());
+            REPORTER_ASSERT(r, make_key(&keys[cap], stroked));
+            strokedBounds[cap] = stroked.bounds();
+        }
+        // Guards the premise: the stroked geometry really depends on the cap
+        REPORTER_ASSERT(r, strokedBounds[SkPaint::kButt_Cap] !=
+                                   strokedBounds[SkPaint::kSquare_Cap]);
+        REPORTER_ASSERT(r, strokedBounds[SkPaint::kButt_Cap] !=
+                                   strokedBounds[SkPaint::kRound_Cap]);
+        REPORTER_ASSERT(r, keys[SkPaint::kButt_Cap] != keys[SkPaint::kRound_Cap]);
+        REPORTER_ASSERT(r, keys[SkPaint::kButt_Cap] != keys[SkPaint::kSquare_Cap]);
+        REPORTER_ASSERT(r, keys[SkPaint::kRound_Cap] != keys[SkPaint::kSquare_Cap]);
+    }
 }
 
 DEF_TEST(GrStyledShape, reporter) {

@@ -89,12 +89,9 @@ void GrStyle::WriteKey(uint32_t *key, const GrStyle &style, Apply apply, SkScala
         static_assert(SkStrokeRec::kStyleCount <= (1 << kStyleBits));
         static_assert(SkPaint::kJoinCount <= (1 << kJoinBits));
         static_assert(SkPaint::kCapCount <= (1 << kCapBits));
-        // The cap type only matters for unclosed shapes. However, a path effect could unclose
-        // the shape before it is stroked.
-        SkPaint::Cap cap = SkPaint::kDefault_Cap;
-        if (!(flags & kClosed_KeyFlag) || style.pathEffect()) {
-            cap = style.strokeRec().getCap();
-        }
+        // Closed contours still depend on the cap: zero-length ones draw square/round caps (and
+        // nothing for butt), and degenerate curves collapse differently per cap in SkStroke
+        SkPaint::Cap cap = style.strokeRec().getCap();
         SkScalar miter = -1.f;
         SkPaint::Join join = SkPaint::kDefault_Join;
 

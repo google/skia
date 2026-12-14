@@ -277,9 +277,6 @@ void GrStyledShape::setInheritedKey(const GrStyledShape &parent, GrStyle::Apply 
             }
         }
         uint32_t styleKeyFlags = 0;
-        if (parent.knownToBeClosed()) {
-            styleKeyFlags |= GrStyle::kClosed_KeyFlag;
-        }
         if (parent.asLine(nullptr, nullptr)) {
             styleKeyFlags |= GrStyle::kNoJoins_KeyFlag;
         }
