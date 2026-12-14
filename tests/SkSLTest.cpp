@@ -546,6 +546,8 @@ static bool failure_is_expected(std::string_view deviceName,    // "Geforce RTX4
         }
 
         disables["LoopFloat"].push_back({regex("Intel.*(Iris|6000)"), _, _, kMac});  // b/40043507
+        disables["MatrixIndexLookup"].push_back({regex("Intel.*UHD Graphics 630"), "ANGLE Metal",
+                                                 Ganesh, kMac}); // b/596917331
 
         #undef ADRENO
         #undef NVIDIA
