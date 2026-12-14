@@ -6,6 +6,7 @@
  * found in the LICENSE file.
  */
 
+#include "include/core/SkAlphaType.h"
 #include "include/core/SkBitmap.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkClipOp.h"
@@ -32,22 +33,29 @@
 #include "include/gpu/ganesh/GrDirectContext.h"
 #include "include/gpu/ganesh/SkSurfaceGanesh.h"
 #include "include/gpu/ganesh/mock/GrMockTypes.h"
+#include "include/private/SkTArray.h"
 #include "include/private/SkTo.h"
 #include "include/private/gpu/ganesh/GrTypesPriv.h"
 #include "src/core/SkRRectPriv.h"
+#include "src/gpu/KeyBuilder.h"
 #include "src/gpu/ResourceKey.h"
 #include "src/gpu/SkBackingFit.h"
 #include "src/gpu/ganesh/ClipStack.h"
 #include "src/gpu/ganesh/GrAppliedClip.h"
+#include "src/gpu/ganesh/GrCaps.h"
 #include "src/gpu/ganesh/GrClip.h"
 #include "src/gpu/ganesh/GrDirectContextPriv.h"
+#include "src/gpu/ganesh/GrFragmentProcessor.h"
 #include "src/gpu/ganesh/GrPaint.h"
+#include "src/gpu/ganesh/GrProcessor.h"
 #include "src/gpu/ganesh/GrProcessorSet.h"
 #include "src/gpu/ganesh/GrProxyProvider.h"
 #include "src/gpu/ganesh/GrResourceCache.h"
+#include "src/gpu/ganesh/GrSamplerState.h"
 #include "src/gpu/ganesh/GrScissorState.h"
 #include "src/gpu/ganesh/GrWindowRectsState.h"
 #include "src/gpu/ganesh/SurfaceDrawContext.h"
+#include "src/gpu/ganesh/effects/GrTextureEffect.h"
 #include "src/gpu/ganesh/geometry/GrShape.h"
 #include "src/gpu/ganesh/ops/GrDrawOp.h"
 #include "src/gpu/ganesh/ops/GrOp.h"
@@ -56,13 +64,13 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <initializer_list>
 #include <memory>
 #include <tuple>
 #include <utility>
 #include <vector>
 
-class GrCaps;
 class GrDstProxyView;
 class GrOpFlushState;
 class GrRecordingContext;
@@ -2234,6 +2242,136 @@ DEF_GANESH_TEST_FOR_CONTEXTS(ClipStack_SWMask,
     // Release on destruction
     cs = nullptr;
     verifyKeys({}, {keyADepth1, keyBDepth1});
+}
+
+static const GrTextureEffect* find_texture_effect(const GrFragmentProcessor* fp) {
+    if (!fp || fp->classID() == GrProcessor::kGrTextureEffect_ClassID) {
+        return static_cast<const GrTextureEffect*>(fp);
+    }
+    for (int i = 0; i < fp->numChildProcessors(); ++i) {
+        if (const GrTextureEffect* te = find_texture_effect(fp->childProcessor(i))) {
+            return te;
+        }
+    }
+    return nullptr;
+}
+
+// Verifies that ClipStack's SW mask path enforces a hardware scissor and shader subset clamping
+// even when reusing a cached mask at a large offset where float32 rounding absorbs kInsetEpsilon
+// (as well as for 1px subsets where an inset clamp span inverts).
+DEF_TEST(ClipStack_SWMaskLargeOffset, r) {
+    using ClipStack = skgpu::ganesh::ClipStack;
+    using SurfaceDrawContext = skgpu::ganesh::SurfaceDrawContext;
+
+    // Large enough that float32 rounding absorbs GrTextureEffect::kInsetEpsilon
+    // (2048 under SK_LEGACY_LINEAR_INSET; 131072 under default kInsetEpsilon = 1/256).
+    constexpr int kOffset = 131072;
+    constexpr int kMaskW = kOffset + 16;
+    constexpr int kMaskH = 8;
+    const SkIRect deviceBounds = SkIRect::MakeWH(kMaskW, kMaskH);
+    REPORTER_ASSERT(r,
+                    static_cast<float>(kOffset) + (0.5f + GrTextureEffect::kInsetEpsilon) ==
+                            static_cast<float>(kOffset) + 0.5f);
+
+    GrMockOptions mockOptions;
+    mockOptions.fMaxTextureSize = 262144;
+    mockOptions.fMaxRenderTargetSize = 262144;
+    // Disable clip atlas and stencil mask.
+    GrContextOptions ctxOptions;
+    ctxOptions.fGpuPathRenderers = GpuPathRenderers::kNone;
+    ctxOptions.fAvoidStencilBuffers = true;
+
+    sk_sp<GrDirectContext> context = GrDirectContext::MakeMock(&mockOptions, ctxOptions);
+    auto sdc = context ? SurfaceDrawContext::Make(context.get(),
+                                                  GrColorType::kRGBA_8888,
+                                                  nullptr,
+                                                  SkBackingFit::kExact,
+                                                  deviceBounds.size(),
+                                                  SkSurfaceProps(),
+                                                  /*label=*/{})
+                       : nullptr;
+    REPORTER_ASSERT(r, context && sdc);
+    if (!context || !sdc) {
+        return;
+    }
+
+    // Concave AA L-shape spanning the device so ClipStack falls back to a SW mask.
+    // Concave shapes cannot be handled by hardware scissor or analytic FP.
+    const SkPath concave = SkPath::Polygon({{{0, 0},
+                                             {SkIntToScalar(kMaskW), 0},
+                                             {SkIntToScalar(kMaskW), SkIntToScalar(kMaskH)},
+                                             {2, SkIntToScalar(kMaskH)},
+                                             {2, 2},
+                                             {0, 2}}},
+                                           /*isClosed=*/true);
+
+    ClipStack cs(deviceBounds, &SkMatrix::I(), false);
+    cs.clipPath(SkMatrix::I(), concave, GrAA::kYes, SkClipOp::kIntersect);
+
+    auto apply = [&](SkIRect drawIBounds, GrAppliedClip* out) {
+        SkRect drawBounds = SkRect::Make(drawIBounds);
+        return cs.apply(
+                context.get(), sdc.get(), NoOp::Get(), GrAAType::kCoverage, out, &drawBounds);
+    };
+
+    // First draw creates and caches a large SW mask; keep out1 alive to retain its proxy.
+    // Verify the mask is created and cached.
+    GrAppliedClip out1(deviceBounds.size());
+    REPORTER_ASSERT(r, apply(deviceBounds, &out1) == GrClip::Effect::kClipped);
+    const skgpu::UniqueKey maskKey = cs.testingOnly_getLastSWMaskKey();
+    REPORTER_ASSERT(r, maskKey.isValid());
+
+    // Second draw reuses the cached SW mask at a large offset inside the mask bounds.
+    // Verify the cached mask is reused and the hardware scissor is still enabled and set to
+    // subBounds even though the draw bounds already equal subBounds.
+    const SkIRect subBounds = SkIRect::MakeLTRB(kOffset, 2, kOffset + 12, 6);
+    GrAppliedClip out2(deviceBounds.size());
+    REPORTER_ASSERT(r, apply(subBounds, &out2) == GrClip::Effect::kClipped);
+    REPORTER_ASSERT(r, cs.testingOnly_getLastSWMaskKey() == maskKey);
+    REPORTER_ASSERT(r, out2.scissorState().enabled() && out2.scissorState().rect() == subBounds);
+
+    // GrTextureEffect::onAddToKey packs fShaderModes[0] (X) and fShaderModes[1] (Y) as 8-bit ints
+    // where 0 == ShaderMode::kNone.
+    auto hasShaderClamp = [&](const GrFragmentProcessor* fp) {
+        const GrTextureEffect* te = find_texture_effect(fp);
+        if (!te) {
+            return false;
+        }
+        skia_private::TArray<uint32_t, true> key;
+        skgpu::KeyBuilder builder(&key);
+        te->addToKey(*context->priv().caps()->shaderCaps(), &builder);
+        builder.flush();
+        return key.size() == 1 && (key[0] & 0xFF) != 0 && ((key[0] >> 8) & 0xFF) != 0;
+    };
+
+    const GrTextureEffect* te = find_texture_effect(out2.coverageFragmentProcessor());
+    REPORTER_ASSERT(r, hasShaderClamp(te));
+    if (!te) {
+        return;
+    }
+
+    // Also call GrTextureEffect::MakeSubset directly with a 0.5px-inset domain at both
+    // a large offset (absorbing kInsetEpsilon) and a 1px subset (inverting the clamp span).
+    // Verify that shader subset clamping is enabled.
+    for (const auto& [filterName, filter] :
+         {std::pair{"nearest", GrSamplerState::Filter::kNearest},
+          std::pair{"linear", GrSamplerState::Filter::kLinear}}) {
+        skiatest::ReporterContext filterCtx(r, filterName);
+        const GrSamplerState sampler(GrSamplerState::WrapMode::kClampToBorder, filter);
+        for (const auto& [subsetName, subset] :
+             {std::pair{"largeOffset", SkRect::Make(subBounds)},
+              std::pair{"1px", SkRect::MakeLTRB(kOffset, 2, kOffset + 1, 3)}}) {
+            skiatest::ReporterContext subsetCtx(r, subsetName);
+            const auto fp = GrTextureEffect::MakeSubset(te->view(),
+                                                        kPremul_SkAlphaType,
+                                                        SkMatrix::I(),
+                                                        sampler,
+                                                        subset,
+                                                        subset.makeInset(0.5f, 0.5f),
+                                                        *context->priv().caps());
+            REPORTER_ASSERT(r, hasShaderClamp(fp.get()));
+        }
+    }
 }
 
 DEF_GANESH_TEST_FOR_RENDERING_CONTEXTS(ClipStack_MixedAA, r, ctxInfo,

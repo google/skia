@@ -68,15 +68,25 @@ GrTextureEffect::Sampling::Sampling(const GrSurfaceProxy& proxy,
     struct Span {
         float fA = 0.f, fB = 0.f;
 
-        Span makeInset(float o) const {
-            Span r = {fA + o, fB - o};
-            if (r.fA > r.fB) {
-                r.fA = r.fB = (r.fA + r.fB) / 2;
-            }
-            return r;
+        // Inset by o + kInsetEpsilon, rounding in by 1 ULP if necessary to prevent large
+        // coordinates from absorbing kInsetEpsilon. Allows the resulting endpoints to be
+        // inverted.
+        Span makeInsetWithEpsilon(float o) const {
+            return {std::max(fA + (o + kInsetEpsilon),
+                             std::nextafter(fA + o, SK_FloatInfinity)),
+                    std::min(fB - (o + kInsetEpsilon),
+                             std::nextafter(fB - o, SK_FloatNegativeInfinity))};
         }
 
-        bool contains(Span r) const { return fA <= r.fA && fB >= r.fB; }
+        // Whether this Span contains r. If this Span or r is inverted, returns false.
+        bool contains(Span r) const { return fA <= r.fA && fB >= r.fB && r.fA <= r.fB; }
+
+        // If endpoints are inverted, collapse them to their midpoint.
+        void collapseIfInverted() {
+            if (fA > fB) {
+                fA = fB = (fA + fB) / 2;
+            }
+        }
     };
     struct Result1D {
         ShaderMode fShaderMode = ShaderMode::kNone;
@@ -145,19 +155,16 @@ GrTextureEffect::Sampling::Sampling(const GrSurfaceProxy& proxy,
         }
 
         r.fShaderSubset = subset;
-        bool domainIsSafe = false;
         if (filter == Filter::kNearest) {
             Span isubset{std::floor(subset.fA), std::ceil(subset.fB)};
             // This inset prevents sampling neighboring texels that could occur when
             // texture coords fall exactly at texel boundaries (depending on precision
             // and GPU-specific snapping at the boundary).
-            r.fShaderClamp = isubset.makeInset(0.5f + kInsetEpsilon);
+            r.fShaderClamp = isubset.makeInsetWithEpsilon(0.5f);
         } else {
-            r.fShaderClamp = subset.makeInset(linearFilterInset + kInsetEpsilon);
+            r.fShaderClamp = subset.makeInsetWithEpsilon(linearFilterInset);
         }
-        if (r.fShaderClamp.contains(domain)) {
-            domainIsSafe = true;
-        }
+        const bool domainIsSafe = r.fShaderClamp.contains(domain);
         if (!alwaysUseShaderTileMode && domainIsSafe) {
             // The domain of coords that will be used won't access texels outside of the subset.
             // So the wrap mode effectively doesn't matter. We use kClamp since it is always
@@ -167,6 +174,13 @@ GrTextureEffect::Sampling::Sampling(const GrSurfaceProxy& proxy,
             r.fShaderSubset = r.fShaderClamp = {0, 0};
             return r;
         }
+
+        // The span can become inverted (lower endpoint > higher endpoint) for narrow subsets
+        // (e.g., 1px isubset under kNearest or < 2 * (linearFilterInset + kInsetEpsilon) px subset
+        // under kLinear). If so, collapse it to its midpoint to prevent undefined shader clamp()
+        // behavior.
+        r.fShaderClamp.collapseIfInverted();
+
         r.fShaderMode = GetShaderMode(wrap, filter, mm);
         r.fHWWrap = Wrap::kClamp;
         return r;
