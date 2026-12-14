@@ -237,8 +237,8 @@ public:
     }
 
     /**
-     * Is it known that the unstyled geometry has no unclosed contours. This means that it will
-     * not have any caps if stroked (modulo the effect of any path effect).
+     * Is it known that the unstyled geometry has no unclosed contours. Stroking may still add
+     * caps, e.g. to zero-length closed contours.
      */
     bool knownToBeClosed() const {
         // This refers to the base shape and does not depend on invertedness.
