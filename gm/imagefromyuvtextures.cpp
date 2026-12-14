@@ -214,6 +214,13 @@ protected:
             *errorMsg = "YUV Image from SkImage planes not supported with Ganesh.";
             return DrawResult::kSkip;
         }
+
+        constexpr SkColorType kPlaneColorType = SkYUVAPixmapInfo::DefaultColorTypeForDataType(
+                SkYUVAPixmapInfo::DataType::kUnorm8, 1);
+        if (dContext && !dContext->colorTypeSupportedAsImage(kPlaneColorType)) {
+            *errorMsg = "1-channel kUnorm8 YUVA plane format not supported.";
+            return DrawResult::kSkip;
+        }
 #else
         constexpr GrDirectContext* dContext = nullptr;
 #endif
