@@ -27,6 +27,8 @@
 #include "tests/Test.h"
 #include "tools/DecodeUtils.h"
 
+#include <array>
+
 static void make_bitmap(SkBitmap* bm, int width, int height) {
     bm->allocN32Pixels(width, height);
     bm->eraseColor(SK_ColorWHITE);
@@ -309,4 +311,34 @@ DEF_TEST(image_mip_mismatch, reporter) {
 
     SkASSERT(img->imageInfo().alphaType() != kUnpremul_SkAlphaType);
     check_fails(img, img->imageInfo().makeAlphaType(kUnpremul_SkAlphaType));
+}
+
+// Mip chains whose total byte size overflows must be rejected rather than under-allocated
+// Rows: size_t wrap on 32-bit, int row-bytes wrap, a 64-bit size_t wrap to a small total, and a
+// 64-bit total just below SIZE_MAX that only wraps once the level headers are added
+DEF_TEST(MipMap_OverflowingStorageIsRejected, reporter) {
+    struct Scenario {
+        int fWidth;
+        int fHeight;
+        SkColorType fColorType;
+    };
+    constexpr std::array<Scenario, 4> kScenarios = {{
+            {65536, 49154, kN32_SkColorType},
+            {1 << 28, 2, kRGBA_F32_SkColorType},
+            {2147483611, 1610612766, kRGBA_F32_SkColorType},
+            {2063113068, 1676478410, kRGBA_F32_SkColorType},
+    }};
+    for (const Scenario& s : kScenarios) {
+        SkImageInfo info =
+                SkImageInfo::Make(s.fWidth, s.fHeight, s.fColorType, kPremul_SkAlphaType);
+        SkMipmapBuilder builder(info);
+        int levels = builder.countLevels();
+        REPORTER_ASSERT(reporter,
+                        levels == 0,
+                        "%dx%d ct=%d: levels=%d",
+                        s.fWidth,
+                        s.fHeight,
+                        s.fColorType,
+                        levels);
+    }
 }

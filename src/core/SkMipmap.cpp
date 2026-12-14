@@ -14,6 +14,7 @@
 #include "src/core/SkImageInfoPriv.h"
 #include "src/core/SkMathPriv.h"
 #include "src/core/SkMipmapBuilder.h"
+#include "src/core/SkSafeMath.h"
 
 #include <new>
 
@@ -35,8 +36,10 @@ size_t SkMipmap::AllocLevelsSize(int levelCount, size_t pixelSize) {
     if (levelCount < 0) {
         return 0;
     }
-    int64_t size = sk_64_mul(levelCount + 1, sizeof(Level)) + pixelSize;
-    if (!SkTFitsIn<int32_t>(size)) {
+    // Checked math: a pixelSize near SIZE_MAX would otherwise wrap to a small total
+    SkSafeMath safe;
+    size_t size = safe.add(safe.mul(static_cast<size_t>(levelCount) + 1, sizeof(Level)), pixelSize);
+    if (!safe.ok() || !SkTFitsIn<int32_t>(size)) {
         return 0;
     }
     return SkTo<int32_t>(size);
@@ -52,11 +55,18 @@ SkMipmap* SkMipmap::Build(const SkPixmap& src, SkDiscardableFactoryProc fact,
     const SkAlphaType at = src.alphaType();
 
     // whip through our loop to compute the exact size needed
+    // Checked math: the sum can wrap size_t (even on 64-bit for huge dimensions) and row bytes
+    // can overflow int; the level-filling loop below relies on this size bounding every level
+    SkSafeMath safe;
     size_t size = 0;
     int countLevels = ComputeLevelCount(src.width(), src.height());
     for (int currentMipLevel = countLevels; currentMipLevel >= 0; currentMipLevel--) {
         SkISize mipSize = ComputeLevelSize(src.width(), src.height(), currentMipLevel);
-        size += SkColorTypeMinRowBytes(ct, mipSize.fWidth) * mipSize.fHeight;
+        size_t levelRowBytes = safe.mul(SkColorTypeBytesPerPixel(ct), mipSize.fWidth);
+        size = safe.add(size, safe.mul(levelRowBytes, mipSize.fHeight));
+    }
+    if (!safe.ok()) {
+        return nullptr;
     }
 
     size_t storageSize = SkMipmap::AllocLevelsSize(countLevels, size);
