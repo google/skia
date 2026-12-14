@@ -573,11 +573,13 @@ class SkFontMgr_fontconfig : public SkFontMgr {
                 for (int id = 0; ; ++id) {
                     FcChar8* fcFamilyName;
                     FcResult result = FcPatternGetString(current, FC_FAMILY, id, &fcFamilyName);
-                    if (FcResultNoId == result) {
-                        break;
+                    // Missing attribute returns FcResultNoMatch, not FcResultNoId;
+                    // only a type mismatch can have matching values at later ids
+                    if (FcResultTypeMismatch == result) {
+                        continue;
                     }
                     if (FcResultMatch != result) {
-                        continue;
+                        break;
                     }
                     const char* familyName = reinterpret_cast<const char*>(fcFamilyName);
                     if (familyName && !FindName(names, familyName)) {
@@ -718,12 +720,13 @@ protected:
             for (int patternId = 0; patternId < maxId; ++patternId) {
                 FcChar8* patternString;
                 FcResult result = FcPatternGetString(p, object, patternId, &patternString);
-                if (result == FcResultNoId) {
+                if (result == FcResultTypeMismatch) {
+                    continue;
+                }
+                if (result != FcResultMatch) {
                     break;
                 }
-                if (result == FcResultMatch) {
-                    strings.push_back(patternString);
-                }
+                strings.push_back(patternString);
             }
         };
         auto compareStrings = [](FcChar8* a, FcChar8* b) -> bool {
@@ -794,11 +797,11 @@ protected:
         FcCharSet* matchCharSet;
         for (int charSetId = 0; ; ++charSetId) {
             result = FcPatternGetCharSet(font, FC_CHARSET, charSetId, &matchCharSet);
-            if (FcResultNoId == result) {
-                break;
+            if (FcResultTypeMismatch == result) {
+                continue;
             }
             if (FcResultMatch != result) {
-                continue;
+                break;
             }
             if (FcCharSetHasChar(matchCharSet, character)) {
                 return true;

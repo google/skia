@@ -613,3 +613,131 @@ DEF_TEST(FontMgrFontConfig_remove_weak, reporter) {
         REPORTER_ASSERT(reporter, weight == FC_WEIGHT_BOLD);
     }
 }
+
+// Verify SkFontMgr_New_FontConfig and matchFamily skip patterns missing FC_FAMILY and terminate
+DEF_TEST(FontMgrFontConfig_MissingFamily, reporter) {
+    using UniqueFcConfig = std::unique_ptr<FcConfig, SkFunctionObject<FcConfigDestroy>>;
+    UniqueFcConfig config(FcConfigCreate());
+    REPORTER_ASSERT(reporter, config != nullptr);
+    if (!config) {
+        return;
+    }
+    for (const char* file : {"fonts/Roboto-Regular.ttf", "fonts/colr.ttf"}) {
+        REPORTER_ASSERT(reporter,
+                        FcConfigAppFontAddFile(config.get(),
+                                               reinterpret_cast<const FcChar8*>(
+                                                       GetResourcePath(file).c_str())) == FcTrue,
+                        "Failed to add %s",
+                        file);
+    }
+    REPORTER_ASSERT(reporter, FcConfigBuildFonts(config.get()) == FcTrue);
+
+    FcFontSet* appFonts = FcConfigGetFonts(config.get(), FcSetApplication);
+    REPORTER_ASSERT(reporter,
+                    appFonts && appFonts->nfont == 2,
+                    "Expected 2 app fonts, got %d",
+                    appFonts ? appFonts->nfont : -1);
+    if (!appFonts || appFonts->nfont != 2) {
+        return;
+    }
+
+    int deletedCount = 0;
+    for (int i = 0; i < appFonts->nfont; ++i) {
+        FcChar8* family = nullptr;
+        if (FcPatternGetString(appFonts->fonts[i], FC_FAMILY, 0, &family) == FcResultMatch &&
+            family && std::string(reinterpret_cast<const char*>(family)) == "Roboto") {
+            FcPatternDel(appFonts->fonts[i], FC_FAMILY);
+            FcChar8* dummy = nullptr;
+            FcResult res = FcPatternGetString(appFonts->fonts[i], FC_FAMILY, 0, &dummy);
+            REPORTER_ASSERT(
+                    reporter, res == FcResultNoMatch, "Expected FcResultNoMatch, got %d", res);
+            ++deletedCount;
+        }
+    }
+    REPORTER_ASSERT(reporter, deletedCount == 1, "Expected 1 deleted family, got %d", deletedCount);
+
+    sk_sp<SkFontMgr> fontMgr(
+            SkFontMgr_New_FontConfig(config.release(), SkFontScanner_Make_FreeType()));
+    REPORTER_ASSERT(reporter, fontMgr != nullptr);
+    if (!fontMgr) {
+        return;
+    }
+    int familyCount = fontMgr->countFamilies();
+    REPORTER_ASSERT(reporter, familyCount == 1, "Expected 1 family, got %d", familyCount);
+    if (familyCount == 1) {
+        SkString survivingFamily;
+        fontMgr->getFamilyName(0, &survivingFamily);
+        REPORTER_ASSERT(reporter,
+                        survivingFamily.equals("Emoji COLR"),
+                        "Expected Emoji COLR, got %s",
+                        survivingFamily.c_str());
+    }
+
+    sk_sp<SkFontStyleSet> missingSet(fontMgr->matchFamily("Roboto"));
+    REPORTER_ASSERT(reporter, missingSet != nullptr);
+    int missingCount = missingSet->count();
+    REPORTER_ASSERT(reporter, missingCount == 0, "Expected 0 styles, got %d", missingCount);
+
+    sk_sp<SkFontStyleSet> survivingSet(fontMgr->matchFamily("Emoji COLR"));
+    REPORTER_ASSERT(reporter, survivingSet != nullptr);
+    int survivingCount = survivingSet->count();
+    REPORTER_ASSERT(reporter, survivingCount == 1, "Expected 1 style, got %d", survivingCount);
+}
+
+// Verify matchFamilyStyleCharacter terminates when the matched pattern has no FC_CHARSET
+DEF_TEST(FontMgrFontConfig_MissingCharSet, reporter) {
+    // FcMatchFont runs in FcFontRenderPrepare (called by FcFontSetMatch), leaving the scanned
+    // font's FC_CHARSET intact for coverageClass while stripping it from the matched pattern
+    const char* content =
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+            "<!DOCTYPE fontconfig SYSTEM \"fonts.dtd\">"
+            "<fontconfig>"
+            "<match target=\"font\">"
+            "<edit name=\"charset\" mode=\"delete\"/>"
+            "</match>"
+            "</fontconfig>";
+    using UniqueFcConfig = std::unique_ptr<FcConfig, SkFunctionObject<FcConfigDestroy>>;
+    UniqueFcConfig config(FcConfigCreate());
+    REPORTER_ASSERT(reporter, config != nullptr);
+    if (!config) {
+        return;
+    }
+    REPORTER_ASSERT(
+            reporter,
+            FcConfigParseAndLoadFromMemory(
+                    config.get(), reinterpret_cast<const FcChar8*>(content), FcTrue) == FcTrue);
+    REPORTER_ASSERT(
+            reporter,
+            FcConfigAppFontAddFile(config.get(),
+                                   reinterpret_cast<const FcChar8*>(
+                                           GetResourcePath("fonts/Roboto-Regular.ttf").c_str())) ==
+                    FcTrue);
+    REPORTER_ASSERT(reporter, FcConfigBuildFonts(config.get()) == FcTrue);
+
+    FcFontSet* appFonts = FcConfigGetFonts(config.get(), FcSetApplication);
+    REPORTER_ASSERT(reporter,
+                    appFonts && appFonts->nfont == 1,
+                    "Expected 1 app font, got %d",
+                    appFonts ? appFonts->nfont : -1);
+    if (!appFonts || appFonts->nfont != 1) {
+        return;
+    }
+    FcCharSet* cs = nullptr;
+    FcResult csRes = FcPatternGetCharSet(appFonts->fonts[0], FC_CHARSET, 0, &cs);
+    REPORTER_ASSERT(reporter,
+                    csRes == FcResultMatch && cs && FcCharSetHasChar(cs, 'A'),
+                    "Expected app font charset with 'A', res=%d",
+                    csRes);
+
+    sk_sp<SkFontMgr> fontMgr(
+            SkFontMgr_New_FontConfig(config.release(), SkFontScanner_Make_FreeType()));
+    REPORTER_ASSERT(reporter, fontMgr != nullptr);
+    if (!fontMgr) {
+        return;
+    }
+    int familyCount = fontMgr->countFamilies();
+    REPORTER_ASSERT(reporter, familyCount == 1, "Expected 1 family, got %d", familyCount);
+    sk_sp<SkTypeface> typeface(
+            fontMgr->matchFamilyStyleCharacter("Roboto", SkFontStyle(), nullptr, 0, 'A'));
+    REPORTER_ASSERT(reporter, typeface == nullptr);
+}
