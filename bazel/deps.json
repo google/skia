@@ -162,16 +162,16 @@
       "remote": "https://android.googlesource.com/platform/external/piex.git"
     },
     {
-      "build_file": "//bazel/external/vulkanmemoryallocator:BUILD.bazel",
-      "commit": "eb744ea7a2b17040121b4bbb4d6f9e8a77e3cae7",
-      "name": "vulkanmemoryallocator",
-      "remote": "https://chromium.googlesource.com/external/github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator"
-    },
-    {
       "build_file": "//bazel/external/spirv_cross:BUILD.bazel",
       "commit": "b8fcf307f1f347089e3c46eb4451d27f32ebc8d3",
       "name": "spirv_cross",
       "remote": "https://chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Cross"
+    },
+    {
+      "build_file": "//bazel/external/vulkanmemoryallocator:BUILD.bazel",
+      "commit": "eb744ea7a2b17040121b4bbb4d6f9e8a77e3cae7",
+      "name": "vulkanmemoryallocator",
+      "remote": "https://chromium.googlesource.com/external/github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator"
     },
     {
       "commit": "7944ae8122329d77f6618b5984bd95335828eb1a",
