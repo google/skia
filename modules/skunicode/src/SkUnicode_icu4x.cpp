@@ -210,7 +210,7 @@ private:
         const char* end = utf8 + utf8Units;
         const char* ch = utf8;
         while (ch < end) {
-            auto unichar = SkUTF::NextUTF8(&ch, end);
+            auto unichar = SkUTF::NextUTF8WithReplacement(&ch, end);
             if (this->isHardBreak(unichar)) {
                 (*results)[ch - utf8] |= CodeUnitFlags::kHardLineBreakBefore;
             }
@@ -283,8 +283,7 @@ private:
         const char* end = utf8 + utf8Units;
         while (current < end) {
             auto before = current - utf8;
-            SkUnichar unichar = SkUTF::NextUTF8(&current, end);
-            if (unichar < 0) unichar = 0xFFFD;
+            SkUnichar unichar = SkUTF::NextUTF8WithReplacement(&current, end);
             auto after = current - utf8;
             if (replaceTabs && SkUnicode_icu4x::isTabulation(unichar)) {
                 results->at(before) |= SkUnicode::kTabulation;

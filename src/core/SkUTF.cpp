@@ -152,8 +152,29 @@ SkUnichar SkUTF::NextUTF8(const char** ptr, const char* end) {
 }
 
 SkUnichar SkUTF::NextUTF8WithReplacement(const char** ptr, const char* end) {
-    SkUnichar val = SkUTF::NextUTF8(ptr, end);
-    return val < 0 ? 0xFFFD : val;
+    if (!ptr || !end) {
+        return 0xFFFD;
+    }
+    const uint8_t* p = reinterpret_cast<const uint8_t*>(*ptr);
+    if (!p || p >= reinterpret_cast<const uint8_t*>(end)) {
+        *ptr = end;
+        return 0xFFFD;
+    }
+    uint8_t lead = *p++;
+    // Continuation bytes, C0, C1 and F5..FF give n <= 0: one U+FFFD per byte
+    int n = utf8_byte_type(lead);
+    // Unicode Table 3-7: only the first trail byte range depends on the lead byte
+    uint8_t lo = lead == 0xE0 ? 0xA0 : lead == 0xF0 ? 0x90 : 0x80;
+    uint8_t hi = lead == 0xED ? 0x9F : lead == 0xF4 ? 0x8F : 0xBF;
+    SkUnichar value = n <= 1 ? lead : lead & (0x7F >> n);
+    // The first byte out of range ends the maximal subpart and starts the next sequence
+    while (--n > 0 && p < reinterpret_cast<const uint8_t*>(end) && lo <= *p && *p <= hi) {
+        value = (value << 6) | (*p++ & 0x3F);
+        lo = 0x80;
+        hi = 0xBF;
+    }
+    *ptr = reinterpret_cast<const char*>(p);
+    return n == 0 ? value : 0xFFFD;
 }
 
 SkUnichar SkUTF::NextUTF16(const uint16_t** ptr, const uint16_t* end) {

@@ -83,12 +83,6 @@ std::unique_ptr<SkBidiIterator> SkBidiFactory::MakeIterator(const char utf8[],
     return MakeIterator(utf16.get(), utf16Units, dir);
 }
 
-/** Replaces invalid utf-8 sequences with REPLACEMENT CHARACTER U+FFFD. */
-static inline SkUnichar utf8_next(const char** ptr, const char* end) {
-    SkUnichar val = SkUTF::NextUTF8(ptr, end);
-    return val < 0 ? 0xFFFD : val;
-}
-
 bool SkBidiFactory::ExtractBidi(const char utf8[],
                                 int utf8Units,
                                 SkUnicode::TextDirection dir,
@@ -142,7 +136,7 @@ bool SkBidiFactory::ExtractBidi(const char utf8[],
             currentLevel = level;
             pos8 = end;
         }
-        SkUnichar u = utf8_next(&start8, end8);
+        SkUnichar u = SkUTF::NextUTF8WithReplacement(&start8, end8);
         pos16 += SkUTF::ToUTF16(u);
     }
     SkUnicode::Position end = start8 - utf8;

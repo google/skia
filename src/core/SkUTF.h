@@ -36,9 +36,17 @@ SK_SPI int CountUTF32(const int32_t* utf32, size_t byteLength);
 SK_SPI SkUnichar NextUTF8(const char** ptr, const char* end);
 
 /** Given a sequence of UTF-8 bytes, return the first unicode codepoint.
-    The pointer will be incremented to point at the next codepoint's start.  If
-    invalid UTF-8 is encountered, set *ptr to end and
-    return the replacement character (0xFFFD)
+    The pointer will be incremented to point at the next codepoint's start.  An
+    ill-formed sequence (including overlongs, surrogates, and values above
+    U+10FFFF) returns the replacement character (0xFFFD) and *ptr advances past
+    its maximal subpart (Unicode Standard section 3.9). At or past end, set
+    *ptr to end and return 0xFFFD.
+
+    Note: CountUTF8, NextUTF8, and UTF8ToUTF16 are more lenient (they accept
+    overlongs and surrogates, and CountUTF8/NextUTF8 also accept values above
+    U+10FFFF, as single codepoints), so their counts can be smaller than the
+    number of codepoints produced here. Do not use them to size buffers for
+    NextUTF8WithReplacement.
 */
 SK_SPI SkUnichar NextUTF8WithReplacement(const char** ptr, const char* end);
 

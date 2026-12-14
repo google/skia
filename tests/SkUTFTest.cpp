@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <cstring>
+#include <vector>
 
 DEF_TEST(SkUTF_UTF16, reporter) {
     // Test non-basic-multilingual-plane unicode.
@@ -138,6 +139,45 @@ DEF_TEST(SkUTF_NextUTF8_ToUTF8, r) {
         REPORTER_ASSERT(r, len == strlen(buff));
         REPORTER_ASSERT(r, len == strlen(str));
         REPORTER_ASSERT(r, 0 == strcmp(str, buff));
+    }
+}
+
+// NextUTF8WithReplacement emits one U+FFFD per maximal subpart (Unicode 3.9) and resumes at the
+// next byte, so overlongs, surrogates and values above U+10FFFF never decode and tail text is kept
+DEF_TEST(SkUTF_NextUTF8WithReplacement, r) {
+    constexpr SkUnichar R = 0xFFFD;
+    const struct {
+        const char* utf8;
+        std::vector<SkUnichar> expected;
+    } kCases[] = {
+            {"\x7F\xC2\x80\xEF\xBF\xBF\xF4\x8F\xBF\xBF", {0x7F, 0x80, 0xFFFF, 0x10FFFF}},
+            // Edges of the lead-dependent first trail byte ranges (Table 3-7)
+            {"\xE0\xA0\x80\xED\x9F\xBF\xEE\x80\x80\xF0\x90\x80\x80",
+             {0x800, 0xD7FF, 0xE000, 0x10000}},
+            {"a\x80" "b", {'a', R, 'b'}},
+            {"\xE2\x82" "a", {R, 'a'}},                // truncated 3-byte
+            {"\xF0\x9F\x98" "a", {R, 'a'}},            // truncated 4-byte
+            {"\xE0\xA0" "a", {R, 'a'}},                // valid 2-byte prefix of E0
+            {"\xF4\x8F\x80" "a", {R, 'a'}},            // valid 3-byte prefix of F4
+            {"\xC0\xAF\xE0\x9F\xBF", {R, R, R, R, R}}, // overlong
+            {"\xED\xA0\x80", {R, R, R}},               // surrogate
+            {"\xF4\x90\x80\x80", {R, R, R, R}},        // above U+10FFFF
+            {"\xF0\x8F\xBF\xBF", {R, R, R, R}},        // overlong 4-byte
+            {"\xC1\xBF\xF5\x80", {R, R, R, R}},        // never-valid lead bytes
+            {"a\xC2", {'a', R}},                       // truncated at end of buffer
+    };
+    for (const auto& [utf8, expected] : kCases) {
+        const char* ptr = utf8;
+        const char* end = utf8 + strlen(utf8);
+        std::vector<SkUnichar> decoded;
+        while (ptr < end) {
+            decoded.push_back(SkUTF::NextUTF8WithReplacement(&ptr, end));
+        }
+        REPORTER_ASSERT(r,
+                        decoded == expected,
+                        "%zu code points, expected %zu",
+                        decoded.size(),
+                        expected.size());
     }
 }
 #undef ASCII_BYTE

@@ -28,6 +28,18 @@ extern "C" {
 
 using namespace skia_private;
 
+namespace {
+// libgrapheme returns 0 when the text from pos is a truncated sequence; that tail is one segment,
+// so every loop that uses it makes progress and ends at textEnd
+size_t next_break(size_t (*nextBreak)(const char*, size_t),
+                  const char utf8[],
+                  size_t pos,
+                  size_t textEnd) {
+    const size_t step = nextBreak(utf8 + pos, textEnd - pos);
+    return step ? pos + step : textEnd;
+}
+}  // namespace
+
 class SkUnicode_libgrapheme : public SkUnicodeHardCodedCharProperties {
 public:
     SkUnicode_libgrapheme() { }
@@ -74,7 +86,8 @@ public:
         (*results)[lineBreak] |= CodeUnitFlags::kSoftLineBreakBefore;
         while (lineBreak < SkToSizeT(utf8Units)) {
             const size_t segmentStart = lineBreak;
-            lineBreak += grapheme_next_line_break_utf8(utf8 + lineBreak, utf8Units - lineBreak);
+            lineBreak = next_break(
+                    grapheme_next_line_break_utf8, utf8, lineBreak, SkToSizeT(utf8Units));
             // The break is hard if the segment ends with a hard break code point. Step back over
             // UTF-8 continuation bytes: BK U+2028/U+2029 take 3 code units
             size_t lastStart = lineBreak - 1;
@@ -82,7 +95,7 @@ public:
                 --lastStart;
             }
             const char* last = utf8 + lastStart;
-            const SkUnichar codePoint = SkUTF::NextUTF8(&last, utf8 + lineBreak);
+            const SkUnichar codePoint = SkUTF::NextUTF8WithReplacement(&last, utf8 + lineBreak);
             (*results)[lineBreak] |= this->isHardBreak(codePoint)
                                     ? CodeUnitFlags::kHardLineBreakBefore
                                     : CodeUnitFlags::kSoftLineBreakBefore;
@@ -92,7 +105,8 @@ public:
         size_t graphemeBreak = 0;
         (*results)[graphemeBreak] |= CodeUnitFlags::kGraphemeStart;
         while (graphemeBreak < SkToSizeT(utf8Units)) {
-            graphemeBreak += grapheme_next_character_break_utf8(utf8 + graphemeBreak, utf8Units - graphemeBreak);
+            graphemeBreak = next_break(
+                    grapheme_next_character_break_utf8, utf8, graphemeBreak, SkToSizeT(utf8Units));
             (*results)[graphemeBreak] |= CodeUnitFlags::kGraphemeStart;
         }
 
@@ -100,8 +114,7 @@ public:
         const char* end = utf8 + utf8Units;
         while (current < end) {
             auto before = current - utf8;
-            SkUnichar unichar = SkUTF::NextUTF8(&current, end);
-            if (unichar < 0) unichar = 0xFFFD;
+            SkUnichar unichar = SkUTF::NextUTF8WithReplacement(&current, end);
             auto after = current - utf8;
             if (replaceTabs && this->isTabulation(unichar)) {
                 results->at(before) |= SkUnicode::kTabulation;
@@ -134,36 +147,29 @@ public:
         return false;
     }
 
-    bool getUtf8To16Mapping(const char utf8[], int utf8Units, std::unordered_map<Position, Position>* results) {
+    // Same UTF-16 index space as SkUnicode::convertUtf8ToUtf16: one U+FFFD per maximal subpart
+    void getUtf8To16Mapping(const char utf8[],
+                            int utf8Units,
+                            std::unordered_map<Position, Position>* results) {
         int utf16Units = 0;
         const char* ptr8 = utf8;
         const char* end8 = utf8 + utf8Units;
         while (ptr8 < end8) {
             results->emplace(ptr8 - utf8, utf16Units);
-            SkUnichar uni = SkUTF::NextUTF8(&ptr8, end8);
-            if (uni < 0) {
-                return false;
-            }
-
+            SkUnichar uni = SkUTF::NextUTF8WithReplacement(&ptr8, end8);
             uint16_t utf16[2];
-            size_t count = SkUTF::ToUTF16(uni, utf16);
-            if (count == 0) {
-                return false;
-            }
-            utf16Units += count;
+            utf16Units += SkUTF::ToUTF16(uni, utf16);
         }
         results->emplace(utf8Units, utf16Units);
-        return true;
     }
 
     bool getWords(const char utf8[], int utf8Units, const char* locale, std::vector<Position>* results) override {
         std::unordered_map<Position, Position> mapping;
-        if (!getUtf8To16Mapping(utf8, utf8Units, &mapping)) {
-            return false;
-        }
+        getUtf8To16Mapping(utf8, utf8Units, &mapping);
         size_t wordBreak = 0;
         while (wordBreak < SkToSizeT(utf8Units)) {
-            wordBreak += grapheme_next_word_break_utf8(utf8 + wordBreak, utf8Units - wordBreak);
+            wordBreak = next_break(
+                    grapheme_next_word_break_utf8, utf8, wordBreak, SkToSizeT(utf8Units));
             if (mapping.find(wordBreak) == mapping.end()) {
                 return false;
             }
@@ -182,7 +188,8 @@ public:
         size_t lineBreak = 0;
         breaks[lineBreak] = CodeUnitFlags::kSoftLineBreakBefore;
         while (lineBreak < SkToSizeT(utf8Units)) {
-            lineBreak += grapheme_next_line_break_utf8(utf8 + lineBreak, utf8Units - lineBreak);
+            lineBreak = next_break(
+                    grapheme_next_line_break_utf8, utf8, lineBreak, SkToSizeT(utf8Units));
             breaks[lineBreak] = CodeUnitFlags::kSoftLineBreakBefore;
         }
         breaks[lineBreak] = CodeUnitFlags::kSoftLineBreakBefore;
@@ -191,7 +198,7 @@ public:
         const char* end = utf8 + utf8Units;
         while (current < end) {
             auto index = current - utf8;
-            SkUnichar unichar = SkUTF::NextUTF8(&current, end);
+            SkUnichar unichar = SkUTF::NextUTF8WithReplacement(&current, end);
             if (this->isWhitespace(unichar)) {
                 breaks[index] = CodeUnitFlags::kPartOfWhiteSpaceBreak;
             } else if (this->isIdeographic(unichar)) {
@@ -301,13 +308,14 @@ public:
             pos += step;
             // Classify the code point ending the segment; step back over UTF-8 continuation bytes
             // so multi-byte breaks (U+0085, U+2028, U+2029) decode whole without reading past end
+            // and an overlong LF stays U+FFFD, as in computeCodeUnitFlags
             size_t lastStart = pos - 1;
             while (lastStart > segmentStart &&
                    (static_cast<uint8_t>(utftext8[lastStart]) & 0xC0) == 0x80) {
                 --lastStart;
             }
             const char* last = utftext8 + lastStart;
-            const SkUnichar codePoint = SkUTF::NextUTF8(&last, utftext8 + pos);
+            const SkUnichar codePoint = SkUTF::NextUTF8WithReplacement(&last, utftext8 + pos);
             const bool isHard =
                     fUnicode->isHardBreak(codePoint) || codePoint == 0x0085 ||
                     (codePoint == '\r' && (pos == SkToSizeT(utf8Units) || utftext8[pos] != '\n'));

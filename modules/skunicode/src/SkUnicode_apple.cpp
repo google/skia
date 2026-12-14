@@ -12,7 +12,6 @@
 #include "include/private/SkAssert.h"
 #include "include/private/SkMutex.h"
 #include "include/private/SkTArray.h"
-#include "include/private/SkTemplates.h"
 #include "modules/skunicode/include/SkUnicode.h"
 #include "modules/skunicode/include/SkUnicode_apple.h"
 #include "modules/skunicode/src/SkBidiFactory_icu_subset.h"
@@ -21,7 +20,6 @@
 #include "modules/skunicode/src/SkUnicode_icu_bidi.h"
 #include "src/core/SkBitmaskEnum.h"
 #include "src/core/SkNoDestructor.h"
-#include "src/core/SkUTF.h"
 #include "src/utils/mac/SkUniqueCFRef.h"
 
 #include <CoreFoundation/CoreFoundation.h>
@@ -38,56 +36,40 @@ using namespace skia_private;
 
 namespace {
 
-void CFDefaultDeallocate(UniChar* ptr) { CFAllocatorDeallocate(kCFAllocatorDefault, ptr); }
-
 constexpr std::string_view kUtf8Bom = "\xEF\xBB\xBF";
 
-// CoreFoundation UTF-8 decoding always drops a leading EF BB BF as a byte order mark, but here
-// U+FEFF is a real ZWNBSP that owns code units. CFStringCreateWithCharactersNoCopy keeps it and
-// adopts our UTF-16 buffer directly
-SkUniqueCFRef<CFStringRef> MakeCFStringKeepingLeadingZwnbsp(std::string_view utf8) {
-    SkASSERT(utf8.starts_with(kUtf8Bom));
-    std::string_view afterBom = utf8.substr(kUtf8Bom.size());
-    // LIFETIME: this probe borrows the caller's bytes and dies before the if body. SkUTF accepts
-    // overlongs and encoded surrogates, CF does not. Let CF reject ill-formed text after the BOM,
-    // so the result does not depend on whether the text starts with U+FEFF
-    if (!SkUniqueCFRef<CFStringRef>(CFStringCreateWithBytesNoCopy(kCFAllocatorDefault,
-                                                                  (const UInt8*)afterBom.data(),
-                                                                  SkToInt(afterBom.size()),
-                                                                  kCFStringEncodingUTF8,
-                                                                  false,
-                                                                  kCFAllocatorNull))) {
-        return nullptr;
-    }
-    // UTF-8 never needs more UTF-16 code units than it has bytes
-    const int utf8Units = SkToInt(utf8.size());
-    std::unique_ptr<UniChar, SkFunctionObject<CFDefaultDeallocate>> utf16(static_cast<UniChar*>(
-            CFAllocatorAllocate(kCFAllocatorDefault, utf8Units * CFIndex{sizeof(UniChar)}, 0)));
-    SkASSERT_RELEASE(utf16);
-    // utf8 starts with valid U+FEFF and CF already validated afterBom
-    const int utf16Units = SkUTF::UTF8ToUTF16(utf16.get(), utf8Units, utf8.data(), utf8.size());
-    SkASSERT(utf16Units >= 1);
-    // kCFAllocatorDefault as contentsDeallocator hands the buffer to CF, which frees it
-    SkUniqueCFRef<CFStringRef> string(CFStringCreateWithCharactersNoCopy(
-            kCFAllocatorDefault, utf16.release(), utf16Units, kCFAllocatorDefault));
+// An owned UTF-16 copy decoded by the NextUTF8WithReplacement walk Utf16ToUtf8Mapper also uses,
+// so a leading U+FEFF stays and each ill-formed maximal subpart becomes one U+FFFD
+SkUniqueCFRef<CFStringRef> MakeCFStringCopy(std::string_view utf8) {
+    SkASSERT(!utf8.empty());
+    const std::u16string utf16 = SkUnicode::convertUtf8ToUtf16(utf8.data(), SkToInt(utf8.size()));
+    SkUniqueCFRef<CFStringRef> string(
+            CFStringCreateWithCharacters(kCFAllocatorDefault,
+                                         reinterpret_cast<const UniChar*>(utf16.data()),
+                                         SkToInt(utf16.size())));
     SkASSERT_RELEASE(string);
     return string;
 }
 
-// Wrap caller-owned buffers with kCFAllocatorNull to avoid copying text when the encoding is valid
-SkUniqueCFRef<CFStringRef> MakeCFStringNoCopy(const char utf8[], int utf8Units) {
-    // LIFETIME: the returned CFString borrows utf8, so callers keep the buffer alive until it is
-    // released (TokenizerPool::give drops its reference). A leading BOM gets an owned UTF-16 copy
-    // instead, since CF UTF-8 decoding would strip that U+FEFF
-    if (std::string_view text(utf8, SkToSizeT(utf8Units)); text.starts_with(kUtf8Bom)) {
-        return MakeCFStringKeepingLeadingZwnbsp(text);
+// Never null. CF UTF-8 decoding returns null on ill-formed text and drops a leading EF BB BF as a
+// byte order mark, but here U+FEFF is a real ZWNBSP that owns code units: both get a copy
+SkUniqueCFRef<CFStringRef> MakeCFString(const char utf8[], int utf8Units) {
+    std::string_view text(utf8, SkToSizeT(utf8Units));
+    if (!text.starts_with(kUtf8Bom)) {
+        // LIFETIME: the CFString borrows utf8, so callers keep the buffer alive until it is
+        // released (TokenizerPool::give drops its reference)
+        SkUniqueCFRef<CFStringRef> string(
+                CFStringCreateWithBytesNoCopy(kCFAllocatorDefault,
+                                              reinterpret_cast<const UInt8*>(utf8),
+                                              utf8Units,
+                                              kCFStringEncodingUTF8,
+                                              false,
+                                              kCFAllocatorNull));
+        if (string) {
+            return string;
+        }
     }
-    return SkUniqueCFRef<CFStringRef>(CFStringCreateWithBytesNoCopy(kCFAllocatorDefault,
-                                                                    (const UInt8*)utf8,
-                                                                    utf8Units,
-                                                                    kCFStringEncodingUTF8,
-                                                                    false,
-                                                                    kCFAllocatorNull));
+    return MakeCFStringCopy(text);
 }
 
 SkUniqueCFRef<CFStringRef> MakeCFStringNoCopy(const char16_t utf16[], int utf16Units) {
@@ -388,11 +370,7 @@ public:
             return true;
         }
 
-        // CFStringCreateWithBytesNoCopy validates UTF-8 and returns nullptr on ill-formed sequences
-        SkUniqueCFRef<CFStringRef> str = MakeCFStringNoCopy(utftext8, utf8Units);
-        if (!str) {
-            return false;
-        }
+        SkUniqueCFRef<CFStringRef> str = MakeCFString(utftext8, utf8Units);
 
         // Populate soft line, grapheme, word, or sentence boundaries mapped to UTF-8 byte offsets
         if (!this->populateBreaks(str.get(),
@@ -621,10 +599,7 @@ public:
             return SkString();
         }
         // Manage CFString and CFLocale lifetimes via SkUniqueCFRef across early returns
-        SkUniqueCFRef<CFStringRef> cfStr = MakeCFStringNoCopy(str.c_str(), SkToInt(str.size()));
-        if (!cfStr) {
-            return str;
-        }
+        SkUniqueCFRef<CFStringRef> cfStr = MakeCFString(str.c_str(), SkToInt(str.size()));
         SkUniqueCFRef<CFMutableStringRef> mutStr(
                 CFStringCreateMutableCopy(kCFAllocatorDefault, 0, cfStr.get()));
         if (!mutStr) {
@@ -682,10 +657,7 @@ public:
             return true;
         }
 
-        SkUniqueCFRef<CFStringRef> str = MakeCFStringNoCopy(utf8, utf8Units);
-        if (!str) {
-            return false;
-        }
+        SkUniqueCFRef<CFStringRef> str = MakeCFString(utf8, utf8Units);
 
         // Tokenize word boundaries in UTF-16 code units; only append the end-of-text sentinel when
         // at least one word token was found so whitespace-only strings stay empty
@@ -732,10 +704,7 @@ public:
             return true;
         }
 
-        SkUniqueCFRef<CFStringRef> str = MakeCFStringNoCopy(utf8, utf8Units);
-        if (!str) {
-            return false;
-        }
+        SkUniqueCFRef<CFStringRef> str = MakeCFString(utf8, utf8Units);
 
         // Tokenize sentence starts in UTF-16 and map them directly to UTF-8 byte offsets, appending
         // the trailing end-of-text sentinel only when at least one sentence was emitted
@@ -767,10 +736,7 @@ public:
             return true;
         }
 
-        SkUniqueCFRef<CFStringRef> str = MakeCFStringNoCopy(utf8, utf8Units);
-        if (!str) {
-            return false;
-        }
+        SkUniqueCFRef<CFStringRef> str = MakeCFString(utf8, utf8Units);
 
         // Map UTF-16 grapheme and line break boundaries to UTF-8 byte positions and apply
         // per-codepoint property flags across all bytes of each sequence

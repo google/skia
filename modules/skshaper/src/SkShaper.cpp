@@ -80,12 +80,6 @@ SkShaper::MakeScriptRunIterator(const char* utf8, size_t utf8Bytes, SkFourByteTa
 SkShaper::SkShaper() {}
 SkShaper::~SkShaper() {}
 
-/** Replaces invalid utf-8 sequences with REPLACEMENT CHARACTER U+FFFD. */
-static inline SkUnichar utf8_next(const char** ptr, const char* end) {
-    SkUnichar val = SkUTF::NextUTF8(ptr, end);
-    return val < 0 ? 0xFFFD : val;
-}
-
 class FontMgrRunIterator final : public SkShaper::FontRunIterator {
 public:
     FontMgrRunIterator(const char* utf8, size_t utf8Bytes,
@@ -115,7 +109,7 @@ public:
     void consume() override {
         SkASSERT(fCurrent < fEnd);
         SkASSERT(!fLanguage || this->endOfCurrentRun() <= fLanguage->endOfCurrentRun());
-        SkUnichar u = utf8_next(&fCurrent, fEnd);
+        SkUnichar u = SkUTF::NextUTF8WithReplacement(&fCurrent, fEnd);
         // If the starting typeface can handle this character, use it.
         if (fFont.unicharToGlyph(u)) {
             fCurrentFont = &fFont;
@@ -138,7 +132,7 @@ public:
 
         while (fCurrent < fEnd) {
             const char* prev = fCurrent;
-            u = utf8_next(&fCurrent, fEnd);
+            u = SkUTF::NextUTF8WithReplacement(&fCurrent, fEnd);
 
             // End run if not using initial typeface and initial typeface has this character.
             if (fCurrentFont->getTypeface() != fFont.getTypeface() && fFont.unicharToGlyph(u)) {

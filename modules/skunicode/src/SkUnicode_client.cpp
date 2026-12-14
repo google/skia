@@ -162,8 +162,7 @@ public:
         const char* end = utf8 + utf8Units;
         while (current < end) {
             auto before = current - utf8;
-            SkUnichar unichar = SkUTF::NextUTF8(&current, end);
-            if (unichar < 0) unichar = 0xFFFD;
+            SkUnichar unichar = SkUTF::NextUTF8WithReplacement(&current, end);
             auto after = current - utf8;
             if (replaceTabs && SkUnicodeHardCodedCharProperties::isTabulation(unichar)) {
                 results->at(before) |= SkUnicode::kTabulation;

@@ -16,15 +16,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <utility>
 
 using SkUnicodeBidi = std::unique_ptr<SkBidiIterator>;
-
-/** Replaces invalid utf-8 sequences with REPLACEMENT CHARACTER U+FFFD. */
-static inline SkUnichar utf8_next(const char** ptr, const char* end) {
-    SkUnichar val = SkUTF::NextUTF8(ptr, end);
-    return val < 0 ? 0xFFFD : val;
-}
 
 class SkUnicodeBidiRunIterator final : public SkShaper::BiDiRunIterator {
 public:
@@ -41,7 +36,7 @@ public:
         SkASSERT(fUTF16LogicalPosition < fBidi->getLength());
         int32_t endPosition = fBidi->getLength();
         fLevel = fBidi->getLevelAt(fUTF16LogicalPosition);
-        SkUnichar u = utf8_next(&fEndOfCurrentRun, fEnd);
+        SkUnichar u = SkUTF::NextUTF8WithReplacement(&fEndOfCurrentRun, fEnd);
         fUTF16LogicalPosition += SkUTF::ToUTF16(u);
         SkBidiIterator::Level level;
         while (fUTF16LogicalPosition < endPosition) {
@@ -49,7 +44,7 @@ public:
             if (level != fLevel) {
                 break;
             }
-            u = utf8_next(&fEndOfCurrentRun, fEnd);
+            u = SkUTF::NextUTF8WithReplacement(&fEndOfCurrentRun, fEnd);
 
             fUTF16LogicalPosition += SkUTF::ToUTF16(u);
         }
@@ -121,7 +116,7 @@ std::unique_ptr<SkShaper::BiDiRunIterator> BidiRunIterator(sk_sp<SkUnicode> unic
                                                            const char* utf8,
                                                            size_t utf8Bytes,
                                                            uint8_t bidiLevel) {
-    if (!unicode) {
+    if (!unicode || (!utf8 && utf8Bytes > 0)) {
         return nullptr;
     }
     // ubidi only accepts utf16 (though internally it basically works on utf32 chars).
@@ -131,17 +126,12 @@ std::unique_ptr<SkShaper::BiDiRunIterator> BidiRunIterator(sk_sp<SkUnicode> unic
         return nullptr;
     }
 
-    int32_t utf16Units = SkUTF::UTF8ToUTF16(nullptr, 0, utf8, utf8Bytes);
-    if (utf16Units < 0) {
-        SkDEBUGF("Invalid utf8 input\n");
-        return nullptr;
-    }
-
-    std::unique_ptr<uint16_t[]> utf16(new uint16_t[utf16Units]);
-    (void)SkUTF::UTF8ToUTF16(utf16.get(), utf16Units, utf8, utf8Bytes);
+    // Same decoder as consume(), so the ubidi length matches the bytes it walks
+    std::u16string utf16 = SkUnicode::convertUtf8ToUtf16(utf8, SkToInt(utf8Bytes));
 
     auto bidiDir = (bidiLevel % 2 == 0) ? SkBidiIterator::kLTR : SkBidiIterator::kRTL;
-    SkUnicodeBidi bidi = unicode->makeBidiIterator(utf16.get(), utf16Units, bidiDir);
+    SkUnicodeBidi bidi = unicode->makeBidiIterator(
+            reinterpret_cast<const uint16_t*>(utf16.data()), SkToInt(utf16.size()), bidiDir);
     if (!bidi) {
         SkDEBUGF("Bidi error\n");
         return nullptr;

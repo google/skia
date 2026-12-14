@@ -196,7 +196,7 @@ DEF_TEST(SkUnicode_Client_ComputeCodeUnitFlagsInvalidUTF8, reporter) {
     // clang-format on
     for (const char* invalid : kInvalid) {
         // Valid text with ideographs, tabs and spaces before the invalid bytes.
-        // SkUTF treats the rest of the text as one invalid sequence.
+        // Each ill-formed maximal subpart becomes one U+FFFD
         const std::string text = std::string("\xE4\xB8\xAD\t a") + invalid + "\xE3\x80\x80\t b";
         check_client_code_unit_flags(reporter, text, /*replaceTabs=*/false);
         check_client_code_unit_flags(reporter, text, /*replaceTabs=*/true);
@@ -250,6 +250,17 @@ UNIX_ONLY_TEST(SkUnicode_GetUtf8Words, reporter) {
     for (auto i = 0ul; i < results.size(); ++i) {
         REPORTER_ASSERT(reporter, results[i] == expected[i]);
     }
+}
+
+// An ill-formed byte decodes as U+FFFD and the walk goes on: the later space still splits words
+DEF_TEST(SkUnicode_Libgrapheme_GetUtf8WordsIllFormed, reporter) {
+    std::string text = "a\x80 b";
+    std::vector<SkUnicode::Position> expected = {0, 2, 3, 4};
+    std::vector<SkUnicode::Position> results;
+    REPORTER_ASSERT(reporter,
+                    SkUnicodes::Libgrapheme::Make()->getUtf8Words(
+                            text.data(), SkToInt(text.size()), "en", &results));
+    REPORTER_ASSERT(reporter, results == expected, "%zu words", results.size());
 }
 #endif
 
@@ -1210,7 +1221,8 @@ DEF_TEST(SkUnicode_Apple_LeadingZwnbsp, reporter) {
     REPORTER_ASSERT(reporter, apple->toUpper(SkString("\uFEFFabc")).equals("\uFEFFABC"));
 }
 
-// Ill-formed UTF-8 is rejected the same way with and without a leading U+FEFF
+// Ill-formed UTF-8 after a leading U+FEFF gets the boundaries it gets without it, shifted by the
+// 3 bytes of U+FEFF: one U+FFFD per maximal subpart in both cases
 DEF_TEST(SkUnicode_Apple_LeadingZwnbspIllFormed, reporter) {
     auto apple = SkUnicodes::Apple::Make();
     if (!apple) {
@@ -1221,17 +1233,19 @@ DEF_TEST(SkUnicode_Apple_LeadingZwnbspIllFormed, reporter) {
     for (const char* text : illFormed) {
         const std::string plain(text);
         const std::string withBom = "\xEF\xBB\xBF" + plain;
-        auto plainIter = apple->makeBreakIterator(SkUnicode::BreakType::kGraphemes);
-        auto bomIter = apple->makeBreakIterator(SkUnicode::BreakType::kGraphemes);
-        if (!plainIter || !bomIter) {
-            REPORTER_ASSERT(reporter, plainIter && bomIter);
-            return;
+        const auto plainBreaks =
+                collect_break_positions(apple.get(), SkUnicode::BreakType::kGraphemes, plain);
+        REPORTER_ASSERT(reporter, plainBreaks.size() > 1, "%zu breaks", plainBreaks.size());
+        std::vector<SkBreakIterator::Position> expected = {0};
+        for (auto pos : plainBreaks) {
+            expected.push_back(pos + 3);
         }
-        REPORTER_ASSERT(reporter, !plainIter->setText(plain.data(), SkToInt(plain.size())));
-        REPORTER_ASSERT(reporter, !bomIter->setText(withBom.data(), SkToInt(withBom.size())));
+        const auto bomBreaks =
+                collect_break_positions(apple.get(), SkUnicode::BreakType::kGraphemes, withBom);
+        REPORTER_ASSERT(reporter, bomBreaks == expected);
         std::vector<SkUnicode::Position> words;
         const int withBomSize = SkToInt(withBom.size());
-        REPORTER_ASSERT(reporter, !apple->getUtf8Words(withBom.data(), withBomSize, "en", &words));
+        REPORTER_ASSERT(reporter, apple->getUtf8Words(withBom.data(), withBomSize, "en", &words));
     }
 }
 
@@ -1517,6 +1531,115 @@ DEF_TEST(SkUnicode_Apple_LeadingZwnbspMatchesICU, reporter) {
                 reporter, apple->toUpper(text).equals(icu->toUpper(text)), "sample %zu toUpper", s);
     }
 }
+
+// Skia issue 596078305: Apple decodes ill-formed UTF-8 by Unicode 3.9 maximal subpart, matching
+// ICU on breaks, flags, words, sentences and case mapping (including truncated sequences)
+// Cohesive: one Apple-vs-ICU comparison per API over the same sample and prefix loops
+DEF_TEST(SkUnicode_Apple_IllFormedUtf8MatchesICU, reporter) {
+    auto apple = SkUnicodes::Apple::Make();
+    auto icu = SkUnicodes::ICU::Make();
+    if (!apple || !icu) {
+        REPORTER_ASSERT(reporter, apple);
+        REPORTER_ASSERT(reporter, icu);
+        return;
+    }
+    // clang-format off
+    static constexpr const char* kIllFormed[] = {
+            "a\x80" "b c",          // lone continuation byte
+            "a\xC2" "b c",          // truncated 2-byte sequence
+            "a\xE2\x82" "b c",      // truncated 3-byte sequence
+            "a\xF0\x9F\x98" "b c",  // truncated 4-byte sequence
+            "a\xC0\x80" "b c",      // overlong, 2 bytes
+            "a\xE0\x80\x80" "b c",  // overlong, 3 bytes (SkUTF::NextUTF8 gives U+0000)
+            "a\xED\xA0\x80" "b c",  // encoded surrogate (SkUTF::NextUTF8 gives U+D800)
+            "a\xFF" "b c",          // byte that is never in UTF-8
+            "ab\x80",               // ill-formed at the end
+            "a\x80\nb",             // hard break right after an ill-formed byte
+            "a\xED\xA0\xBD\xED\xB8\x80" "b c",  // CESU-8 surrogate pair
+            "\xF0\x9F\x98\x80\x80" "b c",       // U+1F600 (2 UTF-16 units), then a lone byte
+            "a\xF4\x90\x80\x80" "b c",          // above U+10FFFF
+            "a\xF0\x80\x80\x80" "b c",          // overlong, 4 bytes
+            "a\xF8\x88\x80\x80\x80" "b c",      // 5-byte form
+    };
+    // clang-format on
+    static constexpr SkUnicode::BreakType kTypes[] = {SkUnicode::BreakType::kGraphemes,
+                                                      SkUnicode::BreakType::kWords,
+                                                      SkUnicode::BreakType::kLines,
+                                                      SkUnicode::BreakType::kSentences};
+    for (size_t s = 0; s < std::size(kIllFormed); ++s) {
+        for (const std::string& prefix : {"", "\xEF\xBB\xBF"}) {
+            const std::string utf8 = prefix + kIllFormed[s];
+            skiatest::ReporterContext context(
+                    reporter, SkStringPrintf("sample %zu, BOM %d", s, !prefix.empty()));
+            for (auto type : kTypes) {
+                const auto appleBreaks = collect_break_positions(apple.get(), type, utf8);
+                REPORTER_ASSERT(reporter, !appleBreaks.empty(), "type %d", static_cast<int>(type));
+                REPORTER_ASSERT(reporter,
+                                appleBreaks == collect_break_positions(icu.get(), type, utf8),
+                                "type %d",
+                                static_cast<int>(type));
+            }
+
+            TArray<SkUnicode::CodeUnitFlags, true> appleFlags, icuFlags;
+            std::string appleUtf8 = utf8, icuUtf8 = utf8;
+            const int size = SkToInt(utf8.size());
+            REPORTER_ASSERT(reporter,
+                            apple->computeCodeUnitFlags(
+                                    appleUtf8.data(), size, /*replaceTabs=*/false, &appleFlags));
+            REPORTER_ASSERT(reporter,
+                            icu->computeCodeUnitFlags(
+                                    icuUtf8.data(), size, /*replaceTabs=*/false, &icuFlags));
+            REPORTER_ASSERT(reporter,
+                            appleFlags.size() == icuFlags.size(),
+                            "Apple %d flags, ICU %d",
+                            appleFlags.size(),
+                            icuFlags.size());
+            for (int i = 0; i < std::min(appleFlags.size(), icuFlags.size()); ++i) {
+                REPORTER_ASSERT(reporter,
+                                appleFlags[i] == icuFlags[i],
+                                "index %d: Apple %x, ICU %x",
+                                i,
+                                static_cast<unsigned>(appleFlags[i]),
+                                static_cast<unsigned>(icuFlags[i]));
+            }
+
+            std::vector<SkUnicode::Position> appleSentences, icuSentences;
+            REPORTER_ASSERT(reporter,
+                            apple->getSentences(utf8.data(), size, "en", &appleSentences));
+            REPORTER_ASSERT(reporter, icu->getSentences(utf8.data(), size, "en", &icuSentences));
+            REPORTER_ASSERT(reporter, appleSentences == icuSentences);
+
+            std::vector<SkUnicode::Position> appleWords, icuWords;
+            REPORTER_ASSERT(reporter, apple->getUtf8Words(utf8.data(), size, "en", &appleWords));
+            REPORTER_ASSERT(reporter, icu->getUtf8Words(utf8.data(), size, "en", &icuWords));
+            REPORTER_ASSERT(reporter,
+                            appleWords == icuWords,
+                            "Apple %zu words, ICU %zu",
+                            appleWords.size(),
+                            icuWords.size());
+
+            // Bidi regions must cover the whole text, not stop at the first ill-formed byte
+            std::vector<SkUnicode::BidiRegion> regions;
+            REPORTER_ASSERT(reporter,
+                            apple->getBidiRegions(
+                                    utf8.data(), size, SkUnicode::TextDirection::kLTR, &regions));
+            REPORTER_ASSERT(reporter,
+                            !regions.empty() && regions.back().end == SkToSizeT(size),
+                            "%zu regions, end %zu, size %d",
+                            regions.size(),
+                            regions.empty() ? 0 : regions.back().end,
+                            size);
+
+            const SkString appleUpper = apple->toUpper(SkString(utf8.data(), utf8.size()));
+            const SkString icuUpper = icu->toUpper(SkString(utf8.data(), utf8.size()));
+            REPORTER_ASSERT(reporter,
+                            appleUpper.equals(icuUpper),
+                            "Apple \"%s\", ICU \"%s\"",
+                            appleUpper.c_str(),
+                            icuUpper.c_str());
+        }
+    }
+}
 #endif
 
 // UAX #14 mandatory breaks (LF and BK) must set kHardLineBreakBefore after the break code point
@@ -1608,6 +1731,181 @@ DEF_TEST(SkUnicode_Client_ComputeCodeUnitFlagsDefaultIgnorable, reporter) {
 }
 #endif
 
+// Flags after an ill-formed byte stay per code point: a later LF is still a hard break and a
+// later space is still whitespace, while an overlong LF is U+FFFD, not a break. A truncated
+// sequence ending the text still returns. ICU4X is left out: dm is not run on ICU4X builds, where
+// other SkUnicode tests assert on main
+static void SkUnicode_IllFormedUtf8Flags(skiatest::Reporter* reporter, sk_sp<SkUnicode> unicode);
+DEF_TEST_ICU(SkUnicode_IllFormedUtf8Flags, reporter)
+DEF_TEST_LIBGRAPHEME(SkUnicode_IllFormedUtf8Flags, reporter)
+DEF_TEST_APPLE(SkUnicode_IllFormedUtf8Flags, reporter)
+void SkUnicode_IllFormedUtf8Flags(skiatest::Reporter* reporter, sk_sp<SkUnicode> unicode) {
+    if (!unicode) {
+        return;
+    }
+    struct Case {
+        const char* fUtf8;
+        int fHardBreak;  // -1 if none
+        int fWhiteSpace;
+    };
+    // clang-format off
+    static constexpr Case kCases[] = {
+            {"a\x80\nb c", 3, 4},
+            {"a\xC0\x8A" "b c", -1, 4},
+            {"a\xE0\x80\x8A" "b c", -1, 5},
+            {"a\xE0\x80\x8A\xE4\xB8\xAD b", -1, 7},
+            {"a b\xE2\x82", -1, 1},
+    };
+    // clang-format on
+    for (const auto& [text, hardBreak, whiteSpace] : kCases) {
+        std::string utf8 = text;
+        TArray<SkUnicode::CodeUnitFlags, true> flags;
+        REPORTER_ASSERT(reporter,
+                        unicode->computeCodeUnitFlags(
+                                utf8.data(), SkToInt(utf8.size()), /*replaceTabs=*/false, &flags));
+        REPORTER_ASSERT(reporter,
+                        flags.size() == SkToInt(utf8.size() + 1),
+                        "%d flags for %zu code units",
+                        flags.size(),
+                        utf8.size());
+        for (int i = 0; i < flags.size(); ++i) {
+            REPORTER_ASSERT(reporter,
+                            SkUnicode::hasHardLineBreakFlag(flags[i]) == (i == hardBreak),
+                            "index %d, flags %x",
+                            i,
+                            static_cast<unsigned>(flags[i]));
+        }
+        REPORTER_ASSERT(reporter,
+                        SkUnicode::hasPartOfWhiteSpaceBreakFlag(flags[whiteSpace]),
+                        "index %d, flags %x",
+                        whiteSpace,
+                        static_cast<unsigned>(flags[whiteSpace]));
+        // The line break iterator (SkShaper wrapping) agrees with the hard break flags
+        auto lines = unicode->makeBreakIterator(SkUnicode::BreakType::kLines);
+        REPORTER_ASSERT(reporter, lines && lines->setText(utf8.data(), SkToInt(utf8.size())));
+        for (int pos = lines->first(); !lines->isDone(); pos = lines->next()) {
+            REPORTER_ASSERT(reporter,
+                            (lines->status() == SkBreakIterator::kLineHard) == (pos == hardBreak),
+                            "position %d, status %d",
+                            pos,
+                            lines->status());
+        }
+    }
+}
+
+// Grapheme starts on ill-formed bytes follow the backend's decoder
+static void check_ill_formed_grapheme_starts(skiatest::Reporter* reporter,
+                                             sk_sp<SkUnicode> unicode,
+                                             const std::array<bool, 6>& starts) {
+    std::string utf8 =
+            "a\xE0\x80\x80"
+            "b";
+    TArray<SkUnicode::CodeUnitFlags, true> flags;
+    REPORTER_ASSERT(reporter,
+                    unicode->computeCodeUnitFlags(
+                            utf8.data(), SkToInt(utf8.size()), /*replaceTabs=*/false, &flags));
+    REPORTER_ASSERT(reporter, flags.size() == 6, "%d flags", flags.size());
+    for (int i = 0; i < std::min(flags.size(), 6); ++i) {
+        REPORTER_ASSERT(reporter,
+                        SkToBool(flags[i] & SkUnicode::kGraphemeStart) == starts[i],
+                        "index %d, flags %x",
+                        i,
+                        static_cast<unsigned>(flags[i]));
+    }
+}
+#if defined(SK_UNICODE_ICU_IMPLEMENTATION)
+// ICU's UTF-8 UText starts one grapheme per U+FFFD subpart of "E0 80 80"
+DEF_TEST(SkUnicode_IllFormedUtf8GraphemesICU, reporter) {
+    auto icu = SkUnicodes::ICU::Make();
+    // Windows test bots do not ship icudtl.dat, so ICU cannot load there
+#if !defined(SK_BUILD_FOR_WIN)
+    REPORTER_ASSERT(reporter, icu);
+#endif
+    if (!icu) {
+        return;
+    }
+    check_ill_formed_grapheme_starts(reporter, std::move(icu), {1, 1, 1, 1, 1, 1});
+}
+#endif
+#if defined(SK_UNICODE_APPLE_IMPLEMENTATION)
+// The UTF-16 copy holds one U+FFFD per subpart, so Apple matches ICU
+DEF_TEST(SkUnicode_IllFormedUtf8GraphemesApple, reporter) {
+    check_ill_formed_grapheme_starts(reporter, SkUnicodes::Apple::Make(), {1, 1, 1, 1, 1, 1});
+}
+#endif
+#if defined(SK_UNICODE_LIBGRAPHEME_IMPLEMENTATION)
+// libgrapheme's own decoder reads "E0 80 80" as one invalid code point, so one grapheme
+DEF_TEST(SkUnicode_IllFormedUtf8GraphemesLIBGRAPHEME, reporter) {
+    check_ill_formed_grapheme_starts(reporter, SkUnicodes::Libgrapheme::Make(), {1, 1, 0, 0, 1, 1});
+}
+#endif
+
+// getWords positions index the UTF-16 text of convertUtf8ToUtf16 (SkParagraph's UTF-16 space),
+// so an overlong, surrogate, stray byte or truncated tail counts one U+FFFD per maximal subpart
+// on every backend; getUtf8Words keeps byte positions and also ends at the text end
+static void SkUnicode_IllFormedUtf8Words(skiatest::Reporter* reporter, sk_sp<SkUnicode> unicode);
+DEF_TEST_ICU(SkUnicode_IllFormedUtf8Words, reporter)
+DEF_TEST_LIBGRAPHEME(SkUnicode_IllFormedUtf8Words, reporter)
+DEF_TEST_APPLE(SkUnicode_IllFormedUtf8Words, reporter)
+void SkUnicode_IllFormedUtf8Words(skiatest::Reporter* reporter, sk_sp<SkUnicode> unicode) {
+    if (!unicode) {
+        return;
+    }
+    struct Case {
+        const char* fUtf8;
+        size_t fSpace8;   // UTF-8 index of the space
+        size_t fSpace16;  // UTF-16 index of the space
+    };
+    // clang-format off
+    static constexpr Case kCases[] = {
+            {"a\x80 b", 2, 2},
+            {"a\xE0\x80\x80 b", 4, 4},
+            {"a\xED\xA0\x80 b", 4, 4},
+            {"a b\xE2\x82", 1, 1},
+    };
+    // clang-format on
+    auto checkWords = [reporter](const std::vector<SkUnicode::Position>& words,
+                                 size_t space,
+                                 size_t textEnd,
+                                 const char* api) {
+        REPORTER_ASSERT(reporter, !words.empty(), "%s: no words, space at %zu", api, space);
+        if (words.empty()) {
+            return;
+        }
+        REPORTER_ASSERT(reporter,
+                        words.back() == textEnd,
+                        "%s: last %zu, end %zu",
+                        api,
+                        words.back(),
+                        textEnd);
+        for (size_t boundary : {space, space + 1}) {
+            REPORTER_ASSERT(reporter,
+                            std::find(words.begin(), words.end(), boundary) != words.end(),
+                            "%s: no word boundary at %zu",
+                            api,
+                            boundary);
+        }
+    };
+    for (const auto& [text, space8, space16] : kCases) {
+        const std::string utf8 = text;
+        const size_t units16 =
+                SkUnicode::convertUtf8ToUtf16(utf8.data(), SkToInt(utf8.size())).size();
+        std::vector<SkUnicode::Position> words;
+        REPORTER_ASSERT(reporter,
+                        unicode->getWords(utf8.data(), SkToInt(utf8.size()), nullptr, &words),
+                        "getWords failed, space at %zu",
+                        space16);
+        checkWords(words, space16, units16, "getWords");
+
+        std::vector<SkUnicode::Position> utf8Words;
+        REPORTER_ASSERT(reporter,
+                        unicode->getUtf8Words(utf8.data(), SkToInt(utf8.size()), "en", &utf8Words),
+                        "getUtf8Words failed, space at %zu",
+                        space8);
+        checkWords(utf8Words, space8, utf8.size(), "getUtf8Words");
+    }
+}
+
 #if defined(SK_UNICODE_ICU_IMPLEMENTATION)
 // The UTF-16 path decodes surrogate pairs, so a supplementary-plane ignorable flags both units
 DEF_TEST(SkUnicode_ICU_ComputeCodeUnitFlagsDefaultIgnorableUtf16, reporter) {
@@ -1624,6 +1922,48 @@ DEF_TEST(SkUnicode_ICU_ComputeCodeUnitFlagsDefaultIgnorableUtf16, reporter) {
     for (int i = 0; i < kUnits; ++i) {
         bool flagged = (results[i] & SkUnicode::kDefaultIgnorable) != 0;
         REPORTER_ASSERT(reporter, flagged == (i < kUnits - 1), "code unit %d", i);
+    }
+}
+
+// Mixed LTR/RTL text with an ill-formed byte must keep exact UTF-8 byte boundaries in ExtractBidi
+// rather than stopping at the bad byte (issues.skia.org/596078305)
+DEF_TEST(SkUnicode_ICU_BidiIllFormedUtf8, reporter) {
+    auto icu = SkUnicodes::ICU::Make();
+    // Windows test bots do not ship icudtl.dat, so ICU cannot load there
+#if !defined(SK_BUILD_FOR_WIN)
+    REPORTER_ASSERT(reporter, icu);
+#endif
+    if (!icu) {
+        return;
+    }
+    // 'a' (0..1, L) + ill-formed 0x80 (1..2, U+FFFD ON->L) + U+0627 (2..4, AL) + 'b' (4..5, L)
+    static constexpr char kText[] =
+            "a\x80\xD8\xA7"
+            "b";
+    std::vector<SkUnicode::BidiRegion> regions;
+    REPORTER_ASSERT(reporter,
+                    icu->getBidiRegions(
+                            kText, sizeof(kText) - 1, SkUnicode::TextDirection::kLTR, &regions));
+    REPORTER_ASSERT(reporter, regions.size() == 3, "got %zu regions", regions.size());
+    if (regions.size() == 3) {
+        REPORTER_ASSERT(reporter,
+                        regions[0].start == 0 && regions[0].end == 2 && regions[0].level == 0,
+                        "r0 [%zu,%zu) lvl %d",
+                        regions[0].start,
+                        regions[0].end,
+                        regions[0].level);
+        REPORTER_ASSERT(reporter,
+                        regions[1].start == 2 && regions[1].end == 4 && regions[1].level == 1,
+                        "r1 [%zu,%zu) lvl %d",
+                        regions[1].start,
+                        regions[1].end,
+                        regions[1].level);
+        REPORTER_ASSERT(reporter,
+                        regions[2].start == 4 && regions[2].end == 5 && regions[2].level == 0,
+                        "r2 [%zu,%zu) lvl %d",
+                        regions[2].start,
+                        regions[2].end,
+                        regions[2].level);
     }
 }
 #endif

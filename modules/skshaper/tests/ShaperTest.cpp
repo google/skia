@@ -23,6 +23,7 @@
 
 #include <cinttypes>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <limits>
 #include <set>
@@ -531,6 +532,44 @@ DEF_TEST(Shaper_ZeroGlyphRuns, r) {
             }
         }
         REPORTER_ASSERT(r, glyphs == test.glyphs, "%d glyphs instead of %d", glyphs, test.glyphs);
+    }
+}
+
+// The BiDi run iterator covers all bytes of ill-formed UTF-8 (including stray, truncated, overlong
+// and surrogate sequences), matching NextUTF8WithReplacement
+DEF_TEST(Shaper_BidiRunIteratorIllFormedUtf8, r) {
+    auto unicode = get_unicode();
+    if (!unicode) {
+        ERRORF(r, "Could not create unicode.");
+        return;
+    }
+    // clang-format off
+    static constexpr const char* kTexts[] = {
+            "a\x80" "b",
+            "\xC2",
+            "a\xE2\x82" "b",
+            "a\xF0\x9F\x98" "b",
+            "a\xED\xA0\x80" "b",
+            "a\xE0\x80\x80" "b",
+            "a\xF0\x80\x80\x80" "b",
+    };
+    // clang-format on
+    for (const char* utf8 : kTexts) {
+        const size_t utf8Bytes = strlen(utf8);
+        auto bidi =
+                SkShapers::unicode::BidiRunIterator(unicode, utf8, utf8Bytes, SkBidiIterator::kLTR);
+        if (!bidi) {
+            ERRORF(r, "No BiDi iterator for %zu bytes", utf8Bytes);
+            continue;
+        }
+        while (!bidi->atEnd()) {
+            bidi->consume();
+        }
+        REPORTER_ASSERT(r,
+                        bidi->endOfCurrentRun() == utf8Bytes,
+                        "%zu of %zu bytes",
+                        bidi->endOfCurrentRun(),
+                        utf8Bytes);
     }
 }
 

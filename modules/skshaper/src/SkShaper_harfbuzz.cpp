@@ -414,12 +414,6 @@ private:
     STArray<64, SkBreakIterator::Position> fLineBreaks;
 };
 
-/** Replaces invalid utf-8 sequences with REPLACEMENT CHARACTER U+FFFD. */
-static inline SkUnichar utf8_next(const char** ptr, const char* end) {
-    SkUnichar val = SkUTF::NextUTF8(ptr, end);
-    return val < 0 ? 0xFFFD : val;
-}
-
 class SkUnicodeHbScriptRunIterator final: public SkShaper::ScriptRunIterator {
 public:
     SkUnicodeHbScriptRunIterator(const char* utf8,
@@ -434,11 +428,11 @@ public:
     }
     void consume() override {
         SkASSERT(fCurrent < fEnd);
-        SkUnichar u = utf8_next(&fCurrent, fEnd);
+        SkUnichar u = SkUTF::NextUTF8WithReplacement(&fCurrent, fEnd);
         fCurrentScript = hb_script_for_unichar(u);
         while (fCurrent < fEnd) {
             const char* prev = fCurrent;
-            u = utf8_next(&fCurrent, fEnd);
+            u = SkUTF::NextUTF8WithReplacement(&fCurrent, fEnd);
             const hb_script_t script = hb_script_for_unichar(u);
             if (script != fCurrentScript) {
                 if (fCurrentScript == HB_SCRIPT_INHERITED || fCurrentScript == HB_SCRIPT_COMMON) {
@@ -1456,7 +1450,7 @@ ShapedRun ShaperHarfBuzz::shape(char const * const utf8,
     const char* utf8Current = utf8Start;
     while (utf8Current < utf8End) {
         unsigned int cluster = utf8Current - utf8;
-        hb_codepoint_t u = utf8_next(&utf8Current, utf8End);
+        hb_codepoint_t u = SkUTF::NextUTF8WithReplacement(&utf8Current, utf8End);
         hb_buffer_add(buffer, u, cluster);
     }
 

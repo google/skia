@@ -297,6 +297,8 @@ class SKUNICODE_API SkUnicode : public SkRefCnt {
 
         static SkString convertUtf16ToUtf8(const char16_t * utf16, int utf16Units);
         static SkString convertUtf16ToUtf8(const std::u16string& utf16);
+        // Ill-formed UTF-8 converts too: each maximal subpart becomes one U+FFFD
+        // (SkUTF::NextUTF8WithReplacement)
         static std::u16string convertUtf8ToUtf16(const char* utf8, int utf8Units);
         static std::u16string convertUtf8ToUtf16(const SkString& utf8);
 
@@ -309,7 +311,7 @@ class SKUNICODE_API SkUnicode : public SkRefCnt {
             while (ptr < end) {
 
                 size_t index = SkToSizeT(ptr - utf8.data());
-                SkUnichar u = SkUTF::NextUTF8(&ptr, end);
+                SkUnichar u = SkUTF::NextUTF8WithReplacement(&ptr, end);
 
                 // All UTF8 code units refer to the same codepoint
                 size_t next = SkToSizeT(ptr - utf8.data());
@@ -352,10 +354,7 @@ class SKUNICODE_API SkUnicode : public SkRefCnt {
             const char* end = utf8 + utf8Units;
             while (current < end) {
                 auto before = current - utf8;
-                SkUnichar unichar = SkUTF::NextUTF8(&current, end);
-                // SkUTF::NextUTF8 returns -1 on ill-formed byte sequences; substitute U+FFFD so
-                // SkUTF::ToUTF16 and caller property queries always receive a valid scalar value
-                if (unichar < 0) unichar = 0xFFFD;
+                SkUnichar unichar = SkUTF::NextUTF8WithReplacement(&current, end);
                 auto after = current - utf8;
                 uint16_t buffer[2];
                 size_t count = SkUTF::ToUTF16(unichar, buffer);

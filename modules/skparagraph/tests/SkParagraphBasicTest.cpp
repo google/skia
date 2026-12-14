@@ -821,3 +821,46 @@ DEF_TEST(SkParagraph_InlineCapacityGrowthRelocation, reporter) {
     REPORTER_ASSERT(reporter, impl->styles()[2].fStyle.getFontFeatureNumber() == 1);
     REPORTER_ASSERT(reporter, impl->styles()[2].fStyle.getShadowNumber() == 1);
 }
+
+// Ill-formed UTF-8 lays out like the same text with U+FFFD per maximal subpart, so the text after
+// it is kept instead of the bidi pass dropping the paragraph to zero lines; an ill-formed ellipsis
+// also shapes without crashing TextLine::ShapeString
+DEF_TEST(SkParagraph_IllFormedUtf8LaysOut, reporter) {
+    sk_sp<ResourceFontCollection> fontCollection = sk_make_sp<ResourceFontCollection>(true);
+    SKIP_IF_FONTS_NOT_FOUND(reporter, fontCollection)
+    // 80, C0, AF each have maximal subpart length 1; E2 82 is one truncated 2-byte subpart
+    static constexpr char kText[] =
+            "ab\x80"
+            "cd \xC0\xAF\xE2\x82"
+            "ef";
+    static constexpr char kReplaced[] = "ab\uFFFDcd \uFFFD\uFFFD\uFFFDef";
+    auto layout = [&](const char* text, const char* ellipsis, float width) {
+        ParagraphStyle paragraphStyle;
+        paragraphStyle.turnHintingOff();
+        if (ellipsis) {
+            paragraphStyle.setMaxLines(1);
+            paragraphStyle.setEllipsis(SkString(ellipsis));
+        }
+        ParagraphBuilderImpl builder(paragraphStyle, fontCollection, get_unicode());
+        TextStyle textStyle;
+        textStyle.setFontFamilies({SkString("Roboto")});
+        builder.pushStyle(textStyle);
+        builder.addText(text, strlen(text));
+        auto paragraph = builder.Build();
+        paragraph->layout(width);
+        return paragraph;
+    };
+    auto paragraph = layout(kText, nullptr, TestCanvasWidth);
+    auto reference = layout(kReplaced, nullptr, TestCanvasWidth);
+    REPORTER_ASSERT(reporter, paragraph->lineNumber() == 1, "lines %zu", paragraph->lineNumber());
+    REPORTER_ASSERT(reporter,
+                    paragraph->getMaxIntrinsicWidth() == reference->getMaxIntrinsicWidth() &&
+                            reference->getMaxIntrinsicWidth() > 0,
+                    "width %f, U+FFFD text %f",
+                    paragraph->getMaxIntrinsicWidth(),
+                    reference->getMaxIntrinsicWidth());
+
+    auto ellipsized = layout("abcdef ghijkl", "\xC2", paragraph->getMaxIntrinsicWidth() / 3);
+    REPORTER_ASSERT(reporter, ellipsized->didExceedMaxLines());
+    REPORTER_ASSERT(reporter, ellipsized->lineNumber() == 1, "lines %zu", ellipsized->lineNumber());
+}

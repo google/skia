@@ -80,11 +80,6 @@ static void ubrk_close_wrapper(UBreakIterator* bi) {
 
 using ICUUText = std::unique_ptr<UText, SkFunctionObject<utext_close_wrapper>>;
 using ICUBreakIterator = std::unique_ptr<UBreakIterator, SkFunctionObject<ubrk_close_wrapper>>;
-/** Replaces invalid utf-8 sequences with REPLACEMENT CHARACTER U+FFFD. */
-static inline SkUnichar utf8_next(const char** ptr, const char* end) {
-    SkUnichar val = SkUTF::NextUTF8(ptr, end);
-    return val < 0 ? 0xFFFD : val;
-}
 
 // SkBreakIterator::kDone and status() match ICU constants unchanged
 static_assert(SkBreakIterator::kDone == UBRK_DONE);
@@ -439,7 +434,7 @@ class SkUnicode_icu : public SkUnicode {
             const char* end = utf8 + utf8Units;
             const char* ch = utf8;
             while (ch < end) {
-                auto unichar = utf8_next(&ch, end);
+                auto unichar = SkUTF::NextUTF8WithReplacement(&ch, end);
                 if (SkUnicode_icu::isHardLineBreak(unichar)) {
                     setBreak(ch - utf8, UBRK_LINE_HARD);
                 }
@@ -684,8 +679,7 @@ public:
         const char* end = utf8 + utf8Units;
         while (current < end) {
             auto before = current - utf8;
-            SkUnichar unichar = SkUTF::NextUTF8(&current, end);
-            if (unichar < 0) unichar = 0xFFFD;
+            SkUnichar unichar = SkUTF::NextUTF8WithReplacement(&current, end);
             auto after = current - utf8;
             if (replaceTabs && this->isTabulation(unichar)) {
                 results->at(before) |= SkUnicode::kTabulation;
