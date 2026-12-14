@@ -75,6 +75,8 @@ public:
 
     GrDrawingManager* drawingManager() { return this->context()->drawingManager(); }
 
+    void destroyDrawingManager() { this->context()->destroyDrawingManager(); }
+
     SkArenaAlloc* recordTimeAllocator() { return this->context()->arenas().recordTimeAllocator(); }
     sktext::gpu::SubRunAllocator* recordTimeSubRunAllocator() {
         return this->context()->arenas().recordTimeSubRunAllocator();

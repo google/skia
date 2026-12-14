@@ -55,6 +55,7 @@ void GrGpu::disconnect(DisconnectType type) {
     // will ever be submitted again.  Deliver the pending submitted-procs now,
     // while the clients that registered them can still be alive, instead of
     // deferring them to ~GrGpu() at an arbitrary later time.
+    this->setSubmitFailed();
     this->callSubmittedProcs(false);
 }
 
@@ -810,7 +811,7 @@ bool GrGpu::submitToGpu(const GrSubmitInfo& info) {
 
     fCurrentSubmitRenderPassCount = 0;
 
-    return submitted;
+    return submitted && !fSubmitFailed;
 }
 
 void GrGpu::reportSubmitHistograms() {
@@ -836,10 +837,14 @@ bool GrGpu::checkAndResetOOMed() {
 }
 
 void GrGpu::callSubmittedProcs(bool success) {
-    for (int i = 0; i < fSubmittedProcs.size(); ++i) {
-        fSubmittedProcs[i].fProc(fSubmittedProcs[i].fContext, success);
-    }
+    // Move procs out before invoking them so a callback that re-entrantly abandons the context
+    // (calling GrGpu::disconnect() -> callSubmittedProcs(false)) cannot double-invoke them or
+    // mutate fSubmittedProcs during iteration.
+    STArray<4, SubmittedProc> procs = std::move(fSubmittedProcs);
     fSubmittedProcs.clear();
+    for (int i = 0; i < procs.size(); ++i) {
+        procs[i].fProc(procs[i].fContext, success);
+    }
 }
 
 #ifdef SK_ENABLE_DUMP_GPU

@@ -74,8 +74,15 @@ GrDrawingManager::GrDrawingManager(GrRecordingContext* rContext,
 }
 
 GrDrawingManager::~GrDrawingManager() {
+    SkASSERT(fUsageScopeCount == 0);
     this->closeAllTasks();
     this->removeRenderTasks();
+}
+
+GrDrawingManager::AutoUsageScope::~AutoUsageScope() {
+    if (--fDM->fUsageScopeCount == 0 && fDM->fDestroyPending) {
+        fDM->fContext->priv().destroyDrawingManager();
+    }
 }
 
 bool GrDrawingManager::wasAbandoned() const {
@@ -101,6 +108,7 @@ GrDirectContext::FlushResult GrDrawingManager::flush(SkSpan<GrSurfaceProxy*> pro
                                                      const GrFlushInfo& info,
                                                      const skgpu::MutableTextureState* newState) {
     GR_CREATE_TRACE_MARKER_CONTEXT("GrDrawingManager", "flush", fContext);
+    AutoUsageScope usageScope(this);
 
     if (fFlushing || this->wasAbandoned()) {
         GrDirectContextPriv::CallFlushInfoFailureProcs(info);
@@ -251,9 +259,7 @@ GrDirectContext::FlushResult GrDrawingManager::flush(SkSpan<GrSurfaceProxy*> pro
         // continue with a partially rendered (and potentially inconsistent) set of surfaces.
         // None of the flush info's requests (semaphores, surface state changes, timer query) are
         // honored, so the gpu's executeFlushInfo is skipped entirely.
-        //
-        // NOTE: abandoning the context destroys this GrDrawingManager. 'this' (including any
-        // member variable) must not be accessed after this call.
+        // AutoUsageScope defers destroying this GrDrawingManager until we exit scope.
         flushState.abandon();
         dContext->priv().abandonOnError();
 
@@ -287,6 +293,7 @@ GrDirectContext::FlushResult GrDrawingManager::flush(SkSpan<GrSurfaceProxy*> pro
 }
 
 bool GrDrawingManager::submitToGpu() {
+    AutoUsageScope usageScope(this);
     if (fFlushing || this->wasAbandoned()) {
         return false;
     }
@@ -300,6 +307,7 @@ bool GrDrawingManager::submitToGpu() {
 }
 
 GrRenderTask::ExecutionResult GrDrawingManager::executeRenderTasks(GrOpFlushState* flushState) {
+    SkASSERT(fUsageScopeCount > 0);
 #if GR_FLUSH_TIME_OP_SPEW
     SkDebugf("Flushing %d opsTasks\n", fDAG.size());
     for (int i = 0; i < fDAG.size(); ++i) {
@@ -597,6 +605,7 @@ GrDirectContext::FlushResult GrDrawingManager::flushSurfaces(
         SkSurfaces::BackendSurfaceAccess access,
         const GrFlushInfo& info,
         const skgpu::MutableTextureState* newState) {
+    AutoUsageScope usageScope(this);
     if (this->wasAbandoned()) {
         GrDirectContextPriv::CallFlushInfoFailureProcs(info);
         return {false, GrSemaphoresSubmitted::kNo};
@@ -614,8 +623,6 @@ GrDirectContext::FlushResult GrDrawingManager::flushSurfaces(
     // semantics of this method.
     GrDirectContext::FlushResult result = this->flush(proxies, access, info, newState);
     if (direct->abandoned()) {
-        // A failed flush abandons the context, which destroys this GrDrawingManager. 'this' must
-        // not be accessed in that case.
         return result;
     }
     if (result.fSuccess) {

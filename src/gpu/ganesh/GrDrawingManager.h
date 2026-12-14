@@ -214,6 +214,33 @@ private:
                      const PathRendererChain::Options&,
                      bool reduceOpsTaskSplitting);
 
+    class AutoUsageScope {
+    public:
+        explicit AutoUsageScope(GrDrawingManager* dm) : fDM(dm) {
+            fDM->fUsageScopeCount++;
+        }
+        AutoUsageScope(const AutoUsageScope&) = delete;
+        AutoUsageScope(AutoUsageScope&&) = delete;
+        AutoUsageScope& operator=(const AutoUsageScope&) = delete;
+        AutoUsageScope& operator=(AutoUsageScope&&) = delete;
+        ~AutoUsageScope();
+
+    private:
+        GrDrawingManager* const fDM;
+    };
+
+    // Called by GrRecordingContext::destroyDrawingManager(). Returns true if destruction must be
+    // deferred because this GrDrawingManager is currently in use on the stack.
+    bool deferDestroyIfInUse() {
+        if (fUsageScopeCount > 0) {
+            fDestroyPending = true;
+            return true;
+        }
+        return false;
+    }
+
+    bool isDestroyPending() const { return fDestroyPending; }
+
     bool wasAbandoned() const;
 
     void closeActiveOpsTask();
@@ -260,7 +287,9 @@ private:
     sk_sp<skgpu::ganesh::SoftwarePathRenderer>         fSoftwarePathRenderer;
 
     skgpu::TokenTracker                                fTokenTracker;
+    int                                                fUsageScopeCount = 0;
     bool                                               fFlushing = false;
+    bool                                               fDestroyPending = false;
     const bool                                         fReduceOpsTaskSplitting;
 
     skia_private::TArray<GrOnFlushCallbackObject*> fOnFlushCBObjects;

@@ -97,10 +97,14 @@ void GrRecordingContext::abandonContext() {
 }
 
 GrDrawingManager* GrRecordingContext::drawingManager() {
-    return fDrawingManager.get();
+    return (fDrawingManager && !fDrawingManager->isDestroyPending()) ? fDrawingManager.get()
+                                                                     : nullptr;
 }
 
 void GrRecordingContext::destroyDrawingManager() {
+    if (fDrawingManager && fDrawingManager->deferDestroyIfInUse()) {
+        return;
+    }
     fDrawingManager.reset();
 }
 
