@@ -457,3 +457,46 @@ DEF_TEST(AAClip_setPath_LargePathSmallClip_StillBlits, reporter) {
     REPORTER_ASSERT(reporter, clip.setPath(largePath, smallClip, true));
     REPORTER_ASSERT(reporter, clip.setPath(largePath, smallClip, false));
 }
+
+// crbug.com/595981543: tall cubic (non-AA fallback) whose stepped left edge drifts to x == 0
+// on rows 9498..9572 while clip.fLeft == 1 and the path bounds still round inside the clip
+static SkPath make_tall_drift_path() {
+    return SkPathBuilder()
+            .moveTo(0.556787014f, 0)
+            .cubicTo(0.534368515f, 6737.60449f, 0.544801712f, 8364.33398f, 0.527327061f,
+                     9947.69141f)
+            .lineTo(60, 9947.69141f)
+            .lineTo(60, 0)
+            .close()
+            .detach();
+}
+
+// crbug.com/595981543: spans left of the bounds must not corrupt rows; every row stays opaque
+// inside the path
+DEF_TEST(AAClip_setPath_TallCurveDrift_KeepsCoverage, reporter) {
+    SkAAClip clip;
+    REPORTER_ASSERT(reporter, clip.setPath(make_tall_drift_path(), {1, 0, 64, 9950}, true));
+
+    SkMaskBuilder mask;
+    clip.copyToMask(&mask);
+    SkAutoMaskFreeImage freeMask(mask.image());
+    int clearRows = 0;
+    for (int y = mask.fBounds.fTop; y < mask.fBounds.fBottom; ++y) {
+        clearRows += *mask.getAddr8(30, y) != 0xFF;
+    }
+    REPORTER_ASSERT(reporter, clearRows == 0, "clearRows %d", clearRows);
+}
+
+// crbug.com/595981543: subtracting the clip from one wider than 256 px must not walk the runs of
+// the drifting rows into the following rows and past the end of the run data
+DEF_TEST(AAClip_setPath_TallCurveDrift_DifferenceStaysInRow, reporter) {
+    SkAAClip clip;
+    REPORTER_ASSERT(reporter, clip.setPath(make_tall_drift_path(), {1, 0, 64, 9950}, true));
+
+    const SkIRect wideBounds = {1, 0, 400, clip.getBounds().fBottom};
+    SkAAClip wide;
+    REPORTER_ASSERT(reporter, wide.setRect(wideBounds));
+    REPORTER_ASSERT(reporter, wide.op(clip, SkClipOp::kDifference));
+    REPORTER_ASSERT(reporter,
+                    wide.getBounds() == SkIRect::MakeLTRB(60, 0, 400, wideBounds.fBottom));
+}

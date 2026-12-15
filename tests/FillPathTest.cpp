@@ -9,13 +9,16 @@
 #include "include/core/SkPathBuilder.h"
 #include "include/core/SkPathTypes.h"
 #include "include/core/SkRect.h"
+#include "include/core/SkRegion.h"
 #include "include/core/SkScalar.h"
 #include "include/core/SkTypes.h"
 #include "src/core/SkBlitter.h"
 #include "src/core/SkPathPriv.h"
+#include "src/core/SkPathRaw.h"
 #include "src/core/SkScan.h"
 #include "tests/Test.h"
 
+#include <algorithm>
 #include <cstdint>
 
 struct FakeBlitter : public SkBlitter {
@@ -52,4 +55,86 @@ DEF_TEST(FillPathInverse, reporter) {
     SkScan::FillPath(SkPathPriv::Raw(builder, SkResolveConvexity::kYes).value(), rgn, &blitter);
 
     REPORTER_ASSERT(reporter, blitter.m_blitCount == expected_lines);
+}
+
+namespace {
+struct SpanBoundsBlitter final : SkBlitter {
+    void blitH(int x, int, int width) override {
+        fMinX = std::min(fMinX, x);
+        fMaxRight = std::max(fMaxRight, x + width);
+        fSpanCount++;
+    }
+
+    void blitAntiH(int, int, const SkAlpha[], const int16_t[]) override {
+        SkDEBUGFAIL("blitAntiH not expected from non-AA fill");
+    }
+
+    int fMinX = SK_MaxS32;
+    int fMaxRight = SK_MinS32;
+    int fSpanCount = 0;
+};
+
+struct DriftCase {
+    bool fCubic;
+    float fHeight, fX0, fX1, fC1, fY1, fC2, fY2;
+};
+
+// Left-edge curves whose control-point bounds round inside clip.fLeft == 1 (left > 0.5234375)
+// while the stepped edge drifts below 0.5 px; found by randomized search
+constexpr DriftCase kDriftCases[] = {
+    {true, 633.980591f, 0.542157471f, 0.527891457f, 0.531310022f, 509.301331f,
+     0.543327868f, 545.083252f},
+    {true, 9947.69141f, 0.556787014f, 0.527327061f, 0.534368515f, 6737.60449f,
+     0.544801712f, 8364.33398f},
+    {false, 10325.1328f, 0.539938748f, 0.5247913f, 0.527384162f, 3148.85352f, 0.f, 0.f},
+};
+
+// Same drift on convex paths, which FillPath walks with walk_simple_edges instead of walk_edges
+constexpr DriftCase kConvexDriftCases[] = {
+    {true, 4982.33203f, 0.537371039f, 0.530713439f, 0.523528099f, 4687.01758f,
+     0.526242554f, 4927.15381f},
+    {false, 6728.47363f, 0.533756196f, 0.523558378f, 0.526577234f, 2685.9502f, 0.f, 0.f},
+};
+
+SkPathBuilder make_drift_path(const DriftCase& c, float right) {
+    SkPathBuilder builder;
+    builder.moveTo(c.fX0, 0);
+    if (c.fCubic) {
+        builder.cubicTo(c.fC1, c.fY1, c.fC2, c.fY2, c.fX1, c.fHeight);
+    } else {
+        builder.quadTo(c.fC1, c.fY1, c.fX1, c.fHeight);
+    }
+    builder.lineTo(right, c.fHeight).lineTo(right, 0).close();
+    return builder;
+}
+
+void check_spans_inside_clip(skiatest::Reporter* reporter, const DriftCase& c,
+                             SkResolveConvexity convexity) {
+    const SkIRect clip = SkIRect::MakeLTRB(1, 0, 64, static_cast<int>(c.fHeight) + 2);
+    const SkPathBuilder builder = make_drift_path(c, 60);
+    const SkPathRaw raw = SkPathPriv::Raw(builder, convexity).value();
+    REPORTER_ASSERT(reporter, raw.isKnownToBeConvex() == (convexity == SkResolveConvexity::kYes),
+                    "height %g: unexpected convexity", c.fHeight);
+    SpanBoundsBlitter blitter;
+    SkScan::FillPath(raw, SkRegion(clip), &blitter);
+    // Exact bounds and one span per row, so dropped or over-clamped spans fail too
+    REPORTER_ASSERT(reporter, blitter.fMinX == clip.fLeft, "height %g: minX %d != %d",
+                    c.fHeight, blitter.fMinX, clip.fLeft);
+    REPORTER_ASSERT(reporter, blitter.fMaxRight == 60, "height %g: right %d != 60",
+                    c.fHeight, blitter.fMaxRight);
+    REPORTER_ASSERT(reporter, blitter.fSpanCount == SkScalarRoundToInt(c.fHeight),
+                    "height %g: spans %d != %d", c.fHeight, blitter.fSpanCount,
+                    SkScalarRoundToInt(c.fHeight));
+}
+}  // namespace
+
+// crbug.com/595981543: when the path bounds fit inside a rect clip, the scan converter drops
+// clipping, so every span must still stay inside the clip despite curve stepping drift
+DEF_TEST(FillPath_CurveDrift_SpansStayInsideRectClip, reporter) {
+    for (const DriftCase& c : kDriftCases) {
+        check_spans_inside_clip(reporter, c, SkResolveConvexity::kNo);
+    }
+    for (const DriftCase& c : kConvexDriftCases) {
+        check_spans_inside_clip(reporter, c, SkResolveConvexity::kYes);
+    }
 }

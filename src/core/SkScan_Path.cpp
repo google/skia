@@ -113,9 +113,12 @@ typedef void (*PrePostProc)(SkBlitter* blitter, int y, bool isStartOfScanline);
 #define PREPOST_START   true
 #define PREPOST_END     false
 
+// Spans are clamped to [leftClip, rightClip) even when the path is contained in the clip: curve
+// edges can step a pixel past the conservatively rounded bounds, and SkScanClipper drops its
+// clipping blitter for contained paths (same clamp as the analytic AA walkers)
 static void walk_edges(SkEdge* prevHead, SkPathFillType fillType,
                        SkBlitter* blitter, int start_y, int stop_y,
-                       PrePostProc proc, int rightClip) {
+                       PrePostProc proc, int leftClip, int rightClip) {
     validate_sort(prevHead->fNext);
 
     int curr_y = start_y;
@@ -145,10 +148,11 @@ static void walk_edges(SkEdge* prevHead, SkPathFillType fillType,
             w += static_cast<int>(currE->fWinding);
 
             if ((w & windingMask) == 0) { // we finished an interval
-                int width = x - left;
-                SkASSERT(width >= 0);
-                if (width > 0) {
-                    blitter->blitH(left, curr_y, width);
+                SkASSERT(x >= left);
+                int L = std::max(left, leftClip);
+                int R = std::min(x, rightClip);
+                if (L < R) {
+                    blitter->blitH(L, curr_y, R - L);
                 }
             }
 
@@ -181,9 +185,9 @@ static void walk_edges(SkEdge* prevHead, SkPathFillType fillType,
         }
 
         if ((w & windingMask) != 0) { // was our right-edge culled away?
-            int width = rightClip - left;
-            if (width > 0) {
-                blitter->blitH(left, curr_y, width);
+            int L = std::max(left, leftClip);
+            if (L < rightClip) {
+                blitter->blitH(L, curr_y, rightClip - L);
             }
         }
 
@@ -225,8 +229,9 @@ static bool update_edge(SkEdge* edge, int last_y) {
         }                                      \
     } while (0)
 
-// Needs Y to only change once (looser than convex in X)
-static void walk_simple_edges(SkEdge* prevHead, SkBlitter* blitter, int start_y, int stop_y) {
+// Needs Y to only change once (looser than convex in X). Clamps X like walk_edges
+static void walk_simple_edges(SkEdge* prevHead, SkBlitter* blitter, int start_y, int stop_y,
+                              int leftClip, int rightClip) {
     validate_sort(prevHead->fNext);
 
     SkEdge* leftE = prevHead->fNext;
@@ -259,6 +264,8 @@ static void walk_simple_edges(SkEdge* prevHead, SkBlitter* blitter, int start_y,
             if (L > R) {
                 std::swap(L, R);
             }
+            L = std::max(L, leftClip);
+            R = std::min(R, rightClip);
             if (L < R) {
                 count += 1;
                 blitter->blitRect(L, local_top, R - L, count);
@@ -271,6 +278,8 @@ static void walk_simple_edges(SkEdge* prevHead, SkBlitter* blitter, int start_y,
                 if (L > R) {
                     std::swap(L, R);
                 }
+                L = std::max(L, leftClip);
+                R = std::min(R, rightClip);
                 if (L < R) {
                     blitter->blitH(L, local_top, R - L);
                 }
@@ -459,10 +468,10 @@ static void sk_fill_path(const SkPathRaw& raw, const SkIRect& clipRect, SkBlitte
 
     // count >= 2 is required as the convex walker does not handle missing right edges
     if (raw.isKnownToBeConvex() && (nullptr == proc) && count >= 2) {
-        walk_simple_edges(&headEdge, blitter, start_y, stop_y);
+        walk_simple_edges(&headEdge, blitter, start_y, stop_y, clipRect.fLeft, clipRect.fRight);
     } else {
         walk_edges(&headEdge, raw.fillType(), blitter, start_y, stop_y, proc,
-                   clipRect.right());
+                   clipRect.fLeft, clipRect.fRight);
     }
 }
 
@@ -555,8 +564,9 @@ static bool clip_to_limit(const SkRegion& orig, SkRegion* reduced) {
 }
 
 // Bias used for conservative rounding of float rects to int rects, to nudge the irects a little
-// larger, so we don't "think" a path's bounds are inside a clip, when (due to numeric drift in
-// the scan-converter) we might walk beyond the predicted limits.
+// larger, so we rarely "think" a path's bounds are inside a clip when (due to numeric drift in
+// the scan-converter) we might walk beyond the predicted limits. The bias only picks the fast
+// path; the edge walkers clamp spans to the clip regardless.
 //
 // This value has been determined trial and error: pick the smallest value (after the 0.5) that
 // fixes any problematic cases (e.g. crbug.com/844457)
@@ -593,7 +603,7 @@ static inline int round_up_to_int(SkScalar x) {
  *  inspects the returned int-rect, and may disable clipping (for speed) if it thinks all of the
  *  edges will fit inside the clip's bounds. The scan-converter introduces slight numeric errors
  *  due to accumulated += of the slope, so this function is used to return a conservatively large
- *  int-bounds, and thus we will only disable clipping if we're sure the edges will stay in-bounds.
+ *  int-bounds. Tall curves can still drift past it, so the walkers clamp spans to the clip.
   */
 static SkIRect conservative_round_to_int(const SkRect& src) {
     return {
@@ -686,8 +696,9 @@ static int build_tri_edges(SkEdge edge[], const SkPoint pts[],
 }
 
 
+// clipRect is null when the triangle is contained in clipBounds
 static void sk_fill_triangle(const SkPoint pts[], const SkIRect* clipRect,
-                             SkBlitter* blitter, const SkIRect& ir) {
+                             const SkIRect& clipBounds, SkBlitter* blitter, const SkIRect& ir) {
     SkASSERT(pts && blitter);
 
     SkEdge edgeStorage[3];
@@ -723,7 +734,7 @@ static void sk_fill_triangle(const SkPoint pts[], const SkIRect* clipRect,
     if (clipRect && start_y < clipRect->fTop) {
         start_y = clipRect->fTop;
     }
-    walk_simple_edges(&headEdge, blitter, start_y, stop_y);
+    walk_simple_edges(&headEdge, blitter, start_y, stop_y, clipBounds.fLeft, clipBounds.fRight);
 }
 
 void SkScan::FillTriangle(const SkPoint pts[], const SkRasterClip& clip,
@@ -765,7 +776,7 @@ void SkScan::FillTriangle(const SkPoint pts[], const SkRasterClip& clip,
     SkScanClipper clipper(blitter, clipRgn, ir);
     blitter = clipper.getBlitter();
     if (blitter) {
-        sk_fill_triangle(pts, clipper.getClipRect(), blitter, ir);
+        sk_fill_triangle(pts, clipper.getClipRect(), clipRgn->getBounds(), blitter, ir);
     }
 }
 
