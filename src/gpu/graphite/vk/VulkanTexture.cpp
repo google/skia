@@ -344,7 +344,7 @@ sk_sp<VulkanDescriptorSet> VulkanTexture::getCachedSingleTextureDescriptorSet(
         const Sampler* sampler) const {
     SkASSERT(sampler);
     for (auto& cachedSet : fCachedSingleTextureDescSets) {
-        if (cachedSet.first->uniqueID() == sampler->uniqueID()) {
+        if (cachedSet.first.get() == sampler) {
             return cachedSet.second;
         }
     }

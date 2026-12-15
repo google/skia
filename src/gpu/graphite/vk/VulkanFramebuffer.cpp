@@ -65,20 +65,11 @@ VulkanFramebuffer::VulkanFramebuffer(const VulkanSharedContext* context,
 bool VulkanFramebuffer::compatible(const RenderPassDesc& renderPassDesc,
                                    const VulkanTexture* msaaTexture,
                                    const VulkanTexture* depthStencilTexture) {
-    auto compatibleTextures = [](const VulkanTexture* tex1, const VulkanTexture* tex2) {
-        if (tex1 && tex2) {
-            return tex1->uniqueID() == tex2->uniqueID();
-        } else if (!tex1 && !tex2){
-            return true;
-        }
-        return false;
-    };
-
     bool loadMSAAFromResolve = RenderPassDescWillLoadMSAAFromResolve(renderPassDesc);
 
     return fLoadMSAAFromResolve == loadMSAAFromResolve &&
-           compatibleTextures(msaaTexture, fMsaaTexture.get()) &&
-           compatibleTextures(depthStencilTexture, fDepthStencilTexture.get());
+           msaaTexture == fMsaaTexture.get() &&
+           depthStencilTexture == fDepthStencilTexture.get();
 }
 
 void VulkanFramebuffer::freeGpuData() {
