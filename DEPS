@@ -73,9 +73,9 @@ deps = {
   # vulkan-deps is a meta-repo containing several interdependent Khronos Vulkan repositories.
   # When the vulkan-deps revision is updated, those repos (spirv-headers, spirv-tools, vulkan-*)
   # should be updated as well.
-  "third_party/externals/vulkan-deps"            : "https://chromium.googlesource.com/vulkan-deps@5a032c5ec56be54ba980c12cb96d490b8fc36cd0",
+  "third_party/externals/vulkan-deps"            : "https://chromium.googlesource.com/vulkan-deps@a603618ccbdb69104d7d641e49e5696078f40028",
   "third_party/externals/spirv-headers"          : "https://chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Headers@7944ae8122329d77f6618b5984bd95335828eb1a",
-  "third_party/externals/spirv-tools"            : "https://chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Tools@00be4b3072abac74b1cf5cb330d2285f01859be0",
+  "third_party/externals/spirv-tools"            : "https://chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Tools@ad76d00a5cfe8591de539b85490b8b1fed1e48e9",
   "third_party/externals/vello"                  : "https://skia.googlesource.com/external/github.com/linebender/vello.git@3ee3bea02164c5a816fe6c16ef4e3a810edb7620",
   "third_party/externals/vulkan-headers"         : "https://chromium.googlesource.com/external/github.com/KhronosGroup/Vulkan-Headers@27673755cc88467e5d201001df7152475275a97f",
   "third_party/externals/vulkan-tools"           : "https://chromium.googlesource.com/external/github.com/KhronosGroup/Vulkan-Tools@38b67334fdec800f76680d365c9dfc4595f1f78b",
