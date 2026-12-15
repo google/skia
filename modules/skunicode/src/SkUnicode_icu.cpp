@@ -86,6 +86,17 @@ static inline SkUnichar utf8_next(const char** ptr, const char* end) {
     return val < 0 ? 0xFFFD : val;
 }
 
+// SkBreakIterator::kDone and status() match ICU constants unchanged
+static_assert(SkBreakIterator::kDone == UBRK_DONE);
+static_assert(SkBreakIterator::kLineSoft == UBRK_LINE_SOFT);
+static_assert(SkBreakIterator::kLineHard == UBRK_LINE_HARD);
+static_assert(SkBreakIterator::kWordNone == UBRK_WORD_NONE);
+static_assert(SkBreakIterator::kWordNoneLimit == UBRK_WORD_NONE_LIMIT);
+static_assert(SkBreakIterator::kWordNumber == UBRK_WORD_NUMBER);
+static_assert(SkBreakIterator::kWordLetter == UBRK_WORD_LETTER);
+static_assert(SkBreakIterator::kWordKana == UBRK_WORD_KANA);
+static_assert(SkBreakIterator::kWordIdeo == UBRK_WORD_IDEO);
+
 static UBreakIteratorType convertType(SkUnicode::BreakType type) {
     switch (type) {
         case SkUnicode::BreakType::kLines: return UBRK_LINE;
@@ -110,6 +121,21 @@ class SkBreakIterator_icu : public SkBreakIterator {
     Position next() override { return fLastResult = sk_ubrk_next(fBreakIterator.get()); }
     Status status() override { return sk_ubrk_getRuleStatus(fBreakIterator.get()); }
     bool isDone() override { return fLastResult == UBRK_DONE; }
+    Position last() override { return fLastResult = sk_ubrk_last(fBreakIterator.get()); }
+    Position previous() override { return fLastResult = sk_ubrk_previous(fBreakIterator.get()); }
+    // ubrk_preceding/ubrk_following treat offsets outside the text as the SkBreakIterator
+    // contract does, so they need no clamping (SkUnicode_BreakIterator_Navigation pins it)
+    Position preceding(Position offset) override {
+        return fLastResult = sk_ubrk_preceding(fBreakIterator.get(), offset);
+    }
+    Position following(Position offset) override {
+        return fLastResult = sk_ubrk_following(fBreakIterator.get(), offset);
+    }
+    bool isBoundary(Position offset) override {
+        bool boundary = sk_ubrk_isBoundary(fBreakIterator.get(), offset) != 0;
+        fLastResult = sk_ubrk_current(fBreakIterator.get());
+        return boundary;
+    }
 
     bool setText(const char utftext8[], int utf8Units) override {
         UErrorCode status = U_ZERO_ERROR;

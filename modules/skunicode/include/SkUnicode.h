@@ -80,6 +80,100 @@ public:
     virtual bool isDone() = 0;
     virtual bool setText(const char utftext8[], int utf8Units) = 0;
     virtual bool setText(const char16_t utftext16[], int utf16Units) = 0;
+
+    // Returned by next() and the navigation calls below when there is no such boundary. isDone()
+    // is only guaranteed for first()/next() loops; test navigation results against kDone
+    static constexpr Position kDone = -1;
+
+    // status() in ICU rule status numbering: it classifies the segment that ends at current()
+    // and is 0 at the first boundary. Grapheme and sentence statuses are backend-specific
+
+    // Line iterators: kLineHard after a UAX #14 mandatory break (BK, LF, lone CR, NL). The
+    // libgrapheme and client line iterators are best effort and may not satisfy the full
+    // navigation contract
+    static constexpr Status kLineSoft = 0;
+    static constexpr Status kLineHard = 100;
+    // Word iterators: a value in [k, k + 100) of one class below. Kana words are kWordIdeo, as
+    // the ICU root rules never return kWordKana. kWordNone is spaces and punctuation, statuses
+    // >= kWordNoneLimit end a word
+    static constexpr Status kWordNone = 0;
+    static constexpr Status kWordNoneLimit = 100;
+    static constexpr Status kWordNumber = 100;
+    static constexpr Status kWordLetter = 200;
+    static constexpr Status kWordKana = 300;
+    static constexpr Status kWordIdeo = 400;
+
+    // Navigation over the boundaries of the last setText, in its code units. A call that returns
+    // a boundary makes it current(), so next() and status() continue from there. Offsets inside a
+    // code point are unspecified
+    virtual Position last() = 0;
+    // The boundary before current(), or kDone at first()
+    virtual Position previous() = 0;
+    // The last boundary < offset; any offset past the text end gives last()
+    virtual Position preceding(Position offset) = 0;
+    // The first boundary > offset; any negative offset gives first()
+    virtual Position following(Position offset) = 0;
+    // Whether offset is a boundary; current() becomes the first boundary >= offset, unspecified
+    // past the last boundary
+    virtual bool isBoundary(Position offset) = 0;
+
+protected:
+    // Fallback O(n) navigation helpers built on first()/next() for backends without native
+    // random-access or backward iteration; inline so builds without SkUnicode.cpp still link
+    Position defaultLast() {
+        BoundarySeek s = this->seekBoundary(std::numeric_limits<Position>::max());
+        return s.at != kDone ? s.at : this->seekBoundaryIndex(s.below - 1);
+    }
+    // O(n) fallback for previous(); re-walks from first()
+    Position defaultPrevious() { return this->defaultPreceding(this->current()); }
+    // O(n) fallback for preceding(); seeks the last boundary < offset
+    Position defaultPreceding(Position offset) {
+        return this->seekBoundaryIndex(this->seekBoundary(offset).below - 1);
+    }
+    // O(n) fallback for following(); seeks the first boundary > offset
+    Position defaultFollowing(Position offset) {
+        if (offset == std::numeric_limits<Position>::max()) {
+            return kDone;
+        }
+        return this->seekBoundary(offset + 1).at;
+    }
+    // O(n) fallback for isBoundary(); seeks first so current() moves for negative offsets too
+    bool defaultIsBoundary(Position offset) {
+        return this->seekBoundary(offset).at == offset && offset >= 0;
+    }
+
+private:
+    struct BoundarySeek {
+        int below;    // Boundaries < target
+        Position at;  // First boundary >= target, current(); or kDone
+    };
+
+    // Walks from first() to the first boundary >= target. Also stops if a backend's next() fails
+    // to move forward, so a broken iterator cannot loop forever
+    BoundarySeek seekBoundary(Position target) {
+        int below = 0;
+        Position prev = kDone;
+        for (Position pos = this->first(); !this->isDone() && pos > prev; pos = this->next()) {
+            if (pos >= target) {
+                return {below, pos};
+            }
+            ++below;
+            prev = pos;
+        }
+        return {below, kDone};
+    }
+
+    // Makes the boundary at index current(), or returns kDone after first() for index < 0
+    Position seekBoundaryIndex(int index) {
+        Position pos = this->first();
+        if (index < 0) {
+            return kDone;
+        }
+        for (int i = 0; i < index; ++i) {
+            pos = this->next();
+        }
+        return pos;
+    }
 };
 
 class SKUNICODE_API SkUnicode : public SkRefCnt {

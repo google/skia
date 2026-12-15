@@ -259,39 +259,66 @@ private:
 class SkBreakIterator_libgrapheme: public SkBreakIterator {
     SkUnicode_libgrapheme* fUnicode;
     std::vector<SkUnicode::LineBreakBefore> fLineBreaks;
-    Position fLineBreakIndex;
-    static constexpr const SkUnicode::Position kDone = -1;
+    Position fLineBreakIndex = 0;
+
 public:
     explicit SkBreakIterator_libgrapheme(SkUnicode_libgrapheme* unicode) : fUnicode(unicode) { }
     Position first() override
       { return fLineBreaks[(fLineBreakIndex = 0)].pos; }
     Position current() override
       { return fLineBreaks[fLineBreakIndex].pos; }
-    Position next() override
-      { return fLineBreaks[++fLineBreakIndex].pos; }
-    Status status() override {
-        return fLineBreaks[fLineBreakIndex].breakType ==
-                       SkUnicode::LineBreakType::kHardLineBreak
-                       ? SkUnicode::CodeUnitFlags::kHardLineBreakBefore
-                       : SkUnicode::CodeUnitFlags::kSoftLineBreakBefore;
+    Position next() override {
+        if (this->isDone()) {
+            return kDone;
+        }
+        return fLineBreaks[++fLineBreakIndex].pos;
     }
-    bool isDone() override { return fLineBreaks[fLineBreakIndex].pos == kDone; }
+    Status status() override {
+        return fLineBreaks[fLineBreakIndex].breakType == SkUnicode::LineBreakType::kHardLineBreak
+                       ? kLineHard
+                       : kLineSoft;
+    }
+    bool isDone() override { return this->current() == kDone; }
+    Position last() override { return this->defaultLast(); }
+    Position previous() override { return this->defaultPrevious(); }
+    Position preceding(Position offset) override { return this->defaultPreceding(offset); }
+    Position following(Position offset) override { return this->defaultFollowing(offset); }
+    bool isBoundary(Position offset) override { return this->defaultIsBoundary(offset); }
     bool setText(const char utftext8[], int utf8Units) override {
+        // A rejected text leaves the empty-text state, not the previous text's boundaries
+        const bool valid = utf8Units >= 0 && (utf8Units == 0 || utftext8);
         fLineBreaks.clear();
-        // first() must always go to the beginning of the string.
-        fLineBreaks.emplace_back(0, SkUnicode::LineBreakType::kHardLineBreak);
-        for (size_t pos = 0; pos < SkToSizeT(utf8Units);) {
-            pos += grapheme_next_line_break_utf8(utftext8 + pos, utf8Units - pos);
-            auto codePoint = utftext8[pos];
+        // first() must always go to the beginning of the string with status() == 0
+        fLineBreaks.emplace_back(0, SkUnicode::LineBreakType::kSoftLineBreak);
+        for (size_t pos = 0; valid && pos < SkToSizeT(utf8Units);) {
+            const size_t segmentStart = pos;
+            const size_t step = grapheme_next_line_break_utf8(utftext8 + pos, utf8Units - pos);
+            if (step == 0) {
+                // Truncated UTF-8 at end of buffer yields 0; emit the terminal boundary and stop
+                fLineBreaks.emplace_back(utf8Units, SkUnicode::LineBreakType::kSoftLineBreak);
+                break;
+            }
+            pos += step;
+            // Classify the code point ending the segment; step back over UTF-8 continuation bytes
+            // so multi-byte breaks (U+0085, U+2028, U+2029) decode whole without reading past end
+            size_t lastStart = pos - 1;
+            while (lastStart > segmentStart &&
+                   (static_cast<uint8_t>(utftext8[lastStart]) & 0xC0) == 0x80) {
+                --lastStart;
+            }
+            const char* last = utftext8 + lastStart;
+            const SkUnichar codePoint = SkUTF::NextUTF8(&last, utftext8 + pos);
+            const bool isHard =
+                    fUnicode->isHardBreak(codePoint) || codePoint == 0x0085 ||
+                    (codePoint == '\r' && (pos == SkToSizeT(utf8Units) || utftext8[pos] != '\n'));
             fLineBreaks.emplace_back(pos,
-                                     fUnicode->isHardBreak(codePoint)
-                                    ? SkUnicode::LineBreakType::kHardLineBreak
-                                    : SkUnicode::LineBreakType::kSoftLineBreak);
+                                     isHard ? SkUnicode::LineBreakType::kHardLineBreak
+                                            : SkUnicode::LineBreakType::kSoftLineBreak);
         }
         // There is always an "end" which signals "done".
         fLineBreaks.emplace_back(kDone, SkUnicode::LineBreakType::kHardLineBreak);
         fLineBreakIndex = 0;
-        return true;
+        return valid;
     }
     bool setText(const char16_t utftext16[], int utf16Units) override {
         SkASSERT(false);

@@ -22,6 +22,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <memory>
+#include <utility>
 
 using namespace skottie;
 
@@ -370,7 +371,8 @@ std::unique_ptr<SkBreakIterator> MakeIntersectingBreakIteratorForTesting(
 DEF_TEST(Skottie_Shaper_breakiter, r) {
     class MockBreakIterator final : public SkBreakIterator {
     public:
-        explicit MockBreakIterator(std::vector<Position> brks) : fBreaks(std::move(brks)) {}
+        explicit MockBreakIterator(std::vector<Position> brks, Status status = 0)
+                : fBreaks(std::move(brks)), fStatus(status) {}
 
         Position first() override {
             this->reset();
@@ -389,7 +391,7 @@ DEF_TEST(Skottie_Shaper_breakiter, r) {
             }
             return fCurrent;
         }
-        Status status() override { return 0; }
+        Status status() override { return fStatus; }
         bool isDone() override { return fDone; }
         bool setText(const char[], int) override {
             this->reset();
@@ -399,6 +401,11 @@ DEF_TEST(Skottie_Shaper_breakiter, r) {
             this->reset();
             return true;
         }
+        Position last() override { SkUNREACHABLE; }
+        Position previous() override { SkUNREACHABLE; }
+        Position preceding(Position) override { SkUNREACHABLE; }
+        Position following(Position) override { SkUNREACHABLE; }
+        bool isBoundary(Position) override { SkUNREACHABLE; }
 
     private:
         void reset() {
@@ -408,6 +415,7 @@ DEF_TEST(Skottie_Shaper_breakiter, r) {
         }
 
         const std::vector<Position> fBreaks;
+        const Status                fStatus;
         Position                    fCurrent = 0;
         bool                        fDone    = false;
         size_t                      fIndex   = 0;
@@ -494,6 +502,31 @@ DEF_TEST(Skottie_Shaper_breakiter, r) {
     check({1, 5, 9}, {3, 5, 7, 9},   {5, 9   });
     check({1, 5, 9}, {1, 3, 5, 9},   {1, 5, 9});
     check({1, 5, 9}, {1, 5, 7, 9},   {1, 5, 9});
+
+    // Navigation walks the intersected boundaries {0, 1, 5, 7}; status() comes from the first
+    // (line) iterator, which sits on current()
+    auto it = MakeIntersectingBreakIteratorForTesting(
+            std::make_unique<MockBreakIterator>(std::vector<SkBreakIterator::Position>{1, 3, 5, 7},
+                                                7),
+            std::make_unique<MockBreakIterator>(std::vector<SkBreakIterator::Position>{1, 5, 7},
+                                                9));
+    const std::array<std::pair<SkBreakIterator::Position, SkBreakIterator::Position>, 9> nav = {{
+            {it->last(), 7},
+            {it->previous(), 5},
+            {it->preceding(5), 1},
+            {it->preceding(0), SkBreakIterator::kDone},
+            {it->following(1), 5},
+            {it->following(7), SkBreakIterator::kDone},
+            {it->following(-5), 0},
+            {it->isBoundary(5), 1},
+            {it->isBoundary(3), 0},
+    }};
+    for (size_t i = 0; i < nav.size(); ++i) {
+        REPORTER_ASSERT(r, nav[i].first == nav[i].second, "nav %zu: %d, expected %d", i,
+                        nav[i].first, nav[i].second);
+    }
+    REPORTER_ASSERT(r, it->current() == 5, "current %d", it->current());
+    REPORTER_ASSERT(r, it->status() == 7, "status %d", it->status());
 }
 
 DEF_TEST(Skottie_Shaper_fallback_metrics, reporter) {

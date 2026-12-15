@@ -4,13 +4,15 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 """Generates modules/skunicode/src/SkUnicode_apple_tables.h from the Unicode Character
-Database, so SkUnicode_apple answers getScript and isNonSpacingMark the way ICU does. Use the
-UCD version of third_party/externals/icu (U_UNICODE_VERSION in uchar.h):
+Database, so SkUnicode_apple answers getScript and isNonSpacingMark and classifies words the
+way ICU does. Use the UCD version of third_party/externals/icu (U_UNICODE_VERSION in uchar.h):
 
   curl -O https://www.unicode.org/Public/17.0.0/ucd/Scripts.txt
   curl -O https://www.unicode.org/Public/17.0.0/ucd/PropertyValueAliases.txt
   curl -O https://www.unicode.org/Public/17.0.0/ucd/extracted/DerivedGeneralCategory.txt
-  python3 tools/unicode/generate_skunicode_tables.py 17.0.0 <dir with the three files> \
+  curl -O https://www.unicode.org/Public/17.0.0/ucd/PropList.txt
+  curl -O https://www.unicode.org/Public/17.0.0/ucd/auxiliary/WordBreakProperty.txt
+  python3 tools/unicode/generate_skunicode_tables.py 17.0.0 <dir with the five files> \
       > modules/skunicode/src/SkUnicode_apple_tables.h
 """
 
@@ -60,22 +62,40 @@ def script_ranges(ucd_dir):
     return tags, starts
 
 
-def mark_ranges(ucd_dir):
-    """Returns the merged inclusive ranges of General_Category Mn and Me"""
+def ucd_path(ucd_dir, subdir, name):
+    """Accepts either an unpacked UCD tree (extracted/, auxiliary/) or a flat directory of curl
+    downloads"""
+    path = os.path.join(ucd_dir, subdir, name)
+    return path if os.path.exists(path) else os.path.join(ucd_dir, name)
+
+
+def merged_ranges(rows):
+    """Returns the sorted, merged inclusive ranges of (first, last) rows"""
     ranges = []
-    # Accept either an unpacked UCD tree (extracted/) or a flat directory of curl downloads
-    path = os.path.join(ucd_dir, 'extracted', 'DerivedGeneralCategory.txt')
-    if not os.path.exists(path):
-        path = os.path.join(ucd_dir, 'DerivedGeneralCategory.txt')
-    # DerivedGeneralCategory.txt groups by category, so sort by code point for binary search
-    for first, last, category in sorted(parse_ucd(path)):
-        if category not in ('Mn', 'Me'):
-            continue
-        if ranges and ranges[-1][1] + 1 == first:
-            ranges[-1] = (ranges[-1][0], last)
+    # UCD files group rows by value, so sort by code point for binary search
+    for first, last in sorted(rows):
+        if ranges and ranges[-1][1] + 1 >= first:
+            ranges[-1] = (ranges[-1][0], max(ranges[-1][1], last))
         else:
             ranges.append((first, last))
     return ranges
+
+
+def mark_ranges(ucd_dir):
+    """Returns the merged inclusive ranges of General_Category Mn and Me"""
+    path = ucd_path(ucd_dir, 'extracted', 'DerivedGeneralCategory.txt')
+    return merged_ranges((first, last) for first, last, category in parse_ucd(path)
+                         if category in ('Mn', 'Me'))
+
+
+def word_ideographic_ranges(ucd_dir):
+    """Returns the merged inclusive ranges of the code points ICU word rules give status 400
+    (UBRK_WORD_IDEO): Ideographic, Script Hiragana and Word_Break Katakana"""
+    sources = [(os.path.join(ucd_dir, 'PropList.txt'), 'Ideographic'),
+               (os.path.join(ucd_dir, 'Scripts.txt'), 'Hiragana'),
+               (ucd_path(ucd_dir, 'auxiliary', 'WordBreakProperty.txt'), 'Katakana')]
+    return merged_ranges((first, last) for path, wanted in sources
+                         for first, last, value in parse_ucd(path) if value == wanted)
 
 
 def emit(items, per_line):
@@ -89,6 +109,7 @@ def main():
     version, ucd_dir = sys.argv[1], sys.argv[2]
     tags, starts = script_ranges(ucd_dir)
     marks = mark_ranges(ucd_dir)
+    ideographs = word_ideographic_ranges(ucd_dir)
     print(f'''/*
  * Copyright 2026 Google LLC
  *
@@ -133,8 +154,16 @@ static_assert(std::is_sorted(kScriptRanges.begin(),
 inline constexpr std::array<std::pair<SkUnichar, SkUnichar>, {len(marks)}>
         kNonSpacingMarkRanges{{{{''')
     emit([f'{{0x{a:04X}, 0x{b:04X}}}' for a, b in marks], 4)
-    print('''}};
+    print(f'''}}}};
 static_assert(std::is_sorted(kNonSpacingMarkRanges.begin(), kNonSpacingMarkRanges.end()));
+
+// Sorted, disjoint inclusive ranges whose words ICU numbers UBRK_WORD_IDEO: Ideographic, Script
+// Hiragana and Word_Break Katakana
+inline constexpr std::array<std::pair<SkUnichar, SkUnichar>, {len(ideographs)}>
+        kWordIdeographicRanges{{{{''')
+    emit([f'{{0x{a:04X}, 0x{b:04X}}}' for a, b in ideographs], 4)
+    print('''}};
+static_assert(std::is_sorted(kWordIdeographicRanges.begin(), kWordIdeographicRanges.end()));
 
 }  // namespace SkUnicodeTables
 

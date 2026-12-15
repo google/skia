@@ -258,11 +258,16 @@ public:
       { return fData->fLineBreaks[fStart + fLastResult + 1].pos; }
     Status status() override {
         return fData->fLineBreaks[fStart + fLastResult].breakType ==
-                       SkUnicode::LineBreakType::kHardLineBreak
-                       ? SkUnicode::CodeUnitFlags::kHardLineBreakBefore
-                       : SkUnicode::CodeUnitFlags::kSoftLineBreakBefore;
+                               SkUnicode::LineBreakType::kHardLineBreak
+                       ? kLineHard
+                       : kLineSoft;
     }
     bool isDone() override { return fStart + fLastResult == fEnd; }
+    Position last() override { return this->defaultLast(); }
+    Position previous() override { return this->defaultPrevious(); }
+    Position preceding(Position offset) override { return this->defaultPreceding(offset); }
+    Position following(Position offset) override { return this->defaultFollowing(offset); }
+    bool isBoundary(Position offset) override { return this->defaultIsBoundary(offset); }
     bool setText(const char utftext8[], int utf8Units) override {
         SkASSERT(utftext8 >= fData->fText8.data() &&
                  utf8Units <= SkToS16(fData->fText8.size()));

@@ -41,6 +41,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
+#include <limits>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -396,7 +399,7 @@ DEF_TEST(SkUnicode_Apple_BreakIterator_Utf8_Hostile, reporter) {
     }
 
     {
-        // UAX #14 LF and U+2029 Paragraph Separator must produce kHardLineBreakBefore status
+        // UAX #14 LF and U+2029 Paragraph Separator must produce kLineHard status
         SkString text("Привет\nмир\u2029конец");
         auto lineIter = apple->makeBreakIterator(SkUnicode::BreakType::kLines);
         REPORTER_ASSERT(reporter, lineIter);
@@ -409,10 +412,11 @@ DEF_TEST(SkUnicode_Apple_BreakIterator_Utf8_Hostile, reporter) {
         }
         std::vector<SkBreakIterator::Position> expectedLines = {0, 13, 22, 32};
         REPORTER_ASSERT(reporter, breaks == expectedLines);
-        REPORTER_ASSERT(reporter, !(statuses[0] & SkUnicode::CodeUnitFlags::kHardLineBreakBefore));
-        REPORTER_ASSERT(reporter, statuses[1] & SkUnicode::CodeUnitFlags::kHardLineBreakBefore);
-        REPORTER_ASSERT(reporter, statuses[2] & SkUnicode::CodeUnitFlags::kHardLineBreakBefore);
-        REPORTER_ASSERT(reporter, !(statuses[3] & SkUnicode::CodeUnitFlags::kHardLineBreakBefore));
+        std::vector<SkBreakIterator::Status> expectedStatuses = {SkBreakIterator::kLineSoft,
+                                                                 SkBreakIterator::kLineHard,
+                                                                 SkBreakIterator::kLineHard,
+                                                                 SkBreakIterator::kLineSoft};
+        REPORTER_ASSERT(reporter, statuses == expectedStatuses);
     }
 
     {
@@ -490,7 +494,7 @@ DEF_TEST(SkUnicode_Apple_BreakIterator_Utf16_Hostile, reporter) {
     }
 
     {
-        // UAX #14 LF and U+2029 Paragraph Separator must produce kHardLineBreakBefore in UTF-16
+        // UAX #14 LF and U+2029 Paragraph Separator must produce kLineHard in UTF-16
         std::u16string u16Text = u"Привет\nмир\u2029конец";
         auto lineIter = apple->makeBreakIterator(SkUnicode::BreakType::kLines);
         REPORTER_ASSERT(reporter, lineIter);
@@ -503,10 +507,11 @@ DEF_TEST(SkUnicode_Apple_BreakIterator_Utf16_Hostile, reporter) {
         }
         std::vector<SkBreakIterator::Position> expectedLines = {0, 7, 11, 16};
         REPORTER_ASSERT(reporter, breaks == expectedLines);
-        REPORTER_ASSERT(reporter, !(statuses[0] & SkUnicode::CodeUnitFlags::kHardLineBreakBefore));
-        REPORTER_ASSERT(reporter, statuses[1] & SkUnicode::CodeUnitFlags::kHardLineBreakBefore);
-        REPORTER_ASSERT(reporter, statuses[2] & SkUnicode::CodeUnitFlags::kHardLineBreakBefore);
-        REPORTER_ASSERT(reporter, !(statuses[3] & SkUnicode::CodeUnitFlags::kHardLineBreakBefore));
+        std::vector<SkBreakIterator::Status> expectedStatuses = {SkBreakIterator::kLineSoft,
+                                                                 SkBreakIterator::kLineHard,
+                                                                 SkBreakIterator::kLineHard,
+                                                                 SkBreakIterator::kLineSoft};
+        REPORTER_ASSERT(reporter, statuses == expectedStatuses);
     }
 
     {
@@ -1882,5 +1887,689 @@ DEF_TEST(SkUnicode_ICU_DictionaryWordBreaks, reporter) {
         REPORTER_ASSERT(reporter, split == hasDictionary, "got \"%s\", expected %s",
                         joined->c_str(), hasDictionary ? "several words" : "one word");
     }
+}
+#endif
+
+#if defined(SK_UNICODE_ICU_IMPLEMENTATION) || defined(SK_UNICODE_APPLE_IMPLEMENTATION)
+// Forwards only the virtuals that predate navigation and delegates navigation to the protected
+// SkBreakIterator default*() helpers over a real backend
+class ForwardOnlyBreakIterator final : public SkBreakIterator {
+public:
+    explicit ForwardOnlyBreakIterator(std::unique_ptr<SkBreakIterator> iter)
+            : fIter(std::move(iter)) {}
+    Position first() override { return fIter->first(); }
+    Position current() override { return fIter->current(); }
+    Position next() override { return fIter->next(); }
+    Status status() override { return fIter->status(); }
+    bool isDone() override { return fIter->isDone(); }
+    bool setText(const char utftext8[], int utf8Units) override {
+        return fIter->setText(utftext8, utf8Units);
+    }
+    bool setText(const char16_t utftext16[], int utf16Units) override {
+        return fIter->setText(utftext16, utf16Units);
+    }
+    Position last() override { return this->defaultLast(); }
+    Position previous() override { return this->defaultPrevious(); }
+    Position preceding(Position offset) override { return this->defaultPreceding(offset); }
+    Position following(Position offset) override { return this->defaultFollowing(offset); }
+    bool isBoundary(Position offset) override { return this->defaultIsBoundary(offset); }
+
+private:
+    std::unique_ptr<SkBreakIterator> fIter;
+};
+
+static bool is_code_point_start(char c) { return (static_cast<uint8_t>(c) & 0xC0) != 0x80; }
+static bool is_code_point_start(char16_t c) { return !SkUTF::IsTrailingSurrogateUTF16(c); }
+
+using WalkedBoundary = std::pair<SkBreakIterator::Position, SkBreakIterator::Status>;
+
+// next() past the end leaves current() on the last boundary and previous() steps back from it;
+// last()/previous() then visit every boundary in reverse with its status
+static void check_backward_walk(skiatest::Reporter* reporter,
+                                SkBreakIterator* iter,
+                                const std::vector<WalkedBoundary>& walk,
+                                const char* label) {
+    using Position = SkBreakIterator::Position;
+    constexpr Position kDone = SkBreakIterator::kDone;
+    const Position currentAfterDone = iter->current();
+    const Position previousAfterDone = iter->previous();
+    const bool previousRecovered = previousAfterDone == kDone || !iter->isDone();
+    const Position expectedPrevious = walk.size() > 1 ? walk[walk.size() - 2].first : kDone;
+    REPORTER_ASSERT(reporter,
+                    currentAfterDone == walk.back().first &&
+                            previousAfterDone == expectedPrevious && previousRecovered,
+                    "%s: after done current %d previous %d recovered %d, expected %d %d",
+                    label,
+                    currentAfterDone,
+                    previousAfterDone,
+                    previousRecovered,
+                    walk.back().first,
+                    expectedPrevious);
+
+    std::vector<WalkedBoundary> backwards;
+    bool allNotDone = true;
+    for (Position pos = iter->last(); pos != kDone && backwards.size() <= walk.size();
+         pos = iter->previous()) {
+        allNotDone = allNotDone && !iter->isDone();
+        backwards.emplace_back(pos, iter->status());
+    }
+    REPORTER_ASSERT(
+            reporter,
+            allNotDone &&
+                    std::equal(backwards.rbegin(), backwards.rend(), walk.begin(), walk.end()),
+            "%s: last()/previous() walked %zu boundaries (allNotDone %d), expected %zu "
+            "with statuses",
+            label,
+            backwards.size(),
+            allNotDone,
+            walk.size());
+}
+
+// following, preceding and isBoundary at one offset, with the status() and next() each returned
+// boundary leaves; reports a mismatch and returns false
+static bool check_offset(skiatest::Reporter* reporter,
+                         SkBreakIterator* iter,
+                         const std::vector<WalkedBoundary>& walk,
+                         int offset,
+                         const char* label) {
+    using Position = SkBreakIterator::Position;
+    using Status = SkBreakIterator::Status;
+    constexpr Position kDone = SkBreakIterator::kDone;
+    auto below = std::ranges::lower_bound(walk, offset, {}, &WalkedBoundary::first);
+    auto above = std::ranges::upper_bound(walk, offset, {}, &WalkedBoundary::first);
+    // kDone pairs with status 0 here, as status() after kDone is unspecified
+    auto at = [&](auto it) { return it == walk.end() ? WalkedBoundary{kDone, 0} : *it; };
+    const WalkedBoundary expectedFollowing = at(above);
+    const Position expectedFollowingNext = above == walk.end() ? kDone : at(above + 1).first;
+    const WalkedBoundary expectedPreceding =
+            below == walk.begin() ? WalkedBoundary{kDone, 0} : *(below - 1);
+    const Position expectedPrecedingNext = at(below).first;
+    const bool expectedBoundary = below != walk.end() && below->first == offset;
+
+    const Position following = iter->following(offset);
+    const bool followingNotDone = following == kDone || !iter->isDone();
+    const Status followingStatus = following == kDone ? 0 : iter->status();
+    const Position followingNext = following == kDone ? kDone : iter->next();
+    const Position preceding = iter->preceding(offset);
+    const bool precedingNotDone = preceding == kDone || !iter->isDone();
+    const Status precedingStatus = preceding == kDone ? 0 : iter->status();
+    const Position precedingNext = preceding == kDone ? kDone : iter->next();
+    // Move away from expectedPrecedingNext so isBoundary() has to reposition current()
+    if (walk.size() > 1) {
+        if (expectedPrecedingNext == walk.front().first) {
+            iter->last();
+        } else {
+            iter->first();
+        }
+    }
+    const bool boundary = iter->isBoundary(offset);
+    const bool boundaryNotDone = below == walk.end() || !iter->isDone();
+    // current() after isBoundary past the last boundary is unspecified
+    const Position boundaryCurrent = below == walk.end() ? kDone : iter->current();
+
+    if (WalkedBoundary{following, followingStatus} == expectedFollowing && followingNotDone &&
+        followingNext == expectedFollowingNext &&
+        WalkedBoundary{preceding, precedingStatus} == expectedPreceding && precedingNotDone &&
+        (preceding == kDone || precedingNext == expectedPrecedingNext) &&
+        boundary == expectedBoundary && boundaryNotDone &&
+        boundaryCurrent == expectedPrecedingNext) {
+        return true;
+    }
+    ERRORF(reporter,
+           "%s offset %d: following %d:%d next %d (notDone %d), preceding %d:%d next %d (notDone "
+           "%d), isBoundary %d current %d (notDone %d); expected %d:%d %d, %d:%d %d, %d %d",
+           label,
+           offset,
+           following,
+           followingStatus,
+           followingNext,
+           followingNotDone,
+           preceding,
+           precedingStatus,
+           precedingNext,
+           precedingNotDone,
+           boundary,
+           boundaryCurrent,
+           boundaryNotDone,
+           expectedFollowing.first,
+           expectedFollowing.second,
+           expectedFollowingNext,
+           expectedPreceding.first,
+           expectedPreceding.second,
+           expectedPrecedingNext,
+           expectedBoundary,
+           expectedPrecedingNext);
+    return false;
+}
+
+// Checks every navigation call and the status() it leaves against the boundaries next() walks,
+// at every code point offset in [-1, len + 1]. Reports the first mismatch only, as one wrong
+// boundary would otherwise fail every offset after it
+template <typename CharT>
+static void check_navigation(skiatest::Reporter* reporter,
+                             SkBreakIterator* iter,
+                             const std::basic_string<CharT>& text,
+                             const char* label) {
+    if (!iter->setText(text.data(), SkToInt(text.size()))) {
+        ERRORF(reporter, "%s: setText failed", label);
+        return;
+    }
+    std::vector<WalkedBoundary> walk;
+    for (auto pos = iter->first(); !iter->isDone(); pos = iter->next()) {
+        walk.emplace_back(pos, iter->status());
+    }
+    if (walk.empty()) {
+        ERRORF(reporter, "%s: no boundaries", label);
+        return;
+    }
+    check_backward_walk(reporter, iter, walk, label);
+    if (!check_offset(reporter, iter, walk, std::numeric_limits<int>::min(), label) ||
+        !check_offset(reporter, iter, walk, std::numeric_limits<int>::max(), label)) {
+        return;
+    }
+    const int len = SkToInt(text.size());
+    for (int offset = -1; offset <= len + 1; ++offset) {
+        if (offset >= 0 && offset < len && !is_code_point_start(text[offset])) {
+            continue;
+        }
+        if (!check_offset(reporter, iter, walk, offset, label)) {
+            return;
+        }
+    }
+}
+
+// Navigation agrees with the boundaries next() walks for every break type, both setText
+// overloads, the backend iterator and the SkBreakIterator defaults.
+// Libgrapheme is left out (UTF-8 line-only and current() == kDone after EOF); client is left out
+// (caller-supplied breaks, broken next(), and no word iterator)
+static void SkUnicode_BreakIterator_Navigation(skiatest::Reporter*, sk_sp<SkUnicode>);
+DEF_TEST_ICU(SkUnicode_BreakIterator_Navigation, reporter)
+DEF_TEST_APPLE(SkUnicode_BreakIterator_Navigation, reporter)
+void SkUnicode_BreakIterator_Navigation(skiatest::Reporter* reporter, sk_sp<SkUnicode> unicode) {
+    // Windows test bots do not ship icudtl.dat, so ICU cannot load there
+#if !defined(SK_BUILD_FOR_WIN)
+    REPORTER_ASSERT(reporter, unicode);
+#endif
+    if (!unicode) {
+        return;
+    }
+    const std::array<std::string, 6> texts = {
+            "",
+            "Hello, world! It's 3.14 o'clock now.",
+            "\u6211\u5728\u5b66\u4e60 language \u4e2d\u6587\u3002",
+            "a\U0001F468\u200D\U0001F469\u200D\U0001F467\r\nb",
+            "line one\nline two  ",
+            "\u05d0\u05d1\u05d2 \u05d3\u05d4 123",
+    };
+    constexpr std::array<std::pair<SkUnicode::BreakType, const char*>, 4> kTypes = {{
+            {SkUnicode::BreakType::kWords, "words"},
+            {SkUnicode::BreakType::kGraphemes, "graphemes"},
+            {SkUnicode::BreakType::kLines, "lines"},
+            {SkUnicode::BreakType::kSentences, "sentences"},
+    }};
+    for (auto [type, typeName] : kTypes) {
+        for (bool defaults : {false, true}) {
+            // One iterator per type goes through every text, so setText must reset it
+            std::unique_ptr<SkBreakIterator> iter = unicode->makeBreakIterator(type);
+            if (defaults) {
+                iter = std::make_unique<ForwardOnlyBreakIterator>(std::move(iter));
+            }
+            for (size_t i = 0; i < texts.size(); ++i) {
+                const char* mode = defaults ? " (defaults)" : "";
+                std::u16string utf16 =
+                        SkUnicode::convertUtf8ToUtf16(texts[i].data(), SkToInt(texts[i].size()));
+                SkString label = SkStringPrintf("%s%s text %zu utf8", typeName, mode, i);
+                check_navigation(reporter, iter.get(), texts[i], label.c_str());
+                label = SkStringPrintf("%s%s text %zu utf16", typeName, mode, i);
+                check_navigation(reporter, iter.get(), utf16, label.c_str());
+            }
+        }
+    }
+}
+
+// Every boundary next() walks with its status(); empty if setText fails
+template <typename CharT>
+static std::vector<std::pair<SkBreakIterator::Position, SkBreakIterator::Status>> collect_statuses(
+        SkBreakIterator* iter, const std::basic_string<CharT>& text) {
+    std::vector<std::pair<SkBreakIterator::Position, SkBreakIterator::Status>> result;
+    if (iter->setText(text.data(), SkToInt(text.size()))) {
+        for (auto pos = iter->first(); !iter->isDone(); pos = iter->next()) {
+            result.emplace_back(pos, iter->status());
+        }
+    }
+    return result;
+}
+
+static SkString format_statuses(
+        const std::vector<std::pair<SkBreakIterator::Position, SkBreakIterator::Status>>& pairs) {
+    SkString result;
+    for (auto [pos, status] : pairs) {
+        result.appendf(" %d:%d", pos, status);
+    }
+    return result;
+}
+
+// status() follows the ICU numbering in SkBreakIterator: kLineHard only after mandatory breaks
+// (BK, LF, lone/trailing CR, U+0085), word classes per segment ending at the boundary, 0 at the
+// first boundary. Client is left out (caller-supplied breaks, broken next(), and no word
+// iterator); libgrapheme is tested separately in SkUnicode_Libgrapheme_LineBreakStatus
+static void SkUnicode_BreakIterator_Status(skiatest::Reporter*, sk_sp<SkUnicode>);
+DEF_TEST_ICU(SkUnicode_BreakIterator_Status, reporter)
+DEF_TEST_APPLE(SkUnicode_BreakIterator_Status, reporter)
+void SkUnicode_BreakIterator_Status(skiatest::Reporter* reporter, sk_sp<SkUnicode> unicode) {
+    // Windows test bots do not ship icudtl.dat, so ICU cannot load there
+#if !defined(SK_BUILD_FOR_WIN)
+    REPORTER_ASSERT(reporter, unicode);
+#endif
+    if (!unicode) {
+        return;
+    }
+    using B = SkBreakIterator;
+    using Expected = std::vector<std::pair<B::Position, B::Status>>;
+    struct Case {
+        SkUnicode::BreakType type;
+        std::string text;
+        Expected utf8;
+        Expected utf16;
+    };
+    const std::array<Case, 15> cases = {{
+            {SkUnicode::BreakType::kLines, "", {{0, B::kLineSoft}}, {{0, B::kLineSoft}}},
+            {SkUnicode::BreakType::kLines,
+             "ab cd\nef\u2029g",
+             {{0, B::kLineSoft},
+              {3, B::kLineSoft},
+              {6, B::kLineHard},
+              {11, B::kLineHard},
+              {12, B::kLineSoft}},
+             {{0, B::kLineSoft},
+              {3, B::kLineSoft},
+              {6, B::kLineHard},
+              {9, B::kLineHard},
+              {10, B::kLineSoft}}},
+            // Mandatory line breaks: CRLF stays merged, lone/trailing CR and NEL (U+0085) are hard
+            {SkUnicode::BreakType::kLines,
+             "a\r\nb",
+             {{0, B::kLineSoft}, {3, B::kLineHard}, {4, B::kLineSoft}},
+             {}},
+            {SkUnicode::BreakType::kLines,
+             "a\rb",
+             {{0, B::kLineSoft}, {2, B::kLineHard}, {3, B::kLineSoft}},
+             {}},
+            {SkUnicode::BreakType::kLines,
+             "a\r\rb",
+             {{0, B::kLineSoft}, {2, B::kLineHard}, {3, B::kLineHard}, {4, B::kLineSoft}},
+             {}},
+            {SkUnicode::BreakType::kLines, "a\r", {{0, B::kLineSoft}, {2, B::kLineHard}}, {}},
+            {SkUnicode::BreakType::kLines,
+             "a\u0085b",
+             {{0, B::kLineSoft}, {3, B::kLineHard}, {4, B::kLineSoft}},
+             {{0, B::kLineSoft}, {2, B::kLineHard}, {3, B::kLineSoft}}},
+            {SkUnicode::BreakType::kWords,
+             "Hello, world! It's 3.14 now.",
+             {{0, B::kWordNone},
+              {5, B::kWordLetter},
+              {6, B::kWordNone},
+              {7, B::kWordNone},
+              {12, B::kWordLetter},
+              {13, B::kWordNone},
+              {14, B::kWordNone},
+              {18, B::kWordLetter},
+              {19, B::kWordNone},
+              {23, B::kWordNumber},
+              {24, B::kWordNone},
+              {27, B::kWordLetter},
+              {28, B::kWordNone}},
+             {}},
+            // Letter-digit words take the class of their last letter or digit; a combining mark
+            // extends it
+            {SkUnicode::BreakType::kWords,
+             "abc123 123abc x1y 1\u0301",
+             {{0, B::kWordNone},
+              {6, B::kWordNumber},
+              {7, B::kWordNone},
+              {13, B::kWordLetter},
+              {14, B::kWordNone},
+              {17, B::kWordLetter},
+              {18, B::kWordNone},
+              {21, B::kWordNumber}},
+             {{0, B::kWordNone},
+              {6, B::kWordNumber},
+              {7, B::kWordNone},
+              {13, B::kWordLetter},
+              {14, B::kWordNone},
+              {17, B::kWordLetter},
+              {18, B::kWordNone},
+              {20, B::kWordNumber}}},
+            // Single ideographs, as backends split ideographic runs into different words
+            {SkUnicode::BreakType::kWords,
+             "\u732b \u72ac",
+             {{0, B::kWordNone}, {3, B::kWordIdeo}, {4, B::kWordNone}, {7, B::kWordIdeo}},
+             {{0, B::kWordNone}, {1, B::kWordIdeo}, {2, B::kWordNone}, {3, B::kWordIdeo}}},
+            // Hangul is a letter, CJK punctuation and spaces are not words, No is not a number
+            {SkUnicode::BreakType::kWords,
+             "\uC548\uB155 \uC138\uACC4",
+             {{0, B::kWordNone}, {6, B::kWordLetter}, {7, B::kWordNone}, {13, B::kWordLetter}},
+             {{0, B::kWordNone}, {2, B::kWordLetter}, {3, B::kWordNone}, {5, B::kWordLetter}}},
+            {SkUnicode::BreakType::kWords,
+             "\u732b\u3000\u732b\u3002",
+             {{0, B::kWordNone},
+              {3, B::kWordIdeo},
+              {6, B::kWordNone},
+              {9, B::kWordIdeo},
+              {12, B::kWordNone}},
+             {{0, B::kWordNone},
+              {1, B::kWordIdeo},
+              {2, B::kWordNone},
+              {3, B::kWordIdeo},
+              {4, B::kWordNone}}},
+            {SkUnicode::BreakType::kWords,
+             "\u00BD cup \u2460",
+             {{0, B::kWordNone},
+              {2, B::kWordNone},
+              {3, B::kWordNone},
+              {6, B::kWordLetter},
+              {7, B::kWordNone},
+              {10, B::kWordNone}},
+             {{0, B::kWordNone},
+              {1, B::kWordNone},
+              {2, B::kWordNone},
+              {5, B::kWordLetter},
+              {6, B::kWordNone},
+              {7, B::kWordNone}}},
+            // Hiragana takes kWordIdeo, matching ICU root rules
+            {SkUnicode::BreakType::kWords,
+             "\u3042 \u3044",
+             {{0, B::kWordNone}, {3, B::kWordIdeo}, {4, B::kWordNone}, {7, B::kWordIdeo}},
+             {{0, B::kWordNone}, {1, B::kWordIdeo}, {2, B::kWordNone}, {3, B::kWordIdeo}}},
+            // Non-BMP surrogate pairs: CJK Ext B ideograph, Deseret letter, math bold decimal digit
+            {SkUnicode::BreakType::kWords,
+             "\U00020000 \U00010400 \U0001D7CE",
+             {{0, B::kWordNone},
+              {4, B::kWordIdeo},
+              {5, B::kWordNone},
+              {9, B::kWordLetter},
+              {10, B::kWordNone},
+              {14, B::kWordNumber}},
+             {{0, B::kWordNone},
+              {2, B::kWordIdeo},
+              {3, B::kWordNone},
+              {5, B::kWordLetter},
+              {6, B::kWordNone},
+              {8, B::kWordNumber}}},
+    }};
+    for (size_t i = 0; i < cases.size(); ++i) {
+        const Case& c = cases[i];
+        std::unique_ptr<SkBreakIterator> iter = unicode->makeBreakIterator(c.type);
+        // ASCII text has the same offsets in both encodings
+        const Expected& expected16 = c.utf16.empty() ? c.utf8 : c.utf16;
+        auto actual8 = collect_statuses(iter.get(), c.text);
+        auto actual16 = collect_statuses(
+                iter.get(), SkUnicode::convertUtf8ToUtf16(c.text.data(), SkToInt(c.text.size())));
+        REPORTER_ASSERT(reporter,
+                        actual8 == c.utf8,
+                        "case %zu utf8:%s, expected%s",
+                        i,
+                        format_statuses(actual8).c_str(),
+                        format_statuses(c.utf8).c_str());
+        REPORTER_ASSERT(reporter,
+                        actual16 == expected16,
+                        "case %zu utf16:%s, expected%s",
+                        i,
+                        format_statuses(actual16).c_str(),
+                        format_statuses(expected16).c_str());
+    }
+}
+#endif
+
+#if defined(SK_UNICODE_APPLE_IMPLEMENTATION)
+// UTF-16 boundaries from the Compose Multiplatform native tokenizer tests, and navigation over
+// them. CFStringTokenizer splits CJK by its own dictionary and follows UAX #29 WB6/WB7 on dotted
+// names (example.com, U.S.A.), whereas Skia's bundled Chromium ICU patches word.txt
+// (patches/wordbrk.patch) to remove U+002E from MidNumLet and split hostnames on '.'
+DEF_TEST(SkUnicode_Apple_ComposeBoundaries, reporter) {
+    sk_sp<SkUnicode> apple = SkUnicodes::Apple::Make();
+    REPORTER_ASSERT(reporter, apple);
+    if (!apple) {
+        return;
+    }
+    using B = SkUnicode::BreakType;
+    struct Case {
+        B type;
+        std::string text;
+        std::vector<SkBreakIterator::Position> breaks;
+    };
+    const std::array<Case, 12> cases = {{
+            {B::kWords, "\u6211\u5728\u5b66\u4e60\u4e2d\u6587", {0, 1, 2, 4, 6}},
+            {B::kWords,
+             "\u6211\u5728\u5b66\u4e60 language \u4e2d\u6587\u3002",
+             {0, 1, 2, 4, 5, 13, 14, 16, 17}},
+            {B::kWords, "a \U0001F468\u200D\U0001F469\u200D\U0001F467 b", {0, 1, 2, 10, 11, 12}},
+            {B::kWords, "a\r\nb", {0, 1, 3, 4}},
+            {B::kWords, "foo.bar e-mail", {0, 7, 8, 9, 10, 14}},
+            {B::kWords, "Visit example.com today.", {0, 5, 6, 17, 18, 23, 24}},
+            {B::kWords, "Mail john.doe@mail.com now", {0, 4, 5, 13, 14, 22, 23, 26}},
+            {B::kWords, "https://jetbrains.com/kotlin", {0, 5, 6, 7, 8, 21, 22, 28}},
+            {B::kWords, "The U.S.A. is big.", {0, 3, 4, 9, 10, 11, 13, 14, 17, 18}},
+            {B::kGraphemes, "a\U0001F468\u200D\U0001F469\u200D\U0001F467\r\nb", {0, 1, 9, 11, 12}},
+            {B::kSentences, "Hello world.  How are you?", {0, 14, 26}},
+            {B::kLines, "Hello world.  How are you?", {0, 6, 14, 18, 22, 26}},
+    }};
+    for (size_t i = 0; i < cases.size(); ++i) {
+        const Case& c = cases[i];
+        std::u16string utf16 = SkUnicode::convertUtf8ToUtf16(c.text.data(), SkToInt(c.text.size()));
+        std::unique_ptr<SkBreakIterator> iter = apple->makeBreakIterator(c.type);
+        std::vector<SkBreakIterator::Position> breaks;
+        SkString actual;
+        for (auto [pos, status] : collect_statuses(iter.get(), utf16)) {
+            breaks.push_back(pos);
+            actual.appendf(" %d", pos);
+        }
+        REPORTER_ASSERT(reporter, breaks == c.breaks, "case %zu:%s", i, actual.c_str());
+        check_navigation(reporter, iter.get(), utf16, SkStringPrintf("case %zu", i).c_str());
+    }
+}
+#endif
+
+#if defined(SK_UNICODE_APPLE_IMPLEMENTATION) && defined(SK_UNICODE_ICU_IMPLEMENTATION)
+// On the Compose selection test texts without dotted names or multi-ideograph words, plus Hangul,
+// Kana, Bopomofo, CJK punctuation and number samples, Apple matches ICU on grapheme, word and line
+// boundaries with status
+DEF_TEST(SkUnicode_Apple_ComposeTextsMatchICU, reporter) {
+    sk_sp<SkUnicode> apple = SkUnicodes::Apple::Make();
+    sk_sp<SkUnicode> icu = SkUnicodes::ICU::Make();
+    REPORTER_ASSERT(reporter, apple && icu);
+    if (!apple || !icu) {
+        return;
+    }
+    const std::array<std::string, 45> texts = {
+            "Hello, world! It's 3.14 o'clock now. \u05d0\u05d1\u05d2 \u05d3\u05d4",
+            "hello world",
+            "hello  world",
+            "hello \nworld",
+            "hello\n  world",
+            "hello\n\nworld",
+            "  hello",
+            "  \n  hello",
+            "\nhello",
+            "hello, world!",
+            "it's 3.14 o'clock",
+            "...hello...",
+            "a. b",
+            "(hi) [there]",
+            "hi\n,, there",
+            "a ,, b",
+            "Wait -- what? :) ok",
+            "a\tb  \t c",
+            "x\u00A0y",
+            "abc123 456",
+            "x  ",
+            "   ",
+            ", ,",
+            "\n\n",
+            "",
+            "a \U0001F44D b",
+            "Hello\u2014world",
+            "C++ and C# rock",
+            "#tag @user",
+            "Price: $100.50!",
+            "Meet at 3:45pm.",
+            "Don't stop\u2014believing...",
+            "\"Quoted,\" she said.",
+            "Line one.\nLine two!",
+            "\uC548\uB155\uD558\uC138\uC694 \uC138\uACC4",
+            "\u3105\u3106\u3107 \u3108",
+            "\u300C\u3001\u3002\u300D",
+            "a\u3000b\u3002c",
+            "\u732B\u3000\u732B\u3002",
+            "\u00BD cup \u2460 \u00B2",
+            "\u2F00 \u2E80",
+            "\u30AB\u30BF\u30AB\u30CA test",
+            "\uFF21\uFF22\uFF23 \uFF11\uFF12",
+            "\u3042 \u3044",
+            "\U00020000 \U00010400 \U0001D7CE",
+    };
+    constexpr std::array<SkUnicode::BreakType, 3> kTypes = {SkUnicode::BreakType::kWords,
+                                                            SkUnicode::BreakType::kGraphemes,
+                                                            SkUnicode::BreakType::kLines};
+    for (SkUnicode::BreakType type : kTypes) {
+        std::unique_ptr<SkBreakIterator> appleIter = apple->makeBreakIterator(type);
+        std::unique_ptr<SkBreakIterator> icuIter = icu->makeBreakIterator(type);
+        for (size_t i = 0; i < texts.size(); ++i) {
+            std::u16string utf16 =
+                    SkUnicode::convertUtf8ToUtf16(texts[i].data(), SkToInt(texts[i].size()));
+            auto appleBreaks = collect_statuses(appleIter.get(), utf16);
+            auto icuBreaks = collect_statuses(icuIter.get(), utf16);
+            REPORTER_ASSERT(reporter,
+                            appleBreaks == icuBreaks,
+                            "type %d text %zu: Apple%s, ICU%s",
+                            static_cast<int>(type),
+                            i,
+                            format_statuses(appleBreaks).c_str(),
+                            format_statuses(icuBreaks).c_str());
+        }
+    }
+}
+#endif
+
+#if defined(SK_UNICODE_LIBGRAPHEME_IMPLEMENTATION)
+// Libgrapheme line break iterator sets status() == kLineSoft at pos 0, tags mandatory breaks
+// (LF, U+2029, CRLF, lone/trailing CR, U+0085) as kLineHard, and never reads past utf8Units
+DEF_TEST(SkUnicode_Libgrapheme_LineBreakStatus, reporter) {
+    sk_sp<SkUnicode> unicode = SkUnicodes::Libgrapheme::Make();
+    REPORTER_ASSERT(reporter, unicode);
+    if (!unicode) {
+        return;
+    }
+    using B = SkBreakIterator;
+    using Expected = std::vector<std::pair<B::Position, B::Status>>;
+    auto collect = [](SkBreakIterator* iter, const char* data, int len) {
+        Expected out;
+        if (iter->setText(data, len)) {
+            for (auto pos = iter->first(); !iter->isDone(); pos = iter->next()) {
+                out.emplace_back(pos, iter->status());
+            }
+        }
+        return out;
+    };
+    auto format = [](const Expected& pairs) {
+        SkString out;
+        for (auto [pos, status] : pairs) {
+            out.appendf(" %d:%d", pos, status);
+        }
+        return out;
+    };
+
+    std::unique_ptr<SkBreakIterator> iter =
+            unicode->makeBreakIterator(SkUnicode::BreakType::kLines);
+    REPORTER_ASSERT(reporter, iter);
+    if (!iter) {
+        return;
+    }
+
+    // Exact-size heap allocations with no NUL terminator so ASAN catches 1-byte OOB reads
+    struct Case {
+        std::string text;
+        Expected expected;
+    };
+    const std::array<Case, 7> cases = {{
+            {"", {{0, B::kLineSoft}}},
+            {"ab", {{0, B::kLineSoft}, {2, B::kLineSoft}}},
+            {"ab cd\nef\u2029g",
+             {{0, B::kLineSoft},
+              {3, B::kLineSoft},
+              {6, B::kLineHard},
+              {11, B::kLineHard},
+              {12, B::kLineSoft}}},
+            {"a\r\nb", {{0, B::kLineSoft}, {3, B::kLineHard}, {4, B::kLineSoft}}},
+            {"a\rb", {{0, B::kLineSoft}, {2, B::kLineHard}, {3, B::kLineSoft}}},
+            {"a\r", {{0, B::kLineSoft}, {2, B::kLineHard}}},
+            {"a\u0085b", {{0, B::kLineSoft}, {3, B::kLineHard}, {4, B::kLineSoft}}},
+    }};
+    for (size_t i = 0; i < cases.size(); ++i) {
+        const size_t len = cases[i].text.size();
+        std::unique_ptr<char[]> buf = len > 0 ? std::make_unique<char[]>(len) : nullptr;
+        if (len > 0) {
+            std::memcpy(buf.get(), cases[i].text.data(), len);
+        }
+        Expected actual = collect(iter.get(), buf.get(), SkToInt(len));
+        REPORTER_ASSERT(reporter,
+                        actual == cases[i].expected,
+                        "case %zu:%s, expected%s",
+                        i,
+                        format(actual).c_str(),
+                        format(cases[i].expected).c_str());
+    }
+
+    // Invalid inputs fail cleanly without dereferencing utftext8
+    REPORTER_ASSERT(reporter, !iter->setText(static_cast<const char*>(nullptr), 1));
+    REPORTER_ASSERT(reporter, !iter->setText("a", -1));
+    // A rejected text leaves the empty-text state, not the boundaries of the previous text
+    const B::Position firstAfterFail = iter->first();
+    const B::Position nextAfterFail = iter->next();
+    REPORTER_ASSERT(reporter,
+                    firstAfterFail == 0 && nextAfterFail == B::kDone && iter->isDone(),
+                    "after failed setText: first %d, next %d",
+                    firstAfterFail,
+                    nextAfterFail);
+    Expected emptyNull = collect(iter.get(), nullptr, 0);
+    Expected expectedEmpty = {{0, B::kLineSoft}};
+    REPORTER_ASSERT(reporter,
+                    emptyNull == expectedEmpty,
+                    "null/0:%s, expected%s",
+                    format(emptyNull).c_str(),
+                    format(expectedEmpty).c_str());
+
+    // Ill-formed UTF-8 in an exact-size buffer must not read OOB or mark pos 0 hard
+    const std::array<char, 2> badUtf8 = {static_cast<char>(0x80), static_cast<char>(0xFF)};
+    auto badBuf = std::make_unique<char[]>(badUtf8.size());
+    std::memcpy(badBuf.get(), badUtf8.data(), badUtf8.size());
+    Expected badActual = collect(iter.get(), badBuf.get(), SkToInt(badUtf8.size()));
+    const std::pair<B::Position, B::Status> expectedBadStart{0, B::kLineSoft};
+    REPORTER_ASSERT(reporter, !badActual.empty() && badActual.front() == expectedBadStart);
+
+    // Truncated trailing UTF-8 must neither abort nor drop the terminal boundary at utf8Units
+    const std::array<std::string, 2> truncatedUtf8 = {
+            std::string("\xC2", 1),
+            std::string("a\xE2\x80", 3),
+    };
+    for (size_t i = 0; i < truncatedUtf8.size(); ++i) {
+        const size_t len = truncatedUtf8[i].size();
+        auto truncBuf = std::make_unique<char[]>(len);
+        std::memcpy(truncBuf.get(), truncatedUtf8[i].data(), len);
+        Expected truncActual = collect(iter.get(), truncBuf.get(), SkToInt(len));
+        const std::pair<B::Position, B::Status> expectedEnd{SkToInt(len), B::kLineSoft};
+        REPORTER_ASSERT(reporter,
+                        truncActual.size() >= 2 && truncActual.front() == expectedBadStart &&
+                                truncActual.back() == expectedEnd,
+                        "truncated %zu:%s",
+                        i,
+                        format(truncActual).c_str());
+    }
+
+    // Calling next() after isDone() must stay at kDone without reading past fLineBreaks
+    REPORTER_ASSERT(reporter, iter->setText("ab", 2));
+    for (iter->first(); !iter->isDone(); iter->next()) {
+    }
+    REPORTER_ASSERT(reporter, iter->next() == B::kDone && iter->isDone());
 }
 #endif

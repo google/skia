@@ -85,9 +85,14 @@ public:
                fB->setText(utftext16, utf16Units);
     }
 
-    Status status() override {
-        SkUNREACHABLE;
-    }
+    // fA is the line iterator, and next() leaves it on current()
+    Status status() override { return fA->status(); }
+    // Public via MakeStrictLinebreakUnicode(), so walk the intersection instead of trapping
+    Position last() override { return this->defaultLast(); }
+    Position previous() override { return this->defaultPrevious(); }
+    Position preceding(Position offset) override { return this->defaultPreceding(offset); }
+    Position following(Position offset) override { return this->defaultFollowing(offset); }
+    bool isBoundary(Position offset) override { return this->defaultIsBoundary(offset); }
 
 private:
     const std::unique_ptr<SkBreakIterator> fA, fB;

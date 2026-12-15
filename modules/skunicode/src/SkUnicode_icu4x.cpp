@@ -355,6 +355,26 @@ public:
     Position next() override { SkASSERT(false); return -1; }
     Status status() override { SkASSERT(false); return -1; }
     bool isDone() override { SkASSERT(false); return false; }
+    Position last() override {
+        SkASSERT(false);
+        return kDone;
+    }
+    Position previous() override {
+        SkASSERT(false);
+        return kDone;
+    }
+    Position preceding(Position) override {
+        SkASSERT(false);
+        return kDone;
+    }
+    Position following(Position) override {
+        SkASSERT(false);
+        return kDone;
+    }
+    bool isBoundary(Position) override {
+        SkASSERT(false);
+        return false;
+    }
     bool setText(const char utftext8[], int utf8Units) override { SkASSERT(false); return false; }
     bool setText(const char16_t utftext16[], int utf16Units) override { SkASSERT(false); return false; }
 };
