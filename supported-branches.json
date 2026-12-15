@@ -13,10 +13,6 @@
       "owner": "chrome-branch-day@chops-service-accounts.iam.gserviceaccount.com"
     },
     {
-      "ref": "refs/heads/chrome/m157",
-      "owner": "chrome-branch-day@chops-service-accounts.iam.gserviceaccount.com"
-    },
-    {
       "ref": "refs/heads/chrome/m158",
       "owner": "chrome-branch-day@chops-service-accounts.iam.gserviceaccount.com"
     },
@@ -26,6 +22,10 @@
     },
     {
       "ref": "refs/heads/chrome/m160",
+      "owner": "chrome-branch-day@chops-service-accounts.iam.gserviceaccount.com"
+    },
+    {
+      "ref": "refs/heads/chrome/m161",
       "owner": "chrome-branch-day@chops-service-accounts.iam.gserviceaccount.com"
     }
   ]
