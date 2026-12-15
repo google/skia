@@ -48,6 +48,7 @@
 #include "src/gpu/ganesh/GrProgramInfo.h"
 #include "src/gpu/ganesh/GrRecordingContextPriv.h"
 #include "src/gpu/ganesh/GrResourceProvider.h"
+#include "src/gpu/ganesh/GrShaderCaps.h"
 #include "src/gpu/ganesh/GrSurfaceProxy.h"
 #include "src/gpu/ganesh/GrSurfaceProxyView.h"
 #include "src/gpu/ganesh/GrTextureProxy.h"
@@ -731,6 +732,10 @@ private:
             GrSamplerState samplerState = GrSamplerState(GrSamplerState::WrapMode::kClamp,
                                                          fMetadata.filter());
 
+            SkASSERT(!(fDesc->fVertexSpec.hasSubset() &&
+                       fDesc->fVertexSpec.deviceQuadType() == GrQuad::Type::kPerspective) ||
+                     caps->shaderCaps()->fPreferFlatInterpolation);
+
             gp = skgpu::ganesh::QuadPerEdgeAA::MakeTexturedProcessor(
                     arena,
                     fDesc->fVertexSpec,
@@ -1275,15 +1280,26 @@ GrOp::Owner TextureOp::Make(GrRecordingContext* context,
         subset = nullptr;
     }
 
-    if (blendMode == SkBlendMode::kSrcOver) {
+    // Perspective-interpolated fTexSubset varyings can produce unbounded/NaN bounds at MSAA pixel
+    // centers outside the primitive near the perspective horizon (1/w -> 0). Fall back to
+    // FillRectOp + GrTextureEffect (which clamps against a uniform subset) when flat interpolation
+    // is not preferred (which also covers backends where it is unsupported), avoiding both
+    // perspective interpolation and backend flat-interpolation overhead (e.g. ANGLE/Adreno).
+    const bool canUseTextureOp = blendMode == SkBlendMode::kSrcOver &&
+                                 !(subset && quad->fDevice.hasPerspective() &&
+                                   !context->priv().caps()->shaderCaps()->fPreferFlatInterpolation);
+    if (canUseTextureOp) {
         return TextureOpImpl::Make(context, std::move(proxyView), std::move(textureXform), filter,
                                    mm, color, saturate, aaType, std::move(quad), subset);
     } else {
-        // Emulate complex blending using FillRectOp
+        // Emulate complex blending or perspective subsets without flat interpolation using
+        // FillRectOp.
         GrSamplerState samplerState(GrSamplerState::WrapMode::kClamp, filter, mm);
         GrPaint paint;
         paint.setColor4f(color);
-        paint.setXPFactory(GrXPFactory::FromBlendMode(blendMode));
+        if (blendMode != SkBlendMode::kSrcOver) {
+            paint.setXPFactory(GrXPFactory::FromBlendMode(blendMode));
+        }
 
         std::unique_ptr<GrFragmentProcessor> fp;
         const auto& caps = *context->priv().caps();
@@ -1417,11 +1433,26 @@ void TextureOp::AddTextureSetOps(ganesh::SurfaceDrawContext* sdc,
     SkDEBUGCODE(TextureOpImpl::ValidateResourceLimits();)
     SkASSERT(proxy_run_count(set, cnt) == proxyRunCnt);
 
+    // When flat interpolation is not preferred, avoid batching any set that combines perspective
+    // geometry with a subset (strict constraint or non-exact proxy) so Make() routes perspective
+    // subsetted entries through FillRectOp + GrTextureEffect (uniform subset).
+    bool mustSplitForSubset = false;
+    if ((setMayHavePersp || viewMatrix.hasPerspective()) &&
+        !context->priv().caps()->shaderCaps()->fPreferFlatInterpolation) {
+        bool hasPersp = viewMatrix.hasPerspective();
+        bool hasSubset = (constraint == SkCanvas::kStrict_SrcRectConstraint);
+        for (int i = 0; i < cnt && !(hasPersp && hasSubset); ++i) {
+            hasPersp |= set[i].fPreViewMatrix && set[i].fPreViewMatrix->hasPerspective();
+            hasSubset |= !set[i].fProxyView.proxy()->isFunctionallyExact();
+        }
+        mustSplitForSubset = hasPersp && hasSubset;
+    }
+
     // First check if we can support batches as a single op
-    if (blendMode != SkBlendMode::kSrcOver ||
+    if (blendMode != SkBlendMode::kSrcOver || mustSplitForSubset ||
         !context->priv().caps()->dynamicStateArrayGeometryProcessorTextureSupport()) {
         // Append each entry as its own op; these may still be GrTextureOps if the blend mode is
-        // src-over but the backend doesn't support dynamic state changes. Otherwise Make()
+        // src-over and the entry does not require a uniform subset fallback. Otherwise Make()
         // automatically creates the appropriate FillRectOp to emulate TextureOp.
         SkMatrix ctm;
         for (int i = 0; i < cnt; ++i) {

@@ -753,12 +753,18 @@ public:
                                                                       "texCoord");
                     }
 
-                    // Clamp the now 2D localCoordName variable by the subset if it is provided
+                    // Clamp the now 2D localCoordName variable by the subset if it is provided.
+                    // Require flat interpolation under perspective so the clamp bounds cannot be
+                    // corrupted by perspective-correct extrapolation near the horizon (1/w -> 0).
+                    // Callers must avoid perspective subsets when flat interpolation is unsupported
+                    // or not preferred.
                     if (gp.fTexSubset.isInitialized()) {
                         args.fFragBuilder->codeAppend("float4 subset;");
-                        args.fVaryingHandler->addPassThroughAttribute(gp.fTexSubset.asShaderVar(),
-                                                                      "subset",
-                                                                      Interpolation::kCanBeFlat);
+                        args.fVaryingHandler->addPassThroughAttribute(
+                                gp.fTexSubset.asShaderVar(),
+                                "subset",
+                                gp.fNeedsPerspective ? Interpolation::kMustBeFlat
+                                                     : Interpolation::kCanBeFlat);
                         args.fFragBuilder->codeAppend(
                                 "texCoord = clamp(texCoord, subset.LT, subset.RB);");
                     }
