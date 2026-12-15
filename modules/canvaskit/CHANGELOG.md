@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+ - `PictureRecorder.finishRecordingAsPictureWithCull(cullRect)` finishes recording an
+   `SkPicture` using the provided `cullRect` for bounding-box hierarchy generation.
  - `CanvasKit.MakeCanvasFromSurface` wraps an existing `Surface` in the Canvas2D
    emulation layer, allowing Canvas2D to render on a GPU-backed surface.
  - `ParagraphStyle.renderSoftHyphens` draws a hyphen at line breaks that fall on a
@@ -15,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
    Defaults to "-". An empty string draws nothing.
 
 ### Changed
+ - `PictureRecorder.beginRecording(bounds?, computeBounds?)` now accepts `null` or
+   omitted `bounds` to record unbounded without an initial cull rect.
  - We now build and ship with Emscripten 7.0.0 (was 4.0.7). See Emscripten's ChangeLog.md for
    details.
 

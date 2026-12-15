@@ -1006,13 +1006,19 @@ CanvasKit.onRuntimeInitialized = function() {
     return ta.slice();
   };
 
-  // `bounds` is a required argument and is the initial cullRect for the picture.
+  // `bounds` is an optional initial cullRect for the picture. When omitted or
+  // null, recording starts unbounded at origin (0, 0).
   // `computeBounds` is an optional boolean argument (default false) which, if
   // true, will cause the recorded picture to compute a more accurate cullRect
   // when it is created.
   CanvasKit.PictureRecorder.prototype.beginRecording = function (bounds, computeBounds) {
     var bPtr = copyRectToWasm(bounds);
     return this._beginRecording(bPtr, !!computeBounds);
+  };
+
+  CanvasKit.PictureRecorder.prototype.finishRecordingAsPictureWithCull = function(cullRect) {
+    var cPtr = copyRectToWasm(cullRect);
+    return this._finishRecordingAsPictureWithCull(cPtr);
   };
 
   CanvasKit.Surface.prototype.getCanvas = function() {

@@ -2496,15 +2496,28 @@ EMSCRIPTEN_BINDINGS(Skia) {
                       optional_override([](SkPictureRecorder& self,
                                            WASMPointerF32 fPtr,
                                            bool computeBounds) -> SkCanvas* {
+                          SkBBHFactory* factory = computeBounds ? &bbhFactory : nullptr;
+                          if (!fPtr) {
+                              return self.beginRecording(factory);
+                          }
                           SkRect* bounds = reinterpret_cast<SkRect*>(fPtr);
-                          return self.beginRecording(*bounds,
-                                                     computeBounds ? &bbhFactory : nullptr);
+                          return self.beginRecording(*bounds, factory);
                       }),
                       allow_raw_pointers())
             .function("finishRecordingAsPicture",
                       optional_override([](SkPictureRecorder& self) -> sk_sp<SkPicture> {
                           return self.finishRecordingAsPicture();
                       }),
+                      allow_raw_pointers())
+            .function("_finishRecordingAsPictureWithCull",
+                      optional_override(
+                              [](SkPictureRecorder& self, WASMPointerF32 fPtr) -> sk_sp<SkPicture> {
+                                  if (!fPtr) {
+                                      return self.finishRecordingAsPicture();
+                                  }
+                                  SkRect* cullRect = reinterpret_cast<SkRect*>(fPtr);
+                                  return self.finishRecordingAsPictureWithCull(*cullRect);
+                              }),
                       allow_raw_pointers());
 
     class_<SkPicture>("Picture")

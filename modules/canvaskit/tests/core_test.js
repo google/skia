@@ -63,6 +63,38 @@ describe('Core canvas behavior', () => {
         pic.delete();
     });
 
+    it('can record unbounded pictures with exact clip bounds and explicit finish cull', () => {
+        const recorder = new CanvasKit.PictureRecorder();
+        const rcanvas = recorder.beginRecording(null, true);
+        rcanvas.save();
+        rcanvas.clipRect(CanvasKit.LTRBRect(10, 10, 20, 20), CanvasKit.ClipOp.Intersect, false);
+        expect(Array.from(rcanvas.getDeviceClipBounds())).toEqual([10, 10, 20, 20]);
+        rcanvas.restore();
+
+        const paint = new CanvasKit.Paint();
+        paint.setColor(CanvasKit.RED);
+        rcanvas.drawRect(CanvasKit.LTRBRect(5, 6, 35, 46), paint);
+        const tightPic = recorder.finishRecordingAsPicture();
+        expect(Array.from(tightPic.cullRect())).toEqual([5, 6, 35, 46]);
+        tightPic.delete();
+
+        const rcanvas2 = recorder.beginRecording(null, true);
+        rcanvas2.drawColor(CanvasKit.RED, CanvasKit.BlendMode.Src);
+        const explicitCull = CanvasKit.LTRBRect(-100, -200, 300, 400);
+        const culledPic = recorder.finishRecordingAsPictureWithCull(explicitCull);
+        expect(Array.from(culledPic.cullRect())).toEqual([-100, -200, 300, 400]);
+        culledPic.delete();
+
+        const rcanvas3 = recorder.beginRecording();
+        rcanvas3.clipRect(CanvasKit.LTRBRect(10, 10, 20, 20), CanvasKit.ClipOp.Intersect, false);
+        expect(Array.from(rcanvas3.getDeviceClipBounds())).toEqual([10, 10, 20, 20]);
+        const noArgsPic = recorder.finishRecordingAsPicture();
+        noArgsPic.delete();
+
+        paint.delete();
+        recorder.delete();
+    });
+
     const uIntColorToCanvasKitColor = (c) => {
         return CanvasKit.Color(
          (c >> 16) & 0xFF,

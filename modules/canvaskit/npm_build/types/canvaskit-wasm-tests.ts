@@ -709,6 +709,9 @@ function pictureTests(CK: CanvasKit) {
     const recorder = new CK.PictureRecorder(); // $ExpectType PictureRecorder
     const canvas = recorder.beginRecording(CK.LTRBRect(0, 0, 100, 100));  // $ExpectType Canvas
     const pic = recorder.finishRecordingAsPicture(); // $ExpectType SkPicture
+    const unboundedCanvas = recorder.beginRecording(null, true); // $ExpectType Canvas
+    const unboundedCanvasNoArgs = recorder.beginRecording(); // $ExpectType Canvas
+    const unboundedPic = recorder.finishRecordingAsPictureWithCull(CK.LTRBRect(0, 0, 100, 100)); // $ExpectType SkPicture
     const bytes = pic.serialize(); // $ExpectType Uint8Array | null
     const cullRect = pic.cullRect(); // $ExpectType Float32Array
     const approxBytesUsed = pic.approximateBytesUsed(); // $ExpectType number

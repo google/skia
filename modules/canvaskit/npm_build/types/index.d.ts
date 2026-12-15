@@ -2951,18 +2951,28 @@ export interface SkPicture extends EmbindObject<"SkPicture"> {
 export interface PictureRecorder extends EmbindObject<"PictureRecorder"> {
     /**
      * Returns a canvas on which to draw. When done drawing, call finishRecordingAsPicture()
+     * or finishRecordingAsPictureWithCull().
      *
-     * @param bounds - a rect to cull the results.
+     * @param bounds - Optional rect to cull the results. When omitted or null, recording is
+     *                 unbounded until clipped.
      * @param computeBounds - Optional boolean (default false) which tells the
      *                        recorder to compute a more accurate bounds for the
      *                        cullRect of the picture.
      */
-    beginRecording(bounds: InputRect, computeBounds?: boolean): Canvas;
+    beginRecording(bounds?: InputRect | null, computeBounds?: boolean): Canvas;
 
     /**
      * Returns the captured draw commands as a picture and invalidates the canvas returned earlier.
      */
     finishRecordingAsPicture(): SkPicture;
+
+    /**
+     * Returns the captured draw commands as a picture using the provided cullRect for BBH
+     * generation and invalidates the canvas returned earlier.
+     *
+     * @param cullRect - Rect used as the overall cull bound for BBH generation.
+     */
+    finishRecordingAsPictureWithCull(cullRect: InputRect): SkPicture;
 }
 
 /**

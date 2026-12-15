@@ -758,8 +758,10 @@ var CanvasKit = {
     finishRecordingAsPicture: function() {},
     prototype: {
       beginRecording: function() {},
+      finishRecordingAsPictureWithCull: function() {},
     },
     _beginRecording: function() {},
+    _finishRecordingAsPictureWithCull: function() {},
   },
 
   Shader: {
