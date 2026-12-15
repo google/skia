@@ -10,6 +10,7 @@
 #include "include/core/SkString.h"
 #include "include/gpu/ganesh/GrRecordingContext.h"
 #include "include/private/SkAlignedStorage.h"
+#include "include/private/SkLog.h"
 #include "include/private/SkOnce.h"
 #include "src/core/SkArenaAlloc.h"
 #include "src/core/SkSLTypeShared.h"
@@ -251,34 +252,42 @@ void PathInnerTriangulateOp::pushFanFillProgram(const GrTessellationShader::Prog
                                                              stencil));
 }
 
-void PathInnerTriangulateOp::prePreparePrograms(const GrTessellationShader::ProgramArgs& args,
-                                                GrAppliedClip&& appliedClip) {
+bool PathInnerTriangulateOp::prePrepareTriangulation(SkArenaAlloc* arena, bool* isLinear) {
     SkASSERT(!fFanTriangulator);
     SkASSERT(!fFanPolys);
+    SkASSERT(!fTriangulationFailed);
+
+    if (fPath.countVerbs() <= 0) {
+        return true;
+    }
+
+    fFanTriangulator = arena->make<GrInnerFanTriangulator>(fPath, arena);
+    bool success = false;
+    std::tie(fFanPolys, success) = fFanTriangulator->pathToPolys(&fFanBreadcrumbs, isLinear);
+    if (!success) {
+        SKIA_LOG_E("Failed to triangulate inner fan");
+        fTriangulationFailed = true;
+        return false;
+    }
+    return true;
+}
+
+void PathInnerTriangulateOp::prePreparePrograms(const GrTessellationShader::ProgramArgs& args,
+                                                GrAppliedClip&& appliedClip,
+                                                bool isLinear) {
+    SkASSERT(fFanTriangulator);
+    SkASSERT(!fTriangulationFailed);
     SkASSERT(!fPipelineForFills);
     SkASSERT(!fTessellator);
     SkASSERT(!fStencilCurvesProgram);
     SkASSERT(fFanPrograms.empty());
     SkASSERT(!fCoverHullsProgram);
 
-    if (fPath.countVerbs() <= 0) {
-        return;
-    }
-
     // If using wireframe, we have to fall back on a standard Redbook "stencil then cover" algorithm
     // instead of bypassing the stencil buffer to fill the fan directly.
     bool forceRedbookStencilPass =
             (fPathFlags & (FillPathFlags::kStencilOnly | FillPathFlags::kWireframe));
     bool doFill = !(fPathFlags & FillPathFlags::kStencilOnly);
-
-    bool isLinear;
-    fFanTriangulator = args.fArena->make<GrInnerFanTriangulator>(fPath, args.fArena);
-    bool success = false;
-    std::tie(fFanPolys, success) = fFanTriangulator->pathToPolys(&fFanBreadcrumbs, &isLinear);
-    if (!success) {
-        // TODO: surface this error
-        return;
-    }
 
     // Create a pipeline for stencil passes if needed.
     const GrPipeline* pipelineForStencils = nullptr;
@@ -427,12 +436,19 @@ void PathInnerTriangulateOp::onPrePrepare(GrRecordingContext* context,
                                           const GrDstProxyView& dstProxyView,
                                           GrXferBarrierFlags renderPassXferBarriers,
                                           GrLoadOp colorLoadOp) {
+    SkArenaAlloc* arena = context->priv().recordTimeAllocator();
+    bool isLinear = false;
+    if (!this->prePrepareTriangulation(arena, &isLinear) || !fFanTriangulator) {
+        return;
+    }
+
     // DMSAA is not supported on DDL.
     bool usesMSAASurface = writeView.asRenderTargetProxy()->numSamples() > 1;
-    this->prePreparePrograms({context->priv().recordTimeAllocator(), writeView, usesMSAASurface,
+    this->prePreparePrograms({arena, writeView, usesMSAASurface,
                              &dstProxyView, renderPassXferBarriers, colorLoadOp,
                              context->priv().caps()},
-                             (clip) ? std::move(*clip) : GrAppliedClip::Disabled());
+                             (clip) ? std::move(*clip) : GrAppliedClip::Disabled(),
+                             isLinear);
     if (fStencilCurvesProgram) {
         context->priv().recordProgramInfo(fStencilCurvesProgram);
     }
@@ -447,17 +463,25 @@ void PathInnerTriangulateOp::onPrePrepare(GrRecordingContext* context,
 SKGPU_DECLARE_STATIC_UNIQUE_KEY(gHullVertexBufferKey);
 
 bool PathInnerTriangulateOp::onPrepare(GrOpFlushState* flushState) {
+    if (fTriangulationFailed) {
+        return false;
+    }
+
     const GrCaps& caps = flushState->caps();
 
     if (!fFanTriangulator) {
-        this->prePreparePrograms({flushState->allocator(), flushState->writeView(),
-                                 flushState->usesMSAASurface(), &flushState->dstProxyView(),
-                                 flushState->renderPassBarriers(), flushState->colorLoadOp(),
-                                 &caps}, flushState->detachAppliedClip());
+        bool isLinear = false;
+        if (!this->prePrepareTriangulation(flushState->allocator(), &isLinear)) {
+            return false;
+        }
         if (!fFanTriangulator) {
             // This is just a signal that the path is empty.
             return true;
         }
+        this->prePreparePrograms({flushState->allocator(), flushState->writeView(),
+                                 flushState->usesMSAASurface(), &flushState->dstProxyView(),
+                                 flushState->renderPassBarriers(), flushState->colorLoadOp(),
+                                 &caps}, flushState->detachAppliedClip(), isLinear);
     }
 
     if (fFanPolys) {
@@ -492,6 +516,10 @@ bool PathInnerTriangulateOp::onPrepare(GrOpFlushState* flushState) {
 }
 
 bool PathInnerTriangulateOp::onExecute(GrOpFlushState* flushState, const SkRect& chainBounds) {
+    if (fTriangulationFailed) {
+        return false;
+    }
+
     if (fCoverHullsProgram &&
         fCoverHullsProgram->geomProc().hasVertexAttributes() &&
         !fHullVertexBufferIfNoIDSupport) {

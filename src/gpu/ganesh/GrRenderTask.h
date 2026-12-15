@@ -19,6 +19,7 @@
 #include "src/core/SkTInternalLList.h"
 #include "src/gpu/ganesh/GrCaps.h"
 #include "src/gpu/ganesh/GrSurfaceProxyView.h"
+#include "src/gpu/ganesh/GrTextureProxy.h"
 #include "src/partition_alloc/raw_ptr.h"
 
 #include <cstdint>
@@ -28,7 +29,6 @@ class GrOpFlushState;
 class GrRecordingContext;
 class GrResourceAllocator;
 class GrSurfaceProxy;
-class GrTextureProxy;
 class GrTextureResolveManager;
 class GrTextureResolveRenderTask;
 class SkString;
@@ -80,7 +80,7 @@ public:
     // Called when this class will survive a flush and needs to truncate its ops and start over.
     // TODO: ultimately it should be invalid for an op list to survive a flush.
     // https://bugs.chromium.org/p/skia/issues/detail?id=7111
-    virtual void endFlush(GrDrawingManager*) {}
+    virtual void endFlush(GrDrawingManager*) { fDeferredProxies.clear(); }
 
     // This method "disowns" all the GrSurfaceProxies this RenderTask modifies. In
     // practice this just means telling the drawingManager to forget the relevant
@@ -218,7 +218,7 @@ protected:
     // List of texture proxies whose contents are being prepared on a worker thread
     // TODO: this list exists so we can fire off the proper upload when an renderTask begins
     // executing. Can this be replaced?
-    skia_private::TArray<GrTextureProxy*, true> fDeferredProxies;
+    skia_private::TArray<sk_sp<GrTextureProxy>> fDeferredProxies;
 
     enum Flags {
         kClosed_Flag           = 0x01,   //!< This task can't accept any more dependencies.

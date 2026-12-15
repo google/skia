@@ -208,7 +208,7 @@ void GrRenderTask::addDependency(GrDrawingManager* drawingMgr,
             SkASSERT(fTextureResolveTask->dependsOn(dependedOnTask));
         }
         if (textureProxy && textureProxy->texPriv().isDeferred()) {
-            SkASSERT(fTextureResolveTask->fDeferredProxies.back() == textureProxy);
+            SkASSERT(fTextureResolveTask->fDeferredProxies.back().get() == textureProxy);
         }
 
         // The GrTextureResolveRenderTask factory should have also marked the proxy clean, set the
@@ -228,10 +228,12 @@ void GrRenderTask::addDependency(GrDrawingManager* drawingMgr,
 
     if (textureProxy && textureProxy->texPriv().isDeferred()) {
         if (alreadyDependent) {
-            SkASSERT(std::find(fDeferredProxies.begin(), fDeferredProxies.end(), textureProxy) !=
-                     fDeferredProxies.end());
+            SkASSERT(std::any_of(fDeferredProxies.begin(), fDeferredProxies.end(),
+                                 [textureProxy](const sk_sp<GrTextureProxy>& p) {
+                                     return p.get() == textureProxy;
+                                 }));
         } else {
-            fDeferredProxies.push_back(textureProxy);
+            fDeferredProxies.push_back(sk_ref_sp(textureProxy));
         }
     }
 

@@ -13,7 +13,10 @@
 #include "src/core/SkAutoPixmapStorage.h"
 
 #include "src/gpu/ganesh/GrOpFlushState.h"
+#include "src/gpu/ganesh/GrTextureProxy.h"
 #include "src/gpu/ganesh/GrTextureProxyPriv.h"
+
+#include <utility>
 
 /**
  * GrDeferredProxyUploader assists with threaded generation of textures. Currently used by both
@@ -52,13 +55,16 @@ public:
             return;
         }
 
-        auto uploadMask = [this, proxy](GrDeferredTextureUploadWritePixelsFn& writePixelsFn) {
+        // Keep a strong ref to the proxy (which owns this uploader) until the ASAP upload executes
+        // or the flush state is reset, even if an op drops its reference during onPrepare.
+        auto uploadMask = [this, proxy = sk_ref_sp(proxy)](
+                GrDeferredTextureUploadWritePixelsFn& writePixelsFn) {
             this->wait();
             GrColorType pixelColorType = SkColorTypeToGrColorType(this->fPixels.info().colorType());
             // If the worker thread was unable to allocate pixels, this check will fail.
             bool success = false;
             if (this->fPixels.addr()) {
-                success = writePixelsFn(proxy,
+                success = writePixelsFn(proxy.get(),
                                         SkIRect::MakeSize(fPixels.dimensions()),
                                         pixelColorType,
                                         this->fPixels.addr(),
