@@ -2,6 +2,47 @@ Skia Graphics Release Notes
 
 This file includes a list of high level updates for each milestone release.
 
+Milestone 161
+-------------
+  * Added `SkTypeface_Make_AndroidSystem` in `include/ports/SkFontMgr_android.h` to wrap an
+    existing typeface as an Android system typeface reporting a given `fonts.xml` family name.
+  * `SkCanvas` now has a hard limit on its save stack depth: `save()`, `saveLayer()`, and the
+    temporary layers that `SkCanvas` pushes for image filters abort the process if the save count
+    would exceed `INT_MAX`, instead of wrapping around. Clients that replay untrusted drawing commands
+    should cap the number of nested saves themselves.
+  * Added `GrContextOptions::fContextWillAbandonProc` / `fContextWillAbandonContext` and
+    `GrContextAbandonReason` to allow Ganesh clients to be notified at most once when a
+    `GrDirectContext` transitions to an abandoned state (whether explicitly via
+    `abandonContext()` / `releaseResourcesAndAbandonContext()`, or internally due to a
+    flush/submit failure or lost GPU device). The callback is invoked before backend GPU
+    resources are released or abandoned so clients can drain off-thread readers of mapped
+    buffers. In addition, `GrDirectContext::submit()` now abandons the context if submission
+    fails or the GPU device is lost.
+  * In Ganesh, any failed GPU submission — including internal submissions during manual MSAA resolves, `readPixels()`, and cross-context texture preparation — is now unconditionally fatal and abandons the `GrDirectContext` (reporting `GrContextAbandonReason::kOutOfMemory` when OOM occurs during a flush or submit). Pending `GrFlushInfo` submitted callbacks are delivered after abandonment so they observe `abandoned() == true`.
+  * `SkImageFilters::Image(sk_sp<SkImage>, const SkSamplingOptions&)` now returns
+    `SkImageFilters::Empty()` instead of `nullptr` when passed a null `SkImage`, matching its
+    documentation and the main 4-argument `SkImageFilters::Image(image, srcRect, dstRect, sampling)`
+    factory.
+  * Added the opt-in `SK_USE_GAMMA_24_FOR_REC2020` build flag (off by default) to redefine
+    `SkNamedTransferFn::kRec2020` as a pure gamma 2.4 transfer function (matching `kRec2020_10bit` and
+    `kRec2020_12bit`) instead of the BT.2020 inverse OETF. Gamma 2.4 will become the default in a
+    future change.
+  * `SkSurface::wait()` now has an overload that takes its semaphores as an `SkSpan` (without a
+    separate count), so buffer sizes are checked. The existing pointer-based overload is deprecated;
+    it remains available and behaves identically to the new `SkSpan` overload, but clients should
+    migrate to the `SkSpan` version. Note that calls passing a count and a C-style array still select
+    the pointer-based overload.
+  * `SkImage::uniqueID()`, `SkImageGenerator::uniqueID()`, `SkPicture::uniqueID()`,
+    `SkBitmap::getGenerationID()`, and `SkPixelRef::getGenerationID()` now return `uint64_t` instead of
+    `uint32_t` to prevent ID wrap-around. The protected `SkImageGenerator` constructor and
+    `SkImageGenerator::kNeedNewImageUniqueID` have correspondingly been widened to `uint64_t` (any
+    non-zero `uniqueId` passed to `SkImageGenerator` must be even). In addition,
+    `SkTiledImageUtils::kNumImageKeyValues` has increased to accommodate full 64-bit image, bitmap, and
+    picture IDs, and `SkTiledImageUtils::GetImageKeyValues()` now has an overload accepting
+    `SkSpan<uint32_t, kNumImageKeyValues>`.
+
+* * *
+
 Milestone 160
 -------------
   * `kBGR_888x_SkColorType` has been added. It has the same memory layout as `kBGRA_8888_SkColorType`, but the 4th byte is ignored and alpha is always treated as opaque (just as `kRGB_888x_SkColorType` relates to `kRGBA_8888_SkColorType`). It is supported by the CPU backend, encoders, Ganesh (GL, Vulkan, Metal, Direct3D, and Mock), and Graphite.
