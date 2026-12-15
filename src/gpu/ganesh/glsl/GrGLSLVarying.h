@@ -145,6 +145,16 @@ public:
     // GrGLSLVaryingHanlder and before getting/adding any of the declarations to the shaders.
     void finalize();
 
+    // Conservative cap on user varying locations across backends: Vulkan guarantees 64 components
+    // (16 vec4 locations); reserving 2 for built-ins (e.g., sk_Position and sk_PointSize) leaves
+    // 14, which is also within GLES 3.0's and Metal Apple1-3's 15-varying floor.
+    static constexpr int kMaxVaryingLocations = 14;
+
+    // Returns the maximum number of shader interface locations consumed by varyings added so far
+    // across vertex outputs and fragment inputs (one per scalar/vector, one per matrix column).
+    // Saturates at INT_MAX.
+    int varyingLocationCount() const;
+
     void getVertexDecls(SkString* inputDecls, SkString* outputDecls) const;
     void getFragDecls(SkString* inputDecls, SkString* outputDecls) const;
 
@@ -177,6 +187,8 @@ private:
     void appendDecls(const VarArray& vars, SkString* out) const;
 
     const char* fDefaultInterpolationModifier;
+    int fVertexOutputLocationCount = 0;
+    int fFragInputLocationCount = 0;
 
     friend class GrGLSLProgramBuilder;
 };
