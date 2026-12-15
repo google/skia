@@ -107,13 +107,15 @@ private:
                         &fLocalMatrixUniform);
 
         // add varyings
-        GrGLSLVarying uv, texIdx, st;
+        GrGLSLVarying uv, texIdx, texBounds, st;
         append_index_uv_varyings(args,
                                  dfTexEffect.numTextureSamplers(),
                                  dfTexEffect.fInTextureCoords.name(),
+                                 dfTexEffect.fInTextureBounds.name(),
                                  atlasDimensionsInvName,
                                  &uv,
                                  &texIdx,
+                                 &texBounds,
                                  &st);
 
         bool isUniformScale = (dfTexEffect.fFlags & kUniformScale_DistanceFieldEffectMask) ==
@@ -126,7 +128,7 @@ private:
         fragBuilder->codeAppendf("float2 uv = %s;\n", uv.fsIn());
         fragBuilder->codeAppend("half4 texColor;");
         append_multitexture_lookup(args, dfTexEffect.numTextureSamplers(),
-                                   texIdx, "uv", "texColor");
+                                   texIdx, texBounds, "uv", "texColor");
 
         fragBuilder->codeAppend("half distance = "
                       SK_DistanceFieldMultiplier "*(texColor.r - " SK_DistanceFieldThreshold ");");
@@ -242,7 +244,9 @@ GrDistanceFieldA8TextGeoProc::GrDistanceFieldA8TextGeoProc(const GrShaderCaps& c
     fInColor = {"inColor", kUByte4_norm_GrVertexAttribType, SkSLType::kHalf4 };
     fInTextureCoords = {"inTextureCoords", kUShort2_GrVertexAttribType,
                         caps.fIntegerSupport ? SkSLType::kUShort2 : SkSLType::kFloat2};
-    this->setVertexAttributesWithImplicitOffsets(&fInPosition, 3);
+    fInTextureBounds = {"inTextureBounds", kShort4_GrVertexAttribType,
+                        caps.fIntegerSupport ? SkSLType::kShort4 : SkSLType::kFloat4};
+    this->setVertexAttributesWithImplicitOffsets(&fInPosition, 4);
 
     if (numViews) {
         fAtlasDimensions = views[0].proxy()->dimensions();
@@ -369,13 +373,15 @@ private:
                                                                 "AtlasDimensionsInv",
                                                                 &atlasDimensionsInvName);
 
-        GrGLSLVarying uv, texIdx, st;
+        GrGLSLVarying uv, texIdx, texBounds, st;
         append_index_uv_varyings(args,
                                  dfPathEffect.numTextureSamplers(),
                                  dfPathEffect.fInTextureCoords.name(),
+                                 dfPathEffect.fInTextureBounds.name(),
                                  atlasDimensionsInvName,
                                  &uv,
                                  &texIdx,
+                                 &texBounds,
                                  &st);
 
         // setup pass through color
@@ -396,7 +402,7 @@ private:
         // Use highp to work around aliasing issues
         fragBuilder->codeAppendf("float2 uv = %s;", uv.fsIn());
         fragBuilder->codeAppend("half4 texColor;");
-        append_multitexture_lookup(args, dfPathEffect.numTextureSamplers(), texIdx, "uv",
+        append_multitexture_lookup(args, dfPathEffect.numTextureSamplers(), texIdx, texBounds, "uv",
                                    "texColor");
 
         fragBuilder->codeAppend("half distance = "
@@ -494,7 +500,9 @@ GrDistanceFieldPathGeoProc::GrDistanceFieldPathGeoProc(const GrShaderCaps& caps,
     fInColor = MakeColorAttribute("inColor", SkToBool(flags & kWideColor_DistanceFieldEffectFlag));
     fInTextureCoords = {"inTextureCoords", kUShort2_GrVertexAttribType,
                         caps.fIntegerSupport ? SkSLType::kUShort2 : SkSLType::kFloat2};
-    this->setVertexAttributesWithImplicitOffsets(&fInPosition, 3);
+    fInTextureBounds = {"inTextureBounds", kShort4_GrVertexAttribType,
+                        caps.fIntegerSupport ? SkSLType::kShort4 : SkSLType::kFloat4};
+    this->setVertexAttributesWithImplicitOffsets(&fInPosition, 4);
 
     if (numViews) {
         fAtlasDimensions = views[0].proxy()->dimensions();
@@ -639,13 +647,15 @@ private:
                         &fLocalMatrixUniform);
 
         // set up varyings
-        GrGLSLVarying uv, texIdx, st;
+        GrGLSLVarying uv, texIdx, texBounds, st;
         append_index_uv_varyings(args,
                                  dfTexEffect.numTextureSamplers(),
                                  dfTexEffect.fInTextureCoords.name(),
+                                 dfTexEffect.fInTextureBounds.name(),
                                  atlasDimensionsInvName,
                                  &uv,
                                  &texIdx,
+                                 &texBounds,
                                  &st);
 
         GrGLSLVarying delta(SkSLType::kFloat);
@@ -726,7 +736,7 @@ private:
         // sample the texture by index
         fragBuilder->codeAppend("half3 distance;");
         append_multitexture_lookup_lcd(args, dfTexEffect.numTextureSamplers(),
-                                       texIdx, "uv", "offset", "distance");
+                                       texIdx, texBounds, "uv", "offset", "distance");
         fragBuilder->codeAppend("distance = "
            "half3(" SK_DistanceFieldMultiplier ")*(distance - half3(" SK_DistanceFieldThreshold"));");
 
@@ -817,7 +827,9 @@ GrDistanceFieldLCDTextGeoProc::GrDistanceFieldLCDTextGeoProc(const GrShaderCaps&
     fInColor = {"inColor", kUByte4_norm_GrVertexAttribType, SkSLType::kHalf4};
     fInTextureCoords = {"inTextureCoords", kUShort2_GrVertexAttribType,
                         caps.fIntegerSupport ? SkSLType::kUShort2 : SkSLType::kFloat2};
-    this->setVertexAttributesWithImplicitOffsets(&fInPosition, 3);
+    fInTextureBounds = {"inTextureBounds", kShort4_GrVertexAttribType,
+                        caps.fIntegerSupport ? SkSLType::kShort4 : SkSLType::kFloat4};
+    this->setVertexAttributesWithImplicitOffsets(&fInPosition, 4);
 
     if (numViews) {
         fAtlasDimensions = views[0].proxy()->dimensions();

@@ -10,6 +10,7 @@
 
 #include "include/private/SkAssert.h"
 #include "src/core/SkSLTypeShared.h"
+#include "src/gpu/SkBackingFit.h"
 #include "src/gpu/ganesh/GrGeometryProcessor.h"
 #include "src/gpu/ganesh/GrShaderCaps.h"
 #include "src/gpu/ganesh/glsl/GrGLSLFragmentShaderBuilder.h"
@@ -19,9 +20,11 @@
 static inline void append_index_uv_varyings(GrGeometryProcessor::ProgramImpl::EmitArgs& args,
                                             int numTextureSamplers,
                                             const char* inTexCoordsName,
+                                            const char* inTexBoundsName,
                                             const char* atlasDimensionsInvName,
                                             GrGLSLVarying* uv,
                                             GrGLSLVarying* texIdx,
+                                            GrGLSLVarying* texBounds,
                                             GrGLSLVarying* st) {
     using Interpolation = GrGLSLVaryingHandler::Interpolation;
     // This extracts the texture index and texel coordinates from the same variable
@@ -62,6 +65,19 @@ static inline void append_index_uv_varyings(GrGeometryProcessor::ProgramImpl::Em
     args.fVertBuilder->codeAppendf(
             "%s = unormTexCoords * %s;", uv->vsOut(), atlasDimensionsInvName);
 
+    // Calculate normalized clamp bounds for the glyph in the atlas, inset by skgpu::kLinearInset
+    // (capped at half the padded size so min <= max for 1px glyphs) to prevent sampling outside
+    // the entry or touching an outer row or column with a weight of 0 when linear filtering.
+    static_assert(skgpu::kLinearInset == 0.5f + 1.0f / 256.0f);
+    texBounds->reset(SkSLType::kFloat4);
+    args.fVaryingHandler->addVarying("TextureBounds", texBounds, Interpolation::kCanBeFlat);
+    args.fVertBuilder->codeAppendf(
+            "float4 atlasBounds = float4(%s);"
+            "float2 clampInset = min(0.5 * (atlasBounds.zw - atlasBounds.xy),"
+                                    "float2(0.5 + 1.0 / 256.0));"
+            "%s = float4(atlasBounds.xy + clampInset, atlasBounds.zw - clampInset) * %s.xyxy;",
+            inTexBoundsName, texBounds->vsOut(), atlasDimensionsInvName);
+
     // On ANGLE there is a significant cost to using an int varying. We don't know of any case where
     // it is worse to use a float so for now we always do.
     texIdx->reset(SkSLType::kFloat);
@@ -80,6 +96,7 @@ static inline void append_index_uv_varyings(GrGeometryProcessor::ProgramImpl::Em
 static inline void append_multitexture_lookup(GrGeometryProcessor::ProgramImpl::EmitArgs& args,
                                               int numTextureSamplers,
                                               const GrGLSLVarying& texIdx,
+                                              const GrGLSLVarying& texBounds,
                                               const char* coordName,
                                               const char* colorName) {
     SkASSERT(numTextureSamplers > 0);
@@ -89,6 +106,9 @@ static inline void append_multitexture_lookup(GrGeometryProcessor::ProgramImpl::
         return;
     }
 
+    args.fFragBuilder->codeAppendf("float2 clampedCoord = clamp(%s, %s.xy, %s.zw);",
+                                   coordName, texBounds.fsIn(), texBounds.fsIn());
+
     // conditionally load from the indexed texture sampler
     for (int i = 0; i < numTextureSamplers-1; ++i) {
         // Add 1/2 and cast to an int to ensure floating point error during interpolation doesn't
@@ -97,12 +117,12 @@ static inline void append_multitexture_lookup(GrGeometryProcessor::ProgramImpl::
         args.fFragBuilder->codeAppendf("if (int(%s + 0.5) == %d) { %s = ",
                                        texIdx.fsIn(), i, colorName);
         args.fFragBuilder->appendTextureLookup(args.fTexSamplers[i],
-                                               coordName);
+                                               "clampedCoord");
         args.fFragBuilder->codeAppend("; } else ");
     }
     args.fFragBuilder->codeAppendf("{ %s = ", colorName);
     args.fFragBuilder->appendTextureLookup(args.fTexSamplers[numTextureSamplers - 1],
-                                           coordName);
+                                           "clampedCoord");
     args.fFragBuilder->codeAppend("; }");
 }
 
@@ -110,6 +130,7 @@ static inline void append_multitexture_lookup(GrGeometryProcessor::ProgramImpl::
 static inline void append_multitexture_lookup_lcd(GrGeometryProcessor::ProgramImpl::EmitArgs& args,
                                                   int numTextureSamplers,
                                                   const GrGLSLVarying& texIdx,
+                                                  const GrGLSLVarying& texBounds,
                                                   const char* coordName,
                                                   const char* offsetName,
                                                   const char* distanceName) {
@@ -120,26 +141,31 @@ static inline void append_multitexture_lookup_lcd(GrGeometryProcessor::ProgramIm
         return;
     }
 
+    args.fFragBuilder->codeAppendf(
+            "float2 tc0 = clamp(%s - %s, %s.xy, %s.zw);"
+            "float2 tc1 = clamp(%s, %s.xy, %s.zw);"
+            "float2 tc2 = clamp(%s + %s, %s.xy, %s.zw);",
+            coordName, offsetName, texBounds.fsIn(), texBounds.fsIn(),
+            coordName, texBounds.fsIn(), texBounds.fsIn(),
+            coordName, offsetName, texBounds.fsIn(), texBounds.fsIn());
+
     // conditionally load from the indexed texture sampler
     for (int i = 0; i < numTextureSamplers; ++i) {
         args.fFragBuilder->codeAppendf("if (int(%s + 0.5) == %d) {", texIdx.fsIn(), i);
 
-        // green is distance to uv center
-        args.fFragBuilder->codeAppendf("%s.y = ", distanceName);
-        args.fFragBuilder->appendTextureLookup(args.fTexSamplers[i], coordName);
+        // red is distance to left offset
+        args.fFragBuilder->codeAppendf("%s.x = ", distanceName);
+        args.fFragBuilder->appendTextureLookup(args.fTexSamplers[i], "tc0");
         args.fFragBuilder->codeAppend(".r;");
 
-        // red is distance to left offset
-        args.fFragBuilder->codeAppendf("float2 uv_adjusted = %s - %s;",
-                                       coordName, offsetName);
-        args.fFragBuilder->codeAppendf("%s.x = ", distanceName);
-        args.fFragBuilder->appendTextureLookup(args.fTexSamplers[i], "uv_adjusted");
+        // green is distance to uv center
+        args.fFragBuilder->codeAppendf("%s.y = ", distanceName);
+        args.fFragBuilder->appendTextureLookup(args.fTexSamplers[i], "tc1");
         args.fFragBuilder->codeAppend(".r;");
 
         // blue is distance to right offset
-        args.fFragBuilder->codeAppendf("uv_adjusted = %s + %s;", coordName, offsetName);
         args.fFragBuilder->codeAppendf("%s.z = ", distanceName);
-        args.fFragBuilder->appendTextureLookup(args.fTexSamplers[i], "uv_adjusted");
+        args.fFragBuilder->appendTextureLookup(args.fTexSamplers[i], "tc2");
         args.fFragBuilder->codeAppend(".r;");
 
         if (i < numTextureSamplers-1) {
