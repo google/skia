@@ -14,6 +14,7 @@
 
 #include <memory>
 
+class GrCaps;
 class GrSurfaceProxyView;
 class SkMatrix;
 namespace skgpu { class KeyBuilder; }
@@ -32,7 +33,7 @@ public:
 
     GrModulateAtlasCoverageEffect(Flags flags, std::unique_ptr<GrFragmentProcessor> inputFP,
                                   GrSurfaceProxyView atlasView, const SkMatrix& devToAtlasMatrix,
-                                  const SkIRect& devIBounds);
+                                  const SkIRect& devIBounds, const GrCaps& caps);
 
     GrModulateAtlasCoverageEffect(const GrModulateAtlasCoverageEffect& that);
 

@@ -475,6 +475,7 @@ filegroup(
         "GrMemoryPoolTest.cpp",
         "GrMeshTest.cpp",
         "GrMipMappedTest.cpp",
+        "GrModulateAtlasCoverageEffectTest.cpp",
         "GrOpListFlushTest.cpp",
         "GrPipelineDynamicStateTest.cpp",
         "GrPorterDuffTest.cpp",

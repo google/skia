@@ -8,6 +8,7 @@
 #include "src/gpu/ganesh/effects/GrModulateAtlasCoverageEffect.h"
 
 #include "include/core/SkAlphaType.h"
+#include "include/core/SkMatrix.h"
 #include "include/core/SkSamplingOptions.h"
 #include "include/core/SkString.h"
 #include "include/private/SkSLSampleUsage.h"
@@ -23,7 +24,7 @@
 
 #include <utility>
 
-class SkMatrix;
+class GrCaps;
 struct GrShaderCaps;
 
 GrModulateAtlasCoverageEffect::GrModulateAtlasCoverageEffect(
@@ -31,14 +32,24 @@ GrModulateAtlasCoverageEffect::GrModulateAtlasCoverageEffect(
         std::unique_ptr<GrFragmentProcessor> inputFP,
         GrSurfaceProxyView atlasView,
         const SkMatrix& devToAtlasMatrix,
-        const SkIRect& devIBounds)
+        const SkIRect& devIBounds,
+        const GrCaps& caps)
         : GrFragmentProcessor(kTessellate_GrModulateAtlasCoverageEffect_ClassID,
                               kCompatibleWithCoverageAsAlpha_OptimizationFlag)
         , fFlags(flags)
         , fBounds((fFlags & Flags::kCheckBounds) ? devIBounds : SkIRect{0,0,0,0}) {
     this->registerChild(std::move(inputFP));
-    this->registerChild(GrTextureEffect::Make(std::move(atlasView), kUnknown_SkAlphaType,
-                                              devToAtlasMatrix, GrSamplerState::Filter::kNearest),
+    // Clamp sampling to the atlas entry's bounds. GrTextureEffect::MakeSubset with kNearest
+    // insets the subset by 0.5 + skgpu::kInsetEpsilon (skgpu::kLinearInset) and collapses 1px
+    // dimensions to the texel center, preventing reads outside the entry from out-of-bounds
+    // coordinates or boundary snapping.
+    const SkRect atlasBounds = devToAtlasMatrix.mapRect(SkRect::Make(devIBounds));
+    this->registerChild(GrTextureEffect::MakeSubset(std::move(atlasView),
+                                                    kUnknown_SkAlphaType,
+                                                    devToAtlasMatrix,
+                                                    GrSamplerState::Filter::kNearest,
+                                                    atlasBounds,
+                                                    caps),
                         SkSL::SampleUsage::Explicit());
 }
 

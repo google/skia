@@ -418,10 +418,12 @@ GrFPResult AtlasPathRenderer::makeAtlasClipEffect(const SurfaceDrawContext* sdc,
         // ever changes.
         SkASSERT(path.isInverseFillType());
     }
-    GrSurfaceProxyView atlasView = fAtlasRenderTasks.back()->readView(*sdc->caps());
+    const GrCaps& caps = *sdc->caps();
+    GrSurfaceProxyView atlasView = fAtlasRenderTasks.back()->readView(caps);
     return GrFPSuccess(std::make_unique<GrModulateAtlasCoverageEffect>(flags, std::move(inputFP),
                                                                        std::move(atlasView),
-                                                                       atlasMatrix, devIBounds));
+                                                                       atlasMatrix, devIBounds,
+                                                                       caps));
 }
 
 bool AtlasPathRenderer::preFlush(GrOnFlushResourceProvider* onFlushRP) {
