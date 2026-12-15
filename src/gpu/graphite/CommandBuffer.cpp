@@ -15,19 +15,17 @@
 #include "include/private/SkLog.h"
 #include "src/core/SkTraceEvent.h"
 #include "src/gpu/RefCntedCallback.h"
+#include "src/gpu/graphite/GlobalCache.h"
 #include "src/gpu/graphite/RenderPassDesc.h"
 #include "src/gpu/graphite/Resource.h"
 #include "src/gpu/graphite/ResourceProvider.h"
 #include "src/gpu/graphite/ResourceTypes.h"
 #include "src/gpu/graphite/Sampler.h"  // IWYU pragma: keep
+#include "src/gpu/graphite/SharedContext.h"
 #include "src/gpu/graphite/Texture.h"
 #include "src/gpu/graphite/buffer/Buffer.h"
 #include "src/gpu/graphite/compute/DispatchGroup.h"
 #include "src/gpu/graphite/draw/DrawPass.h"
-
-#if defined(SK_DEBUG)
-#include "src/gpu/graphite/SharedContext.h"
-#endif
 
 #include <algorithm>
 #include <atomic>
@@ -133,10 +131,12 @@ bool CommandBuffer::addRenderPass(const RenderPassDesc& renderPassDesc,
     if (dstCopy && !fDstCopy.second) {
         // Only lookup the sampler the first time we require a dstCopy. The texture can change
         // on subsequent passes but it will always use the same nearest neighbor sampling.
-        sk_sp<Sampler> nearestNeighbor = this->resourceProvider()->findOrCreateCompatibleSampler(
-                {SkFilterMode::kNearest, SkTileMode::kClamp});
-        fDstCopy.second = nearestNeighbor.get();
-        this->trackResource(std::move(nearestNeighbor));
+        // Nearest-neighbor clamp sampling is a dynamic sampler, which the GlobalCache keeps alive
+        // for the lifetime of the Context, so it does not need to be tracked on this command
+        // buffer.
+        fDstCopy.second =
+                this->resourceProvider()->sharedContext()->globalCache()->getDynamicSampler(
+                        {SkFilterMode::kNearest, SkTileMode::kClamp});
     }
 
     // We don't intersect the viewport with the render pass bounds or target size because it just

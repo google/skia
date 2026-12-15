@@ -256,7 +256,7 @@ void DawnTexture::setBackendLabel(char const* label) {
 const wgpu::BindGroup* DawnTexture::getCachedSingleTextureBindGroup(const Sampler* sampler) const {
     SkASSERT(sampler);
     for (auto& cachedGroup : fCachedSingleTextureBindGroups) {
-        if (cachedGroup.first->uniqueID() == sampler->uniqueID()) {
+        if (cachedGroup.first == sampler) {
             return &cachedGroup.second;
         }
     }
