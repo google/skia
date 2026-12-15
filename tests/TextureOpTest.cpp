@@ -20,6 +20,7 @@
 #include "include/core/SkSamplingOptions.h"
 #include "include/core/SkSize.h"
 #include "include/core/SkSurface.h"
+#include "include/core/SkSurfaceProps.h"
 #include "include/core/SkTypes.h"
 #include "include/gpu/GpuTypes.h"
 #include "include/gpu/ganesh/GrBackendSurface.h"
@@ -27,6 +28,7 @@
 #include "include/gpu/ganesh/GrRecordingContext.h"
 #include "include/gpu/ganesh/GrTypes.h"
 #include "include/gpu/ganesh/SkSurfaceGanesh.h"
+#include "include/gpu/ganesh/mock/GrMockTypes.h"
 #include "include/private/gpu/ganesh/GrTypesPriv.h"
 #include "src/core/SkArenaAlloc.h"
 #include "src/gpu/SkBackingFit.h"
@@ -41,17 +43,21 @@
 #include "src/gpu/ganesh/GrProxyProvider.h"
 #include "src/gpu/ganesh/GrRecordingContextPriv.h"
 #include "src/gpu/ganesh/GrSamplerState.h"
+#include "src/gpu/ganesh/GrShaderCaps.h"
 #include "src/gpu/ganesh/GrSurfaceProxy.h"
 #include "src/gpu/ganesh/GrSurfaceProxyView.h"
 #include "src/gpu/ganesh/SurfaceDrawContext.h"
 #include "src/gpu/ganesh/geometry/GrQuad.h"
 #include "src/gpu/ganesh/image/SkImage_Ganesh.h"
+#include "src/gpu/ganesh/ops/FillRectOp.h"
 #include "src/gpu/ganesh/ops/GrOp.h"
 #include "src/gpu/ganesh/ops/OpsTask.h"
 #include "src/gpu/ganesh/ops/TextureOp.h"
 #include "tests/CtsEnforcement.h"
 #include "tests/Test.h"
 
+#include <cstdint>
+#include <memory>
 #include <utility>
 
 struct GrContextOptions;
@@ -673,4 +679,375 @@ DEF_GANESH_TEST_FOR_RENDERING_CONTEXTS(TextureOpCoverageAASubsetClampTest,
     }
 }
 
+static void check_perspective_subset_ops(skiatest::Reporter* reporter, GrDirectContext* dContext) {
+    const GrCaps* caps = dContext->priv().caps();
+    const bool preferFlat = caps->shaderCaps()->fPreferFlatInterpolation;
+    const bool dynTextures = caps->dynamicStateArrayGeometryProcessorTextureSupport();
+    const GrBackendFormat format =
+            caps->getDefaultBackendFormat(GrColorType::kRGBA_8888, GrRenderable::kYes);
+    if (!format.isValid()) {
+        return;
+    }
 
+    auto makeView = [&](SkISize dims, SkBackingFit fit) {
+        auto proxy = dContext->priv().proxyProvider()->createProxy(format,
+                                                                   dims,
+                                                                   GrRenderable::kYes,
+                                                                   1,
+                                                                   skgpu::Mipmapped::kNo,
+                                                                   fit,
+                                                                   skgpu::Budgeted::kYes,
+                                                                   GrProtected::kNo,
+                                                                   /*label=*/"PerspSubsetTest",
+                                                                   GrInternalSurfaceFlags::kNone);
+        return GrSurfaceProxyView(
+                std::move(proxy), kTopLeft_GrSurfaceOrigin, skgpu::Swizzle::RGBA());
+    };
+
+    GrSurfaceProxyView exactView = makeView({16, 16}, SkBackingFit::kExact);
+    GrSurfaceProxyView approxView = makeView({17, 16}, SkBackingFit::kApprox);
+    REPORTER_ASSERT(reporter, exactView && exactView.proxy()->isFunctionallyExact());
+    REPORTER_ASSERT(reporter, approxView && !approxView.proxy()->isFunctionallyExact());
+    if (!exactView || !approxView) {
+        return;
+    }
+
+    SkMatrix persp = SkMatrix::I();
+    persp.setPerspX(0.01f);
+    persp.setPerspY(0.01f);
+
+    const SkRect src = SkRect::MakeWH(16, 16);
+    const SkRect strictSubset = SkRect::MakeWH(8, 8);
+    const SkRect dst = SkRect::MakeWH(16, 16);
+    const uint32_t expectedPerspSubsetID =
+            preferFlat ? TextureOp::ClassID() : FillRectOp::ClassID();
+
+    auto makeOp = [&](const GrSurfaceProxyView& view,
+                      const SkMatrix& matrix,
+                      const SkRect* subset,
+                      GrAAType aaType) {
+        DrawQuad quad{GrQuad::MakeFromRect(dst, matrix),
+                      GrQuad(subset ? *subset : src),
+                      aaType == GrAAType::kNone ? GrQuadAAFlags::kNone : GrQuadAAFlags::kAll};
+        return TextureOp::Make(dContext,
+                               view,
+                               kPremul_SkAlphaType,
+                               nullptr,
+                               GrSamplerState::Filter::kLinear,
+                               GrSamplerState::MipmapMode::kNone,
+                               {1.f, 1.f, 1.f, 1.f},
+                               TextureOp::Saturate::kNo,
+                               SkBlendMode::kSrcOver,
+                               aaType,
+                               &quad,
+                               subset);
+    };
+
+    for (GrAAType aaType : {GrAAType::kNone, GrAAType::kCoverage, GrAAType::kMSAA}) {
+        // Perspective + explicit subset or non-exact approx proxy falls back to FillRectOp when
+        // flat interpolation is not preferred.
+        REPORTER_ASSERT(reporter,
+                        makeOp(exactView, persp, &strictSubset, aaType)->classID() ==
+                                expectedPerspSubsetID);
+        REPORTER_ASSERT(
+                reporter,
+                makeOp(approxView, persp, nullptr, aaType)->classID() == expectedPerspSubsetID);
+
+        // Perspective without a subset and 2D with a subset remain TextureOps.
+        REPORTER_ASSERT(
+                reporter,
+                makeOp(exactView, persp, nullptr, aaType)->classID() == TextureOp::ClassID());
+        REPORTER_ASSERT(reporter,
+                        makeOp(exactView, SkMatrix::I(), &strictSubset, aaType)->classID() ==
+                                TextureOp::ClassID());
+        REPORTER_ASSERT(reporter,
+                        makeOp(approxView, SkMatrix::I(), nullptr, aaType)->classID() ==
+                                TextureOp::ClassID());
+    }
+
+    auto makeSDC = [&](int sampleCount) {
+        return SurfaceDrawContext::Make(dContext,
+                                        GrColorType::kRGBA_8888,
+                                        nullptr,
+                                        SkBackingFit::kExact,
+                                        {32, 32},
+                                        SkSurfaceProps(),
+                                        "PerspSubsetDst",
+                                        sampleCount,
+                                        skgpu::Mipmapped::kNo,
+                                        skgpu::Protected::kNo,
+                                        kTopLeft_GrSurfaceOrigin);
+    };
+
+    auto runSet = [&](GrTextureSetEntry entries[],
+                      int cnt,
+                      int proxyRunCnt,
+                      SkCanvas::SrcRectConstraint constraint,
+                      const SkMatrix& viewMatrix,
+                      bool setMayHavePersp,
+                      int sampleCount,
+                      GrAAType aaType) {
+        auto sdc = makeSDC(sampleCount);
+        if (!sdc) {
+            return std::unique_ptr<SurfaceDrawContext>();
+        }
+        TextureOp::AddTextureSetOps(sdc.get(),
+                                    nullptr,
+                                    dContext,
+                                    entries,
+                                    cnt,
+                                    proxyRunCnt,
+                                    GrSamplerState::Filter::kLinear,
+                                    GrSamplerState::MipmapMode::kNone,
+                                    TextureOp::Saturate::kNo,
+                                    SkBlendMode::kSrcOver,
+                                    aaType,
+                                    constraint,
+                                    viewMatrix,
+                                    nullptr,
+                                    setMayHavePersp);
+        return sdc;
+    };
+
+    const int msaaSamples = caps->getRenderTargetSampleCount(4, format);
+    const int setSampleCount = msaaSamples > 1 ? msaaSamples : 1;
+    const GrAAType setAAType = msaaSamples > 1 ? GrAAType::kMSAA : GrAAType::kCoverage;
+
+    // Single perspective entry with a strict subset via viewMatrix (even if setMayHavePersp is
+    // passed as false) must fall back to FillRectOp when flat interpolation is not preferred.
+    {
+        GrTextureSetEntry entry{exactView,
+                                kPremul_SkAlphaType,
+                                strictSubset,
+                                dst,
+                                /*fDstClipQuad=*/nullptr,
+                                /*fPreViewMatrix=*/nullptr,
+                                {1.f, 1.f, 1.f, 1.f},
+                                GrQuadAAFlags::kAll};
+        auto sdc = runSet(&entry,
+                          1,
+                          1,
+                          SkCanvas::kStrict_SrcRectConstraint,
+                          persp,
+                          /*setMayHavePersp=*/false,
+                          setSampleCount,
+                          setAAType);
+        if (sdc) {
+            auto* opsTask = sdc->testingOnly_PeekLastOpsTask();
+            REPORTER_ASSERT(reporter, opsTask->numOpChains() == 1);
+            REPORTER_ASSERT(reporter, opsTask->getChain(0)->classID() == expectedPerspSubsetID);
+            dContext->flushAndSubmit();
+        }
+    }
+
+    // Single perspective entry via fPreViewMatrix with a non-exact approx proxy under kFast.
+    {
+        GrTextureSetEntry entry{approxView,
+                                kPremul_SkAlphaType,
+                                src,
+                                dst,
+                                /*fDstClipQuad=*/nullptr,
+                                &persp,
+                                {1.f, 1.f, 1.f, 1.f},
+                                GrQuadAAFlags::kAll};
+        auto sdc = runSet(&entry,
+                          1,
+                          1,
+                          SkCanvas::kFast_SrcRectConstraint,
+                          SkMatrix::I(),
+                          /*setMayHavePersp=*/true,
+                          setSampleCount,
+                          setAAType);
+        if (sdc) {
+            auto* opsTask = sdc->testingOnly_PeekLastOpsTask();
+            REPORTER_ASSERT(reporter, opsTask->numOpChains() == 1);
+            REPORTER_ASSERT(reporter, opsTask->getChain(0)->classID() == expectedPerspSubsetID);
+            dContext->flushAndSubmit();
+        }
+    }
+
+    // Mixed set: perspective exact entry (no subset) + 2D approx entry (subset). When flat
+    // interpolation is not preferred, they must split rather than share a perspective+subset batch.
+    {
+        GrTextureSetEntry entries[2] = {
+                {exactView,
+                 kPremul_SkAlphaType,
+                 src,
+                 dst,
+                 /*fDstClipQuad=*/nullptr,
+                 &persp,
+                 {1.f, 1.f, 1.f, 1.f},
+                 GrQuadAAFlags::kAll},
+                {approxView,
+                 kPremul_SkAlphaType,
+                 src,
+                 dst,
+                 /*fDstClipQuad=*/nullptr,
+                 /*fPreViewMatrix=*/nullptr,
+                 {1.f, 1.f, 1.f, 1.f},
+                 GrQuadAAFlags::kAll},
+        };
+        auto sdc = runSet(entries,
+                          2,
+                          2,
+                          SkCanvas::kFast_SrcRectConstraint,
+                          SkMatrix::I(),
+                          /*setMayHavePersp=*/true,
+                          setSampleCount,
+                          setAAType);
+        if (sdc) {
+            auto* opsTask = sdc->testingOnly_PeekLastOpsTask();
+            const int expectedChains = (preferFlat && dynTextures) ? 1 : 2;
+            REPORTER_ASSERT(reporter, opsTask->numOpChains() == expectedChains);
+            for (int i = 0; i < opsTask->numOpChains(); ++i) {
+                REPORTER_ASSERT(reporter, opsTask->getChain(i)->classID() == TextureOp::ClassID());
+            }
+            dContext->flushAndSubmit();
+        }
+    }
+
+    // Conservative setMayHavePersp = true with no actual perspective must stay batched.
+    if (dynTextures) {
+        GrTextureSetEntry entries[2] = {
+                {exactView,
+                 kPremul_SkAlphaType,
+                 strictSubset,
+                 dst,
+                 /*fDstClipQuad=*/nullptr,
+                 /*fPreViewMatrix=*/nullptr,
+                 {1.f, 1.f, 1.f, 1.f},
+                 GrQuadAAFlags::kAll},
+                {approxView,
+                 kPremul_SkAlphaType,
+                 strictSubset,
+                 dst,
+                 /*fDstClipQuad=*/nullptr,
+                 /*fPreViewMatrix=*/nullptr,
+                 {1.f, 1.f, 1.f, 1.f},
+                 GrQuadAAFlags::kAll},
+        };
+        auto sdc = runSet(entries,
+                          2,
+                          2,
+                          SkCanvas::kStrict_SrcRectConstraint,
+                          SkMatrix::I(),
+                          /*setMayHavePersp=*/true,
+                          setSampleCount,
+                          setAAType);
+        if (sdc) {
+            auto* opsTask = sdc->testingOnly_PeekLastOpsTask();
+            REPORTER_ASSERT(reporter, opsTask->numOpChains() == 1);
+            REPORTER_ASSERT(reporter, opsTask->getChain(0)->classID() == TextureOp::ClassID());
+            dContext->flushAndSubmit();
+        }
+    }
+}
+
+DEF_GANESH_TEST(TextureOpPerspectiveSubsetFallbackMockTest,
+                reporter,
+                options,
+                CtsEnforcement::kNever) {
+    for (bool flatSupport : {false, true}) {
+        GrMockOptions mockOptions;
+        mockOptions.fFlatInterpolationSupport = flatSupport;
+        sk_sp<GrDirectContext> dContext = GrDirectContext::MakeMock(&mockOptions, options);
+        REPORTER_ASSERT(reporter, dContext);
+        if (!dContext) {
+            continue;
+        }
+        REPORTER_ASSERT(reporter, !dContext->priv().caps()->shaderCaps()->fPreferFlatInterpolation);
+        check_perspective_subset_ops(reporter, dContext.get());
+    }
+}
+
+DEF_GANESH_TEST_FOR_RENDERING_CONTEXTS(TextureOpPerspectiveSubsetFallbackTest,
+                                       reporter,
+                                       ctxInfo,
+                                       CtsEnforcement::kNever) {
+    GrDirectContext* dContext = ctxInfo.directContext();
+    check_perspective_subset_ops(reporter, dContext);
+
+    // Draw a 17x16 kApprox surface (backed by 32x16, red padding, blue logical area) onto an MSAA
+    // target with a perspective matrix placing the horizon (1/w = 0) right outside the far edge
+    // at pixel center x = 16.5 while covering subsamples in pixel 16.
+    const GrCaps* caps = dContext->priv().caps();
+    const GrBackendFormat format =
+            caps->getDefaultBackendFormat(GrColorType::kRGBA_8888, GrRenderable::kYes);
+    const int sampleCount = caps->getRenderTargetSampleCount(4, format);
+    if (sampleCount <= 1) {
+        return;
+    }
+
+    auto approxSDC = SurfaceDrawContext::Make(dContext,
+                                              GrColorType::kRGBA_8888,
+                                              nullptr,
+                                              SkBackingFit::kApprox,
+                                              {17, 16},
+                                              SkSurfaceProps(),
+                                              "PerspHorizonSrc",
+                                              1,
+                                              skgpu::Mipmapped::kNo,
+                                              skgpu::Protected::kNo,
+                                              kTopLeft_GrSurfaceOrigin);
+    auto dstSurface = SkSurfaces::RenderTarget(
+            dContext,
+            skgpu::Budgeted::kYes,
+            SkImageInfo::Make(32, 32, kRGBA_8888_SkColorType, kPremul_SkAlphaType),
+            sampleCount,
+            kTopLeft_GrSurfaceOrigin,
+            /*surfaceProps=*/nullptr);
+    if (!approxSDC || !dstSurface) {
+        return;
+    }
+
+    approxSDC->clear(SkPMColor4f{1.f, 0.f, 0.f, 1.f});
+    auto fillBlue = [&](const SkRect& r) {
+        GrPaint p;
+        p.setColor4f({0.f, 0.f, 1.f, 1.f});
+        approxSDC->drawRect(nullptr, std::move(p), GrAA::kNo, SkMatrix::I(), r);
+    };
+    fillBlue(SkRect::MakeLTRB(0.f, 0.f, 16.f, 16.f));
+    fillBlue(SkRect::MakeLTRB(16.f, 0.f, 17.f, 16.f));
+
+    // Map u = 0 to (x = -4080, w = 1/16384) and u = 17 to (x = 16.25, w = 1), placing the
+    // extrapolated horizon at x = 16.25 + 4096.25 / 16383 ~= 16.50002.
+    constexpr float kW0 = 1.f / 16384.f;
+    constexpr float kW1 = 1.f;
+    constexpr float kX0 = -4080.f;
+    constexpr float kX1 = 16.25f;
+    constexpr float kInvW = 1.f / 17.f;
+    const SkMatrix horizonMatrix = SkMatrix::MakeAll((kX1 * kW1 - kX0 * kW0) * kInvW,
+                                                     0.f,
+                                                     kX0 * kW0,
+                                                     0.f,
+                                                     2.f,
+                                                     0.f,
+                                                     (kW1 - kW0) * kInvW,
+                                                     0.f,
+                                                     kW0);
+
+    dstSurface->getCanvas()->clear(SK_ColorBLACK);
+    auto* dstSDC = TopDeviceSurfaceDrawContext(dstSurface->getCanvas());
+    dstSDC->drawTexture(nullptr,
+                        approxSDC->readSurfaceView(),
+                        kPremul_SkAlphaType,
+                        GrSamplerState::Filter::kLinear,
+                        GrSamplerState::MipmapMode::kNone,
+                        SkBlendMode::kSrcOver,
+                        {1.f, 1.f, 1.f, 1.f},
+                        SkRect::MakeWH(17, 16),
+                        SkRect::MakeWH(17, 16),
+                        GrQuadAAFlags::kAll,
+                        SkCanvas::kStrict_SrcRectConstraint,
+                        horizonMatrix,
+                        nullptr);
+
+    SkBitmap bm;
+    bm.allocPixels(dstSurface->imageInfo());
+    REPORTER_ASSERT(reporter, dstSurface->readPixels(bm, 0, 0));
+    for (int y = 0; y < bm.height(); ++y) {
+        for (int x = 0; x < bm.width(); ++x) {
+            REPORTER_ASSERT(reporter, SkColorGetR(bm.getColor(x, y)) == 0);
+        }
+    }
+}

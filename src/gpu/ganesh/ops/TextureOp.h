@@ -71,9 +71,11 @@ public:
                             DrawQuad*,
                             const SkRect* subset = nullptr);
 
-    // Automatically falls back to using one FillRectOp per entry if dynamic states are not
-    // supported, or if the blend mode is not src-over. 'cnt' is the size of the entry array.
-    // 'proxyCnt' <= 'cnt' and represents the number of proxy switches within the array.
+    // Automatically falls back to submitting one op per entry (using FillRectOp as needed) if
+    // dynamic states are not supported, if the blend mode is not src-over, or if flat interpolation
+    // is not preferred for a set containing both perspective geometry and subsetted entries.
+    // 'cnt' is the size of the entry array. 'proxyCnt' <= 'cnt' and represents the number of proxy
+    // switches within the array.
     static void AddTextureSetOps(skgpu::ganesh::SurfaceDrawContext*,
                                  const GrClip*,
                                  GrRecordingContext*,
