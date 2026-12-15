@@ -174,7 +174,7 @@ var deps = deps_parser.DepsEntries{
 	},
 	"dawn.googlesource.com/dawn": {
 		Id:      "dawn.googlesource.com/dawn",
-		Version: "34b40be8613254ef6e726db2c1f856707f9fbfb5",
+		Version: "32afbe9853baed1343f5b8cc6e892e000c0f5f98",
 		Path:    "third_party/externals/dawn",
 	},
 	"infra/3pp/tools/ninja": {
