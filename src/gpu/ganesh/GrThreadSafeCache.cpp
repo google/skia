@@ -51,13 +51,15 @@ GrThreadSafeCache::VertexData::~VertexData () {
 }
 
 void GrThreadSafeCache::VertexData::setGpuBuffer(sk_sp<GrGpuBuffer> gpuBuffer) {
-    // TODO: once we add the gpuBuffer we could free 'fVertices'. Deinstantiable
-    // DDLs could throw a monkey wrench into that plan though.
     SkASSERT(!fGpuBuffer);
     if (gpuBuffer) {
         if (GrDirectContext* dContext = gpuBuffer->getContext()) {
             fGpuBufferContextID = dContext->directContextID();
         }
+        // Once uploaded to a GPU buffer, the CPU-side vertex copy is no longer needed.
+        void* vertices = const_cast<void*>(fVertices.get());
+        fVertices = nullptr;
+        sk_free(vertices);
     }
     fGpuBuffer = std::move(gpuBuffer);
 }

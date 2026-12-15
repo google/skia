@@ -1917,7 +1917,28 @@ void SurfaceDrawContext::drawShapeUsingPathRenderer(const GrClip* clip,
                                     canDrawArgs.fShape,
                                     aaType,
                                     this->colorInfo().isLinearlyBlended()};
-    pr->drawPath(args);
+    if (!pr->drawPath(args)) {
+        PathRenderer* swPR = this->drawingManager()->getSoftwarePathRenderer();
+        if (pr != swPR) {
+            if (shape.style().applies()) {
+                shape = shape.applyStyle(GrStyle::Apply::kPathEffectAndStrokeRec, styleScale);
+                if (shape.isEmpty() && !shape.inverseFilled()) {
+                    return;
+                }
+            }
+            if (GrAATypeIsHW(aaType)) {
+                // No point in trying SW renderer with MSAA.
+                aaType = GrAAType::kCoverage;
+                canDrawArgs.fAAType = aaType;
+                args.fAAType = aaType;
+            }
+            SkASSERT(swPR->canDrawPath(canDrawArgs) != PathRenderer::CanDrawPath::kNo);
+#if GR_PATH_RENDERER_SPEW
+            SkDebugf("falling back to: %s\n", swPR->name());
+#endif
+            swPR->drawPath(args);
+        }
+    }
 }
 
 void SurfaceDrawContext::addDrawOp(const GrClip* clip,

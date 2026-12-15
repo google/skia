@@ -18,8 +18,6 @@
 #include "include/core/SkTypes.h"
 #include "include/gpu/ganesh/GrRecordingContext.h"
 #include "include/private/SkIDChangeListener.h"
-#include "include/private/SkMalloc.h"
-#include "include/private/SkOnlyStackAllocatable.h"
 #include "include/private/gpu/ganesh/GrTypesPriv.h"
 #include "src/core/SkColorData.h"
 #include "src/core/SkMessageBus.h"
@@ -28,7 +26,6 @@
 #include "src/gpu/ganesh/GrAppliedClip.h"
 #include "src/gpu/ganesh/GrAuditTrail.h"
 #include "src/gpu/ganesh/GrBuffer.h"
-#include "src/gpu/ganesh/GrCaps.h"
 #include "src/gpu/ganesh/GrDefaultGeoProcFactory.h"
 #include "src/gpu/ganesh/GrDrawOpTest.h"
 #include "src/gpu/ganesh/GrEagerVertexAllocator.h"
@@ -64,6 +61,7 @@
 #include <cstring>
 #include <utility>
 
+class GrCaps;
 class GrDstProxyView;
 class GrSurfaceProxyView;
 class SkArenaAlloc;
@@ -85,8 +83,6 @@ namespace {
 
 // The TessInfo struct contains ancillary data not specifically required for the triangle
 // data (which is stored in a GrThreadSafeCache::VertexData object).
-// The 'fNumVertices' field is a temporary exception. It is still needed to support the
-// AA triangulated path case - which doesn't use the GrThreadSafeCache nor the VertexData object).
 // When there is an associated VertexData, its numVertices should always match the TessInfo's
 // value.
 struct TessInfo {
@@ -95,7 +91,7 @@ struct TessInfo {
     SkScalar  fTolerance;
 };
 
-static sk_sp<SkData> create_data(int numVertices, bool isLinear, SkScalar tol) {
+sk_sp<SkData> create_data(int numVertices, bool isLinear, SkScalar tol) {
     TessInfo info { numVertices, isLinear, tol };
     return SkData::MakeWithCopy(&info, sizeof(info));
 }
@@ -134,94 +130,152 @@ private:
     }
 };
 
-class StaticVertexAllocator : public GrEagerVertexAllocator {
-public:
-    SK_ONLY_STACK_ALLOCATABLE;
+void create_key(skgpu::UniqueKey* key,
+                const GrStyledShape& shape,
+                const SkIRect& devClipBounds) {
+    static const skgpu::UniqueKey::Domain kDomain = skgpu::UniqueKey::GenerateDomain();
 
-    StaticVertexAllocator(GrResourceProvider* resourceProvider, bool canMapVB)
-            : fResourceProvider(resourceProvider)
-            , fCanMapVB(canMapVB) {
+    bool inverseFill = shape.inverseFilled();
+
+    static constexpr int kClipBoundsCnt = sizeof(devClipBounds) / sizeof(uint32_t);
+    uint16_t shapeKeyDataCnt = shape.unstyledKeySize();
+    skgpu::UniqueKey::Builder builder(key, kDomain, shapeKeyDataCnt + kClipBoundsCnt, "Path");
+    shape.writeUnstyledKey(&builder[0]);
+    // For inverse fills, the tessellation is dependent on clip bounds.
+    if (inverseFill) {
+        memcpy(&builder[shapeKeyDataCnt], &devClipBounds, sizeof(devClipBounds));
+    } else {
+        memset(&builder[shapeKeyDataCnt], 0, sizeof(devClipBounds));
     }
 
-#ifdef SK_DEBUG
-    ~StaticVertexAllocator() override {
-        SkASSERT(!fLockStride && !fVertices && !fVertexBuffer && !fVertexData);
+    builder.finish();
+}
+
+// Triangulate the provided 'shape' in the shape's coordinate space. 'tol' should already
+// have been mapped back from device space.
+[[nodiscard]] bool triangulate(GrEagerVertexAllocator* allocator,
+                               const SkMatrix& viewMatrix,
+                               const GrStyledShape& shape,
+                               const SkIRect& devClipBounds,
+                               SkScalar tol,
+                               bool* isLinear,
+                               int* vertexCount) {
+    SkRect clipBounds = SkRect::Make(devClipBounds);
+
+    SkMatrix vmi;
+    if (!viewMatrix.invert(&vmi)) {
+        *isLinear = true;
+        *vertexCount = 0;
+        return true;
     }
-#endif
+    vmi.mapRect(&clipBounds);
 
-    void* lock(size_t stride, int eagerCount) override {
-        SkASSERT(!fLockStride && !fVertices && !fVertexBuffer && !fVertexData);
-        SkASSERT(stride && eagerCount);
+    SkASSERT(!shape.style().applies());
+    SkPath path = shape.asPath();
 
-        // Matches sk_malloc_throw(stride, count) but lets use the size earlier.
-        size_t size = SkSafeMath::Mul(eagerCount, stride);
+    return GrTriangulator::PathToTriangles(path, tol, clipBounds, allocator, isLinear, vertexCount);
+}
 
-        fVertexBuffer = fResourceProvider->createBuffer(size,
-                                                        GrGpuBufferType::kVertex,
-                                                        kStatic_GrAccessPattern,
-                                                        GrResourceProvider::ZeroInit::kNo);
-        if (!fVertexBuffer) {
-            return nullptr;
-        }
-        if (fCanMapVB) {
-            fVertices = fVertexBuffer->map();
-        }
-        if (!fVertices) {
-            fVertices = sk_malloc_throw(size);
-            fCanMapVB = false;
-        }
-        fLockStride = stride;
-        return fVertices;
-    }
+[[nodiscard]] bool find_or_create_non_aa_vertex_data(
+        GrThreadSafeCache* threadSafeCache,
+        uint32_t contextUniqueID,
+        const GrStyledShape& shape,
+        const SkMatrix& viewMatrix,
+        const SkIRect& devClipBounds,
+        sk_sp<GrThreadSafeCache::VertexData>* vertexData) {
+    skgpu::UniqueKey key;
+    create_key(&key, shape, devClipBounds);
 
-    void unlock(int actualCount) override {
-        SkASSERT(fLockStride && fVertices && fVertexBuffer && !fVertexData);
+    SkScalar tol = GrPathUtils::scaleToleranceToSrc(GrPathUtils::kDefaultTolerance,
+                                                    viewMatrix, shape.bounds());
 
-        if (fCanMapVB) {
-            fVertexBuffer->unmap();
-        } else {
-            if (fVertexBuffer->updateData(fVertices,
-                                          /*offset=*/0,
-                                          /*size=*/actualCount*fLockStride,
-                                          /*preserve=*/false)) {
-                sk_free(fVertices);
-            } else {
-                // If we fail the upload, the most likely issue is GPU memory pressure. Instead of
-                // discarding the triangulation work, shrink the fVertices allocation and use it to
-                // create CPU-backed VertexData. This stores the CPU vertices in the thread-safe
-                // cache so that subsequent draws can attempt to instantiate the GPU buffer in
-                // createNonAAMesh().
-                fVertexBuffer.reset();
-                fVertices = sk_realloc_throw(fVertices, actualCount * fLockStride);
-                fVertexData =
-                        GrThreadSafeCache::MakeVertexData(fVertices, actualCount, fLockStride);
-                fVertices = nullptr;
-                fLockStride = 0;
-                return;
-            }
-        }
-
-        fVertexData = GrThreadSafeCache::MakeVertexData(std::move(fVertexBuffer),
-                                                        actualCount, fLockStride);
-
-        fVertices = nullptr;
-        fLockStride = 0;
+    auto [cachedVerts, data] = threadSafeCache->findVertsWithData(key);
+    if (cachedVerts && cache_match(data.get(), tol)) {
+        *vertexData = std::move(cachedVerts);
+        return true;
     }
 
-    sk_sp<GrThreadSafeCache::VertexData> detachVertexData() {
-        SkASSERT(!fLockStride && !fVertices && !fVertexBuffer);
+    GrCpuVertexAllocator allocator;
 
-        return std::move(fVertexData);
+    bool isLinear;
+    int vertexCount;
+    if (!triangulate(&allocator, viewMatrix, shape, devClipBounds, tol, &isLinear, &vertexCount)) {
+        return false;
+    }
+    if (vertexCount == 0) {
+        *vertexData = nullptr;
+        return true;
     }
 
-private:
-    sk_sp<GrThreadSafeCache::VertexData> fVertexData;
-    sk_sp<GrGpuBuffer> fVertexBuffer;
-    GrResourceProvider* fResourceProvider;
-    bool fCanMapVB;
-    void* fVertices = nullptr;
-    size_t fLockStride = 0;
-};
+    sk_sp<GrThreadSafeCache::VertexData> verts = allocator.detachVertexData();
+    SkASSERT(verts && verts->numVertices() == vertexCount);
+
+    key.setCustomData(create_data(vertexCount, isLinear, tol));
+
+    // If some other thread created and cached its own triangulation, the 'is_newer_better'
+    // predicate will replace the version in the cache if 'verts' is a more accurate
+    // triangulation. This will leave some other recording threads using a poorer triangulation
+    // but will result in a version with greater applicability being in the cache.
+    auto [tmpV, tmpD] = threadSafeCache->addVertsWithData(key, verts, is_newer_better);
+    if (tmpV != verts) {
+        // Someone beat us to creating the triangulation (and it is better than ours) so
+        // just go ahead and use it.
+        SkASSERT(cache_match(tmpD.get(), tol));
+        verts = std::move(tmpV);
+    } else {
+        // This isn't perfect. The current triangulation is in the cache but it may have
+        // replaced a pre-existing one. A duplicated listener is unlikely and not that
+        // expensive so we just roll with it.
+        shape.addGenIDChangeListener(
+                sk_make_sp<UniqueKeyInvalidator>(key, contextUniqueID));
+    }
+
+    *vertexData = std::move(verts);
+    return true;
+}
+
+[[nodiscard]] bool triangulate_aa(const GrStyledShape& shape,
+                                  const SkMatrix& viewMatrix,
+                                  const SkIRect& devClipBounds,
+                                  sk_sp<GrThreadSafeCache::VertexData>* vertexData) {
+    SkASSERT(!shape.style().applies());
+    SkPath path = shape.asPath().makeTransform(viewMatrix);
+    if (path.isEmpty()) {
+        *vertexData = nullptr;
+        return true;
+    }
+    SkRect clipBounds = SkRect::Make(devClipBounds);
+    SkScalar tol = GrPathUtils::kDefaultTolerance;
+    GrCpuVertexAllocator allocator;
+    int vertexCount;
+    if (!GrAATriangulator::PathToAATriangles(path, tol, clipBounds, &allocator, &vertexCount)) {
+        return false;
+    }
+    if (vertexCount == 0) {
+        *vertexData = nullptr;
+        return true;
+    }
+    *vertexData = allocator.detachVertexData();
+    SkASSERT(*vertexData && (*vertexData)->numVertices() == vertexCount);
+    return true;
+}
+
+[[nodiscard]] bool triangulate_shape(GrRecordingContext* context,
+                                     const GrStyledShape& shape,
+                                     const SkMatrix& viewMatrix,
+                                     const SkIRect& devClipBounds,
+                                     GrAAType aaType,
+                                     sk_sp<GrThreadSafeCache::VertexData>* vertexData) {
+    if (GrAAType::kCoverage == aaType) {
+        return triangulate_aa(shape, viewMatrix, devClipBounds, vertexData);
+    }
+    return find_or_create_non_aa_vertex_data(context->priv().threadSafeCache(),
+                                             context->priv().contextID(),
+                                             shape,
+                                             viewMatrix,
+                                             devClipBounds,
+                                             vertexData);
+}
 
 class TriangulatingPathOp final : public GrMeshDrawOp {
 private:
@@ -236,10 +290,12 @@ public:
                             const SkMatrix& viewMatrix,
                             SkIRect devClipBounds,
                             GrAAType aaType,
-                            const GrUserStencilSettings* stencilSettings) {
+                            const GrUserStencilSettings* stencilSettings,
+                            sk_sp<GrThreadSafeCache::VertexData> vertexData) {
+        SkASSERT(vertexData && vertexData->numVertices() > 0);
         return Helper::FactoryHelper<TriangulatingPathOp>(context, std::move(paint), shape,
                                                           viewMatrix, devClipBounds, aaType,
-                                                          stencilSettings);
+                                                          stencilSettings, std::move(vertexData));
     }
 
     const char* name() const override { return "TriangulatingPathOp"; }
@@ -258,20 +314,21 @@ public:
                         const SkMatrix& viewMatrix,
                         const SkIRect& devClipBounds,
                         GrAAType aaType,
-                        const GrUserStencilSettings* stencilSettings)
+                        const GrUserStencilSettings* stencilSettings,
+                        sk_sp<GrThreadSafeCache::VertexData> vertexData)
             : INHERITED(ClassID())
             , fHelper(processorSet, aaType, stencilSettings)
             , fColor(color)
-            , fShape(shape)
             , fViewMatrix(viewMatrix)
-            , fDevClipBounds(devClipBounds)
-            , fAntiAlias(GrAAType::kCoverage == aaType) {
+            , fAntiAlias(GrAAType::kCoverage == aaType)
+            , fVertexData(std::move(vertexData)) {
+        SkASSERT(fVertexData && fVertexData->numVertices() > 0);
         SkRect devBounds;
         viewMatrix.mapRect(&devBounds, shape.bounds());
         if (shape.inverseFilled()) {
             // Because the clip bounds are used to add a contour for inverse fills, they must also
             // include the path bounds.
-            devBounds.join(SkRect::Make(fDevClipBounds));
+            devBounds.join(SkRect::Make(devClipBounds));
         }
         this->setBounds(devBounds, HasAABloat(fAntiAlias), IsHairline::kNo);
     }
@@ -288,156 +345,49 @@ public:
     }
 
 private:
-    SkPath getPath() const {
-        SkASSERT(!fShape.style().applies());
-        return fShape.asPath();
-    }
-
-    static void CreateKey(skgpu::UniqueKey* key,
-                          const GrStyledShape& shape,
-                          const SkIRect& devClipBounds) {
-        static const skgpu::UniqueKey::Domain kDomain = skgpu::UniqueKey::GenerateDomain();
-
-        bool inverseFill = shape.inverseFilled();
-
-        static constexpr int kClipBoundsCnt = sizeof(devClipBounds) / sizeof(uint32_t);
-        uint16_t shapeKeyDataCnt = shape.unstyledKeySize();
-        skgpu::UniqueKey::Builder builder(key, kDomain, shapeKeyDataCnt + kClipBoundsCnt, "Path");
-        shape.writeUnstyledKey(&builder[0]);
-        // For inverse fills, the tessellation is dependent on clip bounds.
-        if (inverseFill) {
-            memcpy(&builder[shapeKeyDataCnt], &devClipBounds, sizeof(devClipBounds));
-        } else {
-            memset(&builder[shapeKeyDataCnt], 0, sizeof(devClipBounds));
-        }
-
-        builder.finish();
-    }
-
-    // Triangulate the provided 'shape' in the shape's coordinate space. 'tol' should already
-    // have been mapped back from device space.
-    [[nodiscard]] static bool Triangulate(GrEagerVertexAllocator* allocator,
-                                          const SkMatrix& viewMatrix,
-                                          const GrStyledShape& shape,
-                                          const SkIRect& devClipBounds,
-                                          SkScalar tol,
-                                          bool* isLinear,
-                                          int* vertexCount) {
-        SkRect clipBounds = SkRect::Make(devClipBounds);
-
-        SkMatrix vmi;
-        if (!viewMatrix.invert(&vmi)) {
-            *isLinear = true;
-            *vertexCount = 0;
-            return true;
-        }
-        vmi.mapRect(&clipBounds);
-
-        SkASSERT(!shape.style().applies());
-        SkPath path = shape.asPath();
-
-        return GrTriangulator::PathToTriangles(path, tol, clipBounds, allocator, isLinear,
-                                               vertexCount);
-    }
-
     [[nodiscard]] bool createNonAAMesh(GrMeshDrawTarget* target) {
         SkASSERT(!fAntiAlias);
-        GrResourceProvider* rp = target->resourceProvider();
-        auto threadSafeCache = target->threadSafeCache();
+        SkASSERT(fVertexData && fVertexData->numVertices() > 0);
+        SkASSERT(fVertexData->vertexSize() == sizeof(SkPoint));
 
-        skgpu::UniqueKey key;
-        CreateKey(&key, fShape, fDevClipBounds);
-
-        SkScalar tol = GrPathUtils::scaleToleranceToSrc(GrPathUtils::kDefaultTolerance,
-                                                        fViewMatrix, fShape.bounds());
-
-        if (!fVertexData) {
-            auto [cachedVerts, data] = threadSafeCache->findVertsWithData(key);
-            if (cachedVerts && cache_match(data.get(), tol)) {
-                fVertexData = std::move(cachedVerts);
-            }
-        }
-
-        if (fVertexData) {
-            if (!fVertexData->gpuBuffer()) {
-                sk_sp<GrGpuBuffer> buffer = rp->createBuffer(fVertexData->vertices(),
-                                                             fVertexData->size(),
-                                                             GrGpuBufferType::kVertex,
-                                                             kStatic_GrAccessPattern);
-                if (!buffer) {
-                    return false;
-                }
-
-                // Since we have a direct context and a ref on 'fVertexData' we need not worry
-                // about any threading issues in this call.
-                fVertexData->setGpuBuffer(std::move(buffer));
+        if (!fVertexData->gpuBuffer()) {
+            GrResourceProvider* rp = target->resourceProvider();
+            sk_sp<GrGpuBuffer> buffer = rp->createBuffer(fVertexData->vertices(),
+                                                         fVertexData->size(),
+                                                         GrGpuBufferType::kVertex,
+                                                         kStatic_GrAccessPattern);
+            if (!buffer) {
+                return false;
             }
 
-            fMesh = CreateMesh(target, fVertexData->refGpuBuffer(), 0, fVertexData->numVertices());
-            return true;
+            // Since we have a direct context and a ref on 'fVertexData' we need not worry
+            // about any threading issues in this call.
+            fVertexData->setGpuBuffer(std::move(buffer));
         }
 
-        bool canMapVB = GrCaps::kNone_MapFlags != target->caps().mapBufferFlags();
-        StaticVertexAllocator allocator(rp, canMapVB);
-
-        bool isLinear;
-        int vertexCount;
-        bool result = Triangulate(&allocator, fViewMatrix, fShape, fDevClipBounds, tol,
-                                  &isLinear, &vertexCount);
-        if (!result) {
-            return false;
-        }
-
-        fVertexData = allocator.detachVertexData();
-        if (vertexCount == 0) {
-            return true;
-        }
-
-        key.setCustomData(create_data(vertexCount, isLinear, tol));
-
-        auto [tmpV, tmpD] = threadSafeCache->addVertsWithData(key, fVertexData, is_newer_better);
-        if (tmpV != fVertexData) {
-            SkASSERT(!tmpV->gpuBuffer());
-            // In this case, although the different triangulation found in the cache is better,
-            // we will continue on with the current triangulation since it is already on the gpu.
-        } else {
-            // This isn't perfect. The current triangulation is in the cache but it may have
-            // replaced a pre-existing one. A duplicated listener is unlikely and not that
-            // expensive so we just roll with it.
-            fShape.addGenIDChangeListener(
-                sk_make_sp<UniqueKeyInvalidator>(key, target->contextUniqueID()));
-        }
-
-        // If buffer upload failed in unlock(), this draw will fail.
-        if (fVertexData->gpuBuffer()) {
-            fMesh = CreateMesh(target, fVertexData->refGpuBuffer(), 0, fVertexData->numVertices());
-            return true;
-        }
-        return false;
+        fMesh = CreateMesh(target, fVertexData->refGpuBuffer(), 0, fVertexData->numVertices());
+        return true;
     }
 
     [[nodiscard]] bool createAAMesh(GrMeshDrawTarget* target) {
-        SkASSERT(!fVertexData);
         SkASSERT(fAntiAlias);
-        SkPath path = this->getPath().makeTransform(fViewMatrix);
-        if (path.isEmpty()) {
-            return true;
-        }
-        SkRect clipBounds = SkRect::Make(fDevClipBounds);
-        SkScalar tol = GrPathUtils::kDefaultTolerance;
+        SkASSERT(fVertexData && fVertexData->numVertices() > 0 && fVertexData->vertices());
+        SkASSERT(fVertexData->vertexSize() == sizeof(SkPoint) + sizeof(float));
+
         sk_sp<const GrBuffer> vertexBuffer;
         int firstVertex;
-        GrEagerDynamicVertexAllocator allocator(target, &vertexBuffer, &firstVertex);
-        int vertexCount;
-        bool result = GrAATriangulator::PathToAATriangles(path, tol, clipBounds, &allocator,
-                                                          &vertexCount);
-        if (!result) {
+        void* verts = target->makeVertexSpace(fVertexData->vertexSize(),
+                                              fVertexData->numVertices(),
+                                              &vertexBuffer,
+                                              &firstVertex);
+        if (!verts) {
             return false;
         }
-        if (vertexCount == 0) {
-            return true;
-        }
-        fMesh = CreateMesh(target, std::move(vertexBuffer), firstVertex, vertexCount);
+        memcpy(verts, fVertexData->vertices(), fVertexData->size());
+        fMesh = CreateMesh(target,
+                           std::move(vertexBuffer),
+                           firstVertex,
+                           fVertexData->numVertices());
         return true;
     }
 
@@ -499,74 +449,6 @@ private:
                                                              renderPassXferBarriers, colorLoadOp);
     }
 
-    void onPrePrepareDraws(GrRecordingContext* rContext,
-                           const GrSurfaceProxyView& writeView,
-                           GrAppliedClip* clip,
-                           const GrDstProxyView& dstProxyView,
-                           GrXferBarrierFlags renderPassXferBarriers,
-                           GrLoadOp colorLoadOp) override {
-        TRACE_EVENT0("skia.gpu", TRACE_FUNC);
-
-        INHERITED::onPrePrepareDraws(rContext, writeView, clip, dstProxyView,
-                                     renderPassXferBarriers, colorLoadOp);
-
-        if (fAntiAlias) {
-            // TODO: pull the triangulation work forward to the recording thread for the AA case
-            // too.
-            return;
-        }
-
-        auto threadSafeViewCache = rContext->priv().threadSafeCache();
-
-        skgpu::UniqueKey key;
-        CreateKey(&key, fShape, fDevClipBounds);
-
-        SkScalar tol = GrPathUtils::scaleToleranceToSrc(GrPathUtils::kDefaultTolerance,
-                                                        fViewMatrix, fShape.bounds());
-
-        auto [cachedVerts, data] = threadSafeViewCache->findVertsWithData(key);
-        if (cachedVerts && cache_match(data.get(), tol)) {
-            fVertexData = std::move(cachedVerts);
-            return;
-        }
-
-        GrCpuVertexAllocator allocator;
-
-        bool isLinear;
-        int vertexCount;
-        bool result = Triangulate(&allocator, fViewMatrix, fShape, fDevClipBounds, tol,
-                                  &isLinear, &vertexCount);
-        if (!result) {
-            return;
-        }
-        if (vertexCount == 0) {
-            return;
-        }
-
-        fVertexData = allocator.detachVertexData();
-
-        key.setCustomData(create_data(vertexCount, isLinear, tol));
-
-        // If some other thread created and cached its own triangulation, the 'is_newer_better'
-        // predicate will replace the version in the cache if 'fVertexData' is a more accurate
-        // triangulation. This will leave some other recording threads using a poorer triangulation
-        // but will result in a version with greater applicability being in the cache.
-        auto [tmpV, tmpD] = threadSafeViewCache->addVertsWithData(key, fVertexData,
-                                                                  is_newer_better);
-        if (tmpV != fVertexData) {
-            // Someone beat us to creating the triangulation (and it is better than ours) so
-            // just go ahead and use it.
-            SkASSERT(cache_match(tmpD.get(), tol));
-            fVertexData = std::move(tmpV);
-        } else {
-            // This isn't perfect. The current triangulation is in the cache but it may have
-            // replaced a pre-existing one. A duplicated listener is unlikely and not that
-            // expensive so we just roll with it.
-            fShape.addGenIDChangeListener(
-                    sk_make_sp<UniqueKeyInvalidator>(key, rContext->priv().contextID()));
-        }
-    }
-
     bool onPrepareDraws(GrMeshDrawTarget* target) override {
         if (fAntiAlias) {
             return this->createAAMesh(target);
@@ -609,9 +491,7 @@ private:
 
     Helper         fHelper;
     SkPMColor4f    fColor;
-    GrStyledShape  fShape;
     SkMatrix       fViewMatrix;
-    SkIRect        fDevClipBounds;
     bool           fAntiAlias;
 
     GrSimpleMesh*  fMesh = nullptr;
@@ -648,8 +528,14 @@ GR_DRAW_OP_TEST_DEFINE(TriangulatingPathOp) {
         GrTest::TestStyle(random, &style);
     } while (!style.isSimpleFill());
     GrStyledShape shape(path, style);
+    sk_sp<GrThreadSafeCache::VertexData> vertexData;
+    if (!triangulate_shape(context, shape, viewMatrix, devClipBounds, aaType, &vertexData) ||
+        !vertexData) {
+        return nullptr;
+    }
     return TriangulatingPathOp::Make(context, std::move(paint), shape, viewMatrix, devClipBounds,
-                                     aaType, GrGetRandomStencil(random, context));
+                                     aaType, GrGetRandomStencil(random, context),
+                                     std::move(vertexData));
 }
 
 #endif
@@ -705,12 +591,30 @@ PathRenderer::CanDrawPath TriangulatingPathRenderer::onCanDrawPath(
 }
 
 bool TriangulatingPathRenderer::onDrawPath(const DrawPathArgs& args) {
+    TRACE_EVENT0("skia.gpu", TRACE_FUNC);
     GR_AUDIT_TRAIL_AUTO_FRAME(args.fContext->priv().auditTrail(),
                               "GrTriangulatingPathRenderer::onDrawPath");
 
+    // Triangulate at record time so that triangulation failures can cleanly fall back to another
+    // path renderer rather than failing during flush and abandoning the context.
+    sk_sp<GrThreadSafeCache::VertexData> vertexData;
+    if (!triangulate_shape(args.fContext,
+                           *args.fShape,
+                           *args.fViewMatrix,
+                           *args.fClipConservativeBounds,
+                           args.fAAType,
+                           &vertexData)) {
+        return false;
+    }
+
+    if (!vertexData) {
+        return true;
+    }
+
     GrOp::Owner op = TriangulatingPathOp::Make(
             args.fContext, std::move(args.fPaint), *args.fShape, *args.fViewMatrix,
-            *args.fClipConservativeBounds, args.fAAType, args.fUserStencilSettings);
+            *args.fClipConservativeBounds, args.fAAType, args.fUserStencilSettings,
+            std::move(vertexData));
     args.fSurfaceDrawContext->addDrawOp(args.fClip, std::move(op));
     return true;
 }

@@ -155,6 +155,9 @@ public:
     /**
      * Draws the path into the draw target. If getStencilSupport() would return kNoRestriction then
      * the subclass must respect the stencil settings.
+     *
+     * Returns false if the path could not be drawn, in which case args.fPaint must not have been
+     * moved from so the caller can fall back to another PathRenderer.
      */
     bool drawPath(const DrawPathArgs& args);
     /**
