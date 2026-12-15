@@ -2263,14 +2263,14 @@ DEF_TEST(ClipStack_SWMaskLargeOffset, r) {
     using ClipStack = skgpu::ganesh::ClipStack;
     using SurfaceDrawContext = skgpu::ganesh::SurfaceDrawContext;
 
-    // Large enough that float32 rounding absorbs GrTextureEffect::kInsetEpsilon
+    // Large enough that float32 rounding absorbs skgpu::kInsetEpsilon
     // (2048 under SK_LEGACY_LINEAR_INSET; 131072 under default kInsetEpsilon = 1/256).
     constexpr int kOffset = 131072;
     constexpr int kMaskW = kOffset + 16;
     constexpr int kMaskH = 8;
     const SkIRect deviceBounds = SkIRect::MakeWH(kMaskW, kMaskH);
     REPORTER_ASSERT(r,
-                    static_cast<float>(kOffset) + (0.5f + GrTextureEffect::kInsetEpsilon) ==
+                    static_cast<float>(kOffset) + (0.5f + skgpu::kInsetEpsilon) ==
                             static_cast<float>(kOffset) + 0.5f);
 
     GrMockOptions mockOptions;

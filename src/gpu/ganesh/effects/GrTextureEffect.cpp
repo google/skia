@@ -72,9 +72,9 @@ GrTextureEffect::Sampling::Sampling(const GrSurfaceProxy& proxy,
         // coordinates from absorbing kInsetEpsilon. Allows the resulting endpoints to be
         // inverted.
         Span makeInsetWithEpsilon(float o) const {
-            return {std::max(fA + (o + kInsetEpsilon),
+            return {std::max(fA + (o + skgpu::kInsetEpsilon),
                              std::nextafter(fA + o, SK_FloatInfinity)),
-                    std::min(fB - (o + kInsetEpsilon),
+                    std::min(fB - (o + skgpu::kInsetEpsilon),
                              std::nextafter(fB - o, SK_FloatNegativeInfinity))};
         }
 

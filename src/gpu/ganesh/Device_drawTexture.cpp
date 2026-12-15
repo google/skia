@@ -194,7 +194,7 @@ void draw_texture(skgpu::ganesh::SurfaceDrawContext* sdc,
         // is handled downstream via the proxy-bounds subset in TextureOp::Make/TextureOpImpl and
         // the caps-aware GrTextureEffect::Make overload in SurfaceDrawContext::drawTexture().
         SkRect safeBounds = proxy->getBoundsRect();
-        safeBounds.inset(GrTextureEffect::kLinearInset, GrTextureEffect::kLinearInset);
+        safeBounds.inset(skgpu::kLinearInset, skgpu::kLinearInset);
         if (!safeBounds.contains(srcRect)) {
             constraint = SkCanvas::kStrict_SrcRectConstraint;
         }

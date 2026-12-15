@@ -34,14 +34,6 @@ class GrTextureEffect : public GrFragmentProcessor {
 public:
     inline static constexpr std::array<float, 4> kDefaultBorder{};
 
-#if defined(SK_LEGACY_LINEAR_INSET)
-    inline static constexpr float kInsetEpsilon = 0.0001f;
-    inline static constexpr float kLinearInset = 0.5f + kInsetEpsilon;
-#else
-    inline static constexpr float kInsetEpsilon = skgpu::kInsetEpsilon;
-    inline static constexpr float kLinearInset = skgpu::kLinearInset;
-#endif
-
     /** Make from a filter. The sampler will be configured with clamp mode. */
     static std::unique_ptr<GrFragmentProcessor> Make(
             GrSurfaceProxyView,

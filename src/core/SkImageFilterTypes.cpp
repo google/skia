@@ -1811,20 +1811,20 @@ void draw_tiled_border(SkCanvas* canvas,
     // this limitation, construct a non-empty rectangle around the theoritical point or line to
     // sample the padding pixels.
     //
-    // When padding is 1px, keep the srcBorder sampling width at a 1:1 ratio (i.e. kWidth == 1).
-    // Since it's then 1:1, there is no need to bias since the pixel center inset during
-    // rasterization accounts for the shift to the src texel center.
-    //
-    // When padding is 2px, we want the outermost padding pixel's center (e.g. 1/2 offset) to map
+    // Since padding is 2px, we want the outermost padding pixel's center (e.g. 1/2 offset) to map
     // to the srcBorder's outermost texel center inset by epsilon (where epsilon matches the
     // 8-bit fixed-point precision expected for GPU texturing). We want the inner padding pixel's
     // center to map to the srcBorder's outermose texel center inset by 2*epsilon. This works out
     // to rendering a "srcRect" that is 2*kLayerPadding*epsilon wide, inset from srcBorder by 1/2px.
+    //
+    // The result of this is that for the 2 pixels that are shaded, they see effectively the same
+    // source coordinate, copying the values along the padding axis.
+
     // TODO(michaelludwig): Ideally SkBackingFit.h would be accessible to image filtering code so
     // this could be set to skgpu::kInsetEpsilon.
-    static const float kEpsilon = 1 / 256.f;
-    static const float kBias = kLayerPadding == 1 ? 0.f : 0.5f;
-    static const float kWidth = kLayerPadding == 1 ? 1.f : (2 * kLayerPadding * kEpsilon);
+    static const float kEpsilon = 1 / 256.f; // KEEP IN SYNC with skgpu::kInsetEpsilon
+    static const float kBias = 0.5f;
+    static const float kWidth = 2 * kLayerPadding * kEpsilon;
 
     // Sample the border pixels directly, scaling only on an axis at a time for
     // edges, and with no scaling for corners. Since only the CTM is adjusted, these

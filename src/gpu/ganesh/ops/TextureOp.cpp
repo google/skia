@@ -150,8 +150,8 @@ SkRect normalize_and_inset_subset(GrSamplerState::Filter filter,
         ltrb = skvx::floor(ltrb*flipHi)*flipHi;
     }
     // Inset with pin to the rect center.
-    ltrb += skvx::Vec<4, float>({ GrTextureEffect::kLinearInset,  GrTextureEffect::kLinearInset,
-                                 -GrTextureEffect::kLinearInset, -GrTextureEffect::kLinearInset});
+    ltrb += skvx::Vec<4, float>({ skgpu::kLinearInset,  skgpu::kLinearInset,
+                                 -skgpu::kLinearInset, -skgpu::kLinearInset});
     auto mid = (skvx::shuffle<2, 3, 0, 1>(ltrb) + ltrb)*0.5f;
     ltrb = skvx::min(ltrb*flipHi, mid*flipHi)*flipHi;
 
@@ -245,8 +245,7 @@ bool safe_to_ignore_subset_rect(GrAAType aaType, GrSamplerState::Filter filter,
     // device pixels (or 1.0 device pixel for hairlines) and MSAA evaluates fragment varyings at
     // pixel centers up to 0.5 device pixels outside an axis-aligned edge.
     if (aaType == GrAAType::kNone) {
-        return subsetRect.makeInset(GrTextureEffect::kLinearInset,
-                                    GrTextureEffect::kLinearInset)
+        return subsetRect.makeInset(skgpu::kLinearInset, skgpu::kLinearInset)
                          .contains(localBounds);
     }
 
@@ -264,8 +263,8 @@ bool safe_to_ignore_subset_rect(GrAAType aaType, GrSamplerState::Filter filter,
                 using std::swap;
                 swap(scaleX, scaleY);
             }
-            float insetX = GrTextureEffect::kLinearInset + devAAOutset * scaleX;
-            float insetY = GrTextureEffect::kLinearInset + devAAOutset * scaleY;
+            float insetX = skgpu::kLinearInset + devAAOutset * scaleX;
+            float insetY = skgpu::kLinearInset + devAAOutset * scaleY;
             return subsetRect.makeInset(insetX, insetY).contains(localBounds);
         }
     }
