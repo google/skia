@@ -32,6 +32,7 @@
 #include "src/core/SkPicturePriv.h"
 #include "src/core/SkRecord.h"
 #include "src/core/SkRecords.h"
+#include "src/core/SkRectPriv.h"
 #include "src/text/GlyphRun.h"
 #include "src/utils/SkPatchUtils.h"
 
@@ -39,6 +40,7 @@
 #include <cstring>
 #include <memory>
 #include <new>
+#include <optional>
 
 class SkBlender;
 class SkMesh;
@@ -81,17 +83,7 @@ void SkDrawableList::append(SkDrawable* drawable) { *fArray.append() = SkRef(dra
 ///////////////////////////////////////////////////////////////////////////////////////////////
 
 static SkIRect safe_picture_bounds(const SkRect& bounds) {
-    SkIRect picBounds = bounds.roundOut();
-    // roundOut() saturates the float edges to +/-SK_MaxS32FitsInFloat (~2billion), but this is
-    // large enough that width/height calculations will overflow, leading to negative dimensions.
-    static constexpr int32_t kSafeEdge = SK_MaxS32FitsInFloat / 2 - 1;
-    static constexpr SkIRect kSafeBounds = {-kSafeEdge, -kSafeEdge, kSafeEdge, kSafeEdge};
-    static_assert((kSafeBounds.fRight - kSafeBounds.fLeft) >= 0 &&
-                  (kSafeBounds.fBottom - kSafeBounds.fTop) >= 0);
-    if (!picBounds.intersect(kSafeBounds)) {
-        picBounds.setEmpty();
-    }
-    return picBounds;
+    return SkRectPriv::ClampToSafeBounds(bounds.roundOut());
 }
 
 SkRecordCanvas::SkRecordCanvas(SkRecord* record, int width, int height)
@@ -108,10 +100,14 @@ SkRecordCanvas::SkRecordCanvas(SkRecord* record, const SkRect& bounds)
     SkASSERT(this->imageInfo().width() >= 0 && this->imageInfo().height() >= 0);
 }
 
-void SkRecordCanvas::reset(SkRecord* record, const SkRect& bounds) {
+void SkRecordCanvas::reset(SkRecord* record, std::optional<SkRect> bounds) {
     this->forgetRecord();
     fRecord = record;
-    this->resetCanvas(safe_picture_bounds(bounds));
+    if (bounds) {
+        this->resetCanvas(safe_picture_bounds(*bounds));
+    } else {
+        this->resetCanvas();
+    }
     SkASSERT(this->imageInfo().width() >= 0 && this->imageInfo().height() >= 0);
 }
 

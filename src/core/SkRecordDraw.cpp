@@ -36,6 +36,7 @@
 #include "src/core/SkImageFilter_Base.h"
 #include "src/core/SkRecord.h"
 #include "src/core/SkRecords.h"
+#include "src/core/SkRectPriv.h"
 #include "src/effects/colorfilters/SkColorFilterBase.h"
 #include "src/partition_alloc/raw_ptr_exclusion.h"
 #include "src/utils/SkPatchUtils.h"
@@ -214,11 +215,11 @@ class FillBounds : SkNoncopyable {
 public:
     SK_ONLY_STACK_ALLOCATABLE;
 
-    FillBounds(const SkRect& cullRect, const SkRecord& record,
-               SkRect bounds[], SkBBoxHierarchy::Metadata meta[])
-        : fCullRect(cullRect)
-        , fBounds(bounds)
-        , fMeta(meta) {
+    FillBounds(std::optional<SkRect> cullRect,
+               const SkRecord& record,
+               SkRect bounds[],
+               SkBBoxHierarchy::Metadata meta[])
+            : fCullRect(cullRect), fBounds(bounds), fMeta(meta) {
         fCTM = SkMatrix::I();
 
         // We push an extra save block to track the bounds of any top-level control operations.
@@ -234,7 +235,7 @@ public:
 
         // Any control ops not part of any Save/Restore block draw everywhere.
         while (!fControlIndices.empty()) {
-            this->popControl(fCullRect);
+            this->popControl(this->effectiveCullRect());
         }
     }
 
@@ -257,21 +258,25 @@ public:
         // Adjust the rect for its own paint.
         if (!AdjustForPaint(paint, &rect)) {
             // The paint could do anything to our bounds.  The only safe answer is the cull.
-            return fCullRect;
+            return this->effectiveCullRect();
         }
 
         // Adjust rect for all the paints from the SaveLayers we're inside.
         if (!this->adjustForSaveLayerPaints(&rect)) {
             // Same deal as above.
-            return fCullRect;
+            return this->effectiveCullRect();
         }
 
         // Map the rect back to identity space.
         fCTM.mapRect(&rect);
 
-        // Nothing can draw outside the cull rect.
-        if (!rect.intersect(fCullRect)) {
-            return Bounds::MakeEmpty();
+        // Nothing can draw outside the cull rect (if bounded).
+        if (fCullRect) {
+            if (!rect.intersect(*fCullRect)) {
+                return Bounds::MakeEmpty();
+            }
+        } else if (!rect.isFinite()) {
+            return rect.isEmpty() ? Bounds::MakeEmpty() : SkRectPriv::MakeLargeS32();
         }
 
         return rect;
@@ -345,7 +350,7 @@ private:
         // If the paint affects transparent black, or we have a backdrop filter,
         // the bound shouldn't be smaller than the cull.
         bool affectsFullCullRect = hasBackdropFilter || PaintMayAffectTransparentBlack(paint);
-        sb.bounds = affectsFullCullRect ? fCullRect : Bounds::MakeEmpty();
+        sb.bounds = affectsFullCullRect ? this->effectiveCullRect() : Bounds::MakeEmpty();
         sb.paint = paint;
         sb.ctm = this->fCTM;
 
@@ -428,8 +433,10 @@ private:
         }
     }
 
-    Bounds bounds(const DrawPaint&) const { return fCullRect; }
-    Bounds bounds(const DrawBehind&) const { return fCullRect; }
+    Bounds effectiveCullRect() const { return fCullRect.value_or(SkRectPriv::MakeLargeS32()); }
+
+    Bounds bounds(const DrawPaint&) const { return this->effectiveCullRect(); }
+    Bounds bounds(const DrawBehind&) const { return this->effectiveCullRect(); }
     Bounds bounds(const NoOp&)  const { return Bounds::MakeEmpty(); }    // NoOps don't draw.
 
     Bounds bounds(const DrawRect& op) const { return this->adjustAndMap(op.rect, &op.paint); }
@@ -459,7 +466,7 @@ private:
         return this->adjustAndMap(op.dst, op.paint);
     }
     Bounds bounds(const DrawPath& op) const {
-        return op.path.isInverseFillType() ? fCullRect
+        return op.path.isInverseFillType() ? this->effectiveCullRect()
                                            : this->adjustAndMap(op.path.getBounds(), &op.paint);
     }
     Bounds bounds(const DrawPoints& op) const {
@@ -487,7 +494,7 @@ private:
             // for the paint (by the caller)?
             return this->adjustAndMap(*op.cull, op.paint);
         } else {
-            return fCullRect;
+            return this->effectiveCullRect();
         }
     }
 
@@ -570,8 +577,8 @@ private:
         return true;
     }
 
-    // We do not guarantee anything for operations outside of the cull rect
-    const SkRect fCullRect;
+    // We do not guarantee anything for operations outside of the cull rect (if bounded).
+    const std::optional<SkRect> fCullRect;
 
     // Conservative identity-space bounds for each op in the SkRecord.
     Bounds* fBounds;
@@ -591,8 +598,10 @@ private:
 
 }  // namespace SkRecords
 
-void SkRecordFillBounds(const SkRect& cullRect, const SkRecord& record,
-                        SkRect bounds[], SkBBoxHierarchy::Metadata meta[]) {
+void SkRecordFillBounds(std::optional<SkRect> cullRect,
+                        const SkRecord& record,
+                        SkRect bounds[],
+                        SkBBoxHierarchy::Metadata meta[]) {
     {
         SkRecords::FillBounds visitor(cullRect, record, bounds, meta);
         for (int i = 0; i < record.count(); i++) {

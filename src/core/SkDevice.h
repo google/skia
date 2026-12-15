@@ -263,6 +263,13 @@ public:
 
     virtual void replaceClip(const SkIRect& rect) = 0;
 
+    /**
+     *  Resets the current clip to the device's full bounds (or unbounded on an unbounded device).
+     *  If 'restriction' is non-null (in global/canvas coordinates), the reset clip is intersected
+     *  with it (or replaced by it on an unbounded device).
+     */
+    virtual void resetClip(const SkIRect* restriction);
+
     virtual bool isClipAntiAliased() const = 0;
     virtual bool isClipEmpty() const = 0;
     virtual bool isClipRect() const = 0;
@@ -582,9 +589,12 @@ public:
     SkNoPixelsDevice(const SkIRect& bounds, const SkSurfaceProps& props);
     SkNoPixelsDevice(const SkIRect& bounds, const SkSurfaceProps& props,
                      sk_sp<SkColorSpace> colorSpace);
+    // Construct an unbounded SkNoPixelsDevice anchored at origin (0, 0) whose clip starts
+    // unbounded (devClipBounds() == std::nullopt) until bounded by a clip operation.
+    SkNoPixelsDevice(const SkSurfaceProps& props, sk_sp<SkColorSpace> colorSpace);
 
     // Returns false if the device could not be reset; this should only be called on a root device.
-    bool resetForNextPicture(const SkIRect& bounds);
+    bool resetForNextPicture(std::optional<SkIRect> bounds);
 
     // SkNoPixelsDevice tracks the clip conservatively in order to respond to some queries as
     // accurately as possible while emphasizing performance
@@ -595,16 +605,13 @@ public:
     void clipPath(const SkPath& path, SkClipOp op, bool aa) override;
     void clipRegion(const SkRegion& globalRgn, SkClipOp op) override;
     void replaceClip(const SkIRect& rect) override;
+    void resetClip(const SkIRect* restriction) override;
     bool isClipAntiAliased() const override { return this->clip().fIsAA; }
-    bool isClipEmpty() const override { return this->clip().fClipBounds.isEmpty(); }
+    bool isClipEmpty() const override;
     bool isClipRect() const override { return this->clip().fIsRect && !this->isClipEmpty(); }
-    bool isClipWideOpen() const override {
-        return this->clip().fIsRect && this->clip().fClipBounds == this->bounds();
-    }
-    void android_utils_clipAsRgn(SkRegion* rgn) const override {
-        rgn->setRect(this->clip().fClipBounds);
-    }
-    std::optional<SkIRect> devClipBounds() const override { return this->clip().fClipBounds; }
+    bool isClipWideOpen() const override;
+    void android_utils_clipAsRgn(SkRegion* rgn) const override;
+    std::optional<SkIRect> devClipBounds() const override;
 
 protected:
 
@@ -628,16 +635,13 @@ protected:
 
 private:
     struct ClipState {
-        SkIRect fClipBounds;
+        std::optional<SkIRect> fClipBounds;
         int fDeferredSaveCount;
         bool fIsAA;
         bool fIsRect;
 
-        ClipState(const SkIRect& bounds, bool isAA, bool isRect)
-                : fClipBounds(bounds)
-                , fDeferredSaveCount(0)
-                , fIsAA(isAA)
-                , fIsRect(isRect) {}
+        ClipState(std::optional<SkIRect> bounds, bool isAA, bool isRect)
+                : fClipBounds(bounds), fDeferredSaveCount(0), fIsAA(isAA), fIsRect(isRect) {}
 
         void op(SkClipOp op, const SkM44& transform, const SkRect& bounds,
                 bool isAA, bool fillsBounds);
@@ -649,6 +653,7 @@ private:
     ClipState& writableClip();
 
     skia_private::STArray<4, ClipState> fClipStack;
+    const bool fUnbounded;
 };
 
 class [[nodiscard]] SkAutoDeviceTransformRestore : SkNoncopyable {

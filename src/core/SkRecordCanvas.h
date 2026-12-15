@@ -11,6 +11,7 @@
 #include "include/core/SkCanvasVirtualEnforcer.h"
 #include "include/core/SkColor.h"
 #include "include/core/SkM44.h"
+#include "include/core/SkRect.h"
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkSamplingOptions.h"
 #include "include/core/SkScalar.h"
@@ -23,6 +24,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <utility>
 
 class SkBlender;
@@ -50,7 +52,6 @@ struct SkDrawShadowRec;
 struct SkImageInfo;
 struct SkPoint;
 struct SkRSXform;
-struct SkRect;
 
 namespace sktext {
 class GlyphRunList;
@@ -85,7 +86,7 @@ public:
     SkRecordCanvas(SkRecord*, int width, int height);  // TODO: remove
     SkRecordCanvas(SkRecord*, const SkRect& bounds);
 
-    void reset(SkRecord*, const SkRect& bounds);
+    void reset(SkRecord*, std::optional<SkRect> bounds);
 
     size_t approxBytesUsedBySubPictures() const { return fApproxBytesUsedBySubPictures; }
 

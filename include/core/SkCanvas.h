@@ -2604,7 +2604,7 @@ private:
      */
     void drawClippedToSaveBehind(const SkPaint&);
 
-    void resetForNextPicture(const SkIRect& bounds);
+    void resetForNextPicture(std::optional<SkIRect> bounds);
 
     // needs gettotalclip()
     friend class SkCanvasStateUtils;

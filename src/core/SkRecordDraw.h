@@ -12,16 +12,20 @@
 #include "include/core/SkCanvas.h"
 #include "include/core/SkM44.h"
 #include "include/core/SkPicture.h"
+#include "include/core/SkRect.h"
 #include "include/private/SkNoncopyable.h"
 #include "include/private/SkOnlyStackAllocatable.h"
 
+#include <optional>
+
 class SkDrawable;
 class SkRecord;
-struct SkRect;
 
 // Calculate conservative identity space bounds for each op in the record.
-void SkRecordFillBounds(const SkRect& cullRect, const SkRecord&,
-                        SkRect bounds[], SkBBoxHierarchy::Metadata[]);
+void SkRecordFillBounds(std::optional<SkRect> cullRect,
+                        const SkRecord&,
+                        SkRect bounds[],
+                        SkBBoxHierarchy::Metadata[]);
 
 // Draw an SkRecord into an SkCanvas.  A convenience wrapper around SkRecords::Draw.
 void SkRecordDraw(const SkRecord&, SkCanvas*, SkPicture const* const drawablePicts[],

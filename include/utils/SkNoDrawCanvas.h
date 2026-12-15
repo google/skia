@@ -11,6 +11,8 @@
 #include "include/core/SkCanvas.h"
 #include "include/core/SkCanvasVirtualEnforcer.h"
 
+#include <optional>
+
 struct SkIRect;
 
 // SkNoDrawCanvas is a helper for SkCanvas subclasses which do not need to
@@ -29,6 +31,8 @@ public:
     // Optimization to reset state to be the same as after construction.
     void resetCanvas(int w, int h)        { this->resetForNextPicture(SkIRect::MakeWH(w, h)); }
     void resetCanvas(const SkIRect& rect) { this->resetForNextPicture(rect); }
+    // Reset to an unbounded recording state anchored at origin (0, 0).
+    void resetCanvas() { this->resetForNextPicture(std::nullopt); }
 
 protected:
     SaveLayerStrategy getSaveLayerStrategy(const SaveLayerRec& rec) override;

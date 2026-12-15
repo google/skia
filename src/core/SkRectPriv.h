@@ -26,6 +26,20 @@ public:
         return { -large, -large, large, large };
     }
 
+    // Clamp an SkIRect (e.g. from SkRect::roundOut() which saturates to +/-SK_MaxS32FitsInFloat)
+    // to bounds whose width/height stay within int32_t with headroom for downstream outsets.
+    // Returns empty if 'r' is empty or does not intersect the safe bounds.
+    static SkIRect ClampToSafeBounds(SkIRect r) {
+        static constexpr int32_t kSafeEdge = SK_MaxS32FitsInFloat / 2 - 1;
+        static constexpr SkIRect kSafeBounds = {-kSafeEdge, -kSafeEdge, kSafeEdge, kSafeEdge};
+        static_assert((kSafeBounds.fRight - kSafeBounds.fLeft) >= 0 &&
+                      (kSafeBounds.fBottom - kSafeBounds.fTop) >= 0);
+        if (!r.intersect(kSafeBounds)) {
+            r.setEmpty();
+        }
+        return r;
+    }
+
     static SkIRect MakeILargestInverted() {
         return { SK_MaxS32, SK_MaxS32, SK_MinS32, SK_MinS32 };
     }

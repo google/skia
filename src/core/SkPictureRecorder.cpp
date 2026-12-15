@@ -17,9 +17,11 @@
 #include "src/core/SkRecordDraw.h"
 #include "src/core/SkRecordOpts.h"
 #include "src/core/SkRecordedDrawable.h"
+#include "src/core/SkRectPriv.h"
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <utility>
 
 using namespace skia_private;
@@ -31,23 +33,35 @@ SkPictureRecorder::SkPictureRecorder() {
 
 SkPictureRecorder::~SkPictureRecorder() {}
 
-SkCanvas* SkPictureRecorder::beginRecording(const SkRect& userCullRect,
-                                            sk_sp<SkBBoxHierarchy> bbh) {
-    const SkRect cullRect = userCullRect.isEmpty() ? SkRect::MakeEmpty() : userCullRect;
-
+SkCanvas* SkPictureRecorder::beginRecordingInternal(std::optional<SkRect> cullRect,
+                                                    sk_sp<SkBBoxHierarchy> bbh) {
     fCullRect = cullRect;
     fBBH = std::move(bbh);
 
     if (!fRecord) {
         fRecord.reset(new SkRecord);
     }
-    fRecorder->reset(fRecord.get(), cullRect);
+    fRecorder->reset(fRecord.get(), fCullRect);
     fActivelyRecording = true;
     return this->getRecordingCanvas();
 }
 
+SkCanvas* SkPictureRecorder::beginRecording(const SkRect& userCullRect,
+                                            sk_sp<SkBBoxHierarchy> bbh) {
+    const SkRect cullRect = userCullRect.isEmpty() ? SkRect::MakeEmpty() : userCullRect;
+    return this->beginRecordingInternal(cullRect, std::move(bbh));
+}
+
 SkCanvas* SkPictureRecorder::beginRecording(const SkRect& bounds, SkBBHFactory* factory) {
     return this->beginRecording(bounds, factory ? (*factory)() : nullptr);
+}
+
+SkCanvas* SkPictureRecorder::beginRecording(sk_sp<SkBBoxHierarchy> bbh) {
+    return this->beginRecordingInternal(std::nullopt, std::move(bbh));
+}
+
+SkCanvas* SkPictureRecorder::beginRecording(SkBBHFactory* bbhFactory) {
+    return this->beginRecording(bbhFactory ? (*bbhFactory)() : nullptr);
 }
 
 SkCanvas* SkPictureRecorder::getRecordingCanvas() {
@@ -81,8 +95,8 @@ sk_sp<SkPicture> SkPictureRecorder::finishRecordingAsPicture() {
         for (int i = 0; i < fRecord->count(); i++) {
             bbhBound.join(bounds[i]);
         }
-        SkASSERT((bbhBound.isEmpty() || fCullRect.contains(bbhBound))
-              || (bbhBound.isEmpty() && fCullRect.isEmpty()));
+        SkASSERT(!fCullRect || (bbhBound.isEmpty() || fCullRect->contains(bbhBound)) ||
+                 (bbhBound.isEmpty() && fCullRect->isEmpty()));
         fCullRect = bbhBound;
     }
 
@@ -91,8 +105,11 @@ sk_sp<SkPicture> SkPictureRecorder::finishRecordingAsPicture() {
         subPictureBytes += pictList->begin()[i]->approximateBytesUsed();
     }
 
-    return SkPicturePriv::MakePicture(
-            fCullRect, std::move(fRecord), std::move(pictList), std::move(fBBH), subPictureBytes);
+    return SkPicturePriv::MakePicture(fCullRect.value_or(SkRectPriv::MakeLargeS32()),
+                                      std::move(fRecord),
+                                      std::move(pictList),
+                                      std::move(fBBH),
+                                      subPictureBytes);
 }
 
 sk_sp<SkPicture> SkPictureRecorder::finishRecordingAsPictureWithCull(const SkRect& cullRect) {
@@ -130,8 +147,10 @@ sk_sp<SkDrawable> SkPictureRecorder::finishRecordingAsDrawable() {
     }
 
     sk_sp<SkDrawable> drawable =
-         sk_make_sp<SkRecordedDrawable>(std::move(fRecord), std::move(fBBH),
-                                        fRecorder->detachDrawableList(), fCullRect);
+            sk_make_sp<SkRecordedDrawable>(std::move(fRecord),
+                                           std::move(fBBH),
+                                           fRecorder->detachDrawableList(),
+                                           fCullRect.value_or(SkRectPriv::MakeLargeS32()));
 
     return drawable;
 }

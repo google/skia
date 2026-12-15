@@ -342,6 +342,14 @@ void SkDevice::drawDevice(SkDevice* device,
     }
 }
 
+void SkDevice::resetClip(const SkIRect* restriction) {
+    SkIRect deviceRestriction = this->imageInfo().bounds();
+    if (restriction && !deviceRestriction.intersect(*restriction)) {
+        deviceRestriction = SkIRect::MakeEmpty();
+    }
+    this->replaceClip(deviceRestriction);
+}
+
 void SkDevice::drawFilteredImage(const skif::Mapping& mapping,
                                  SkSpecialImage* src,
                                  SkColorType colorType,
@@ -517,10 +525,15 @@ SkScalerContextFlags SkDevice::scalerContextFlags() const {
 SkNoPixelsDevice::SkNoPixelsDevice(const SkIRect& bounds, const SkSurfaceProps& props)
     : SkNoPixelsDevice(bounds, props, nullptr) {}
 
-SkNoPixelsDevice::SkNoPixelsDevice(const SkIRect& bounds, const SkSurfaceProps& props,
+SkNoPixelsDevice::SkNoPixelsDevice(const SkIRect& bounds,
+                                   const SkSurfaceProps& props,
                                    sk_sp<SkColorSpace> colorSpace)
-    : SkDevice(SkImageInfo::Make(bounds.size(), kUnknown_SkColorType, kUnknown_SkAlphaType,
-                                 std::move(colorSpace)), props) {
+        : SkDevice(SkImageInfo::Make(bounds.size(),
+                                     kUnknown_SkColorType,
+                                     kUnknown_SkAlphaType,
+                                     std::move(colorSpace)),
+                   props)
+        , fUnbounded(false) {
     // this fails if we enable this assert: DiscardableImageMapTest.GetDiscardableImagesInRectMaxImage
     //SkASSERT(bounds.width() >= 0 && bounds.height() >= 0);
 
@@ -528,25 +541,61 @@ SkNoPixelsDevice::SkNoPixelsDevice(const SkIRect& bounds, const SkSurfaceProps& 
     fClipStack.emplace_back(this->bounds(), /*isAA=*/false, /*isRect=*/true);
 }
 
-bool SkNoPixelsDevice::resetForNextPicture(const SkIRect& bounds) {
+SkNoPixelsDevice::SkNoPixelsDevice(const SkSurfaceProps& props, sk_sp<SkColorSpace> colorSpace)
+        : SkDevice(SkImageInfo::Make(SkISize::Make(0, 0),
+                                     kUnknown_SkColorType,
+                                     kUnknown_SkAlphaType,
+                                     std::move(colorSpace)),
+                   props)
+        , fUnbounded(true) {
+    this->setOrigin(SkM44(), 0, 0);
+    fClipStack.emplace_back(std::nullopt, /*isAA=*/false, /*isRect=*/true);
+}
+
+bool SkNoPixelsDevice::resetForNextPicture(std::optional<SkIRect> bounds) {
     // Resetting should only happen on the root SkNoPixelsDevice, so its device-to-global
     // transform should be pixel aligned.
     SkASSERT(this->isPixelAlignedToGlobal());
-    // We can only reset the device as long as its dimensions are not changing.
-    if (bounds.width() != this->width() || bounds.height() != this->height()) {
+    const bool wantUnbounded = !bounds.has_value();
+    if (wantUnbounded != fUnbounded) {
+        return false;
+    }
+    // We can only reset a bounded device as long as its dimensions are not changing.
+    if (bounds && (bounds->width() != this->width() || bounds->height() != this->height())) {
         return false;
     }
 
     // And the canvas should have restored back to the original save count.
     SkASSERT(fClipStack.size() == 1 && fClipStack[0].fDeferredSaveCount == 0);
     // But in the event that the clip was modified w/o a save(), reset the tracking state
-    fClipStack[0].fClipBounds = this->bounds();
+    if (bounds) {
+        fClipStack[0].fClipBounds = this->bounds();
+        this->setOrigin(SkM44(), bounds->left(), bounds->top());
+    } else {
+        fClipStack[0].fClipBounds = std::nullopt;
+        this->setOrigin(SkM44(), 0, 0);
+    }
     fClipStack[0].fIsAA = false;
     fClipStack[0].fIsRect = true;
-
-    this->setOrigin(SkM44(), bounds.left(), bounds.top());
     return true;
 }
+
+bool SkNoPixelsDevice::isClipEmpty() const {
+    const std::optional<SkIRect>& bounds = this->clip().fClipBounds;
+    return bounds.has_value() && bounds->isEmpty();
+}
+
+bool SkNoPixelsDevice::isClipWideOpen() const {
+    const ClipState& clip = this->clip();
+    return clip.fIsRect &&
+           (fUnbounded ? !clip.fClipBounds.has_value() : clip.fClipBounds == this->bounds());
+}
+
+void SkNoPixelsDevice::android_utils_clipAsRgn(SkRegion* rgn) const {
+    rgn->setRect(this->devClipBounds().value_or(SkRectPriv::MakeILarge()));
+}
+
+std::optional<SkIRect> SkNoPixelsDevice::devClipBounds() const { return this->clip().fClipBounds; }
 
 void SkNoPixelsDevice::pushClipStack() {
     SkASSERT(!fClipStack.empty());
@@ -569,9 +618,9 @@ SkNoPixelsDevice::ClipState& SkNoPixelsDevice::writableClip() {
     if (current.fDeferredSaveCount > 0) {
         current.fDeferredSaveCount--;
         // Stash current state in case 'current' moves during a resize
-        SkIRect bounds = current.fClipBounds;
-        bool aa = current.fIsAA;
-        bool rect = current.fIsRect;
+        const std::optional<SkIRect> bounds = current.fClipBounds;
+        const bool aa = current.fIsAA;
+        const bool rect = current.fIsRect;
         return fClipStack.emplace_back(bounds, aa, rect);
     } else {
         return current;
@@ -608,7 +657,9 @@ void SkNoPixelsDevice::onClipShader(sk_sp<SkShader> shader) {
 
 void SkNoPixelsDevice::replaceClip(const SkIRect& rect) {
     SkIRect deviceRect = SkMatrixPriv::MapRect(this->globalToDevice(), SkRect::Make(rect)).round();
-    if (!deviceRect.intersect(this->bounds())) {
+    if (fUnbounded) {
+        deviceRect = SkRectPriv::ClampToSafeBounds(deviceRect);
+    } else if (!deviceRect.intersect(this->bounds())) {
         deviceRect.setEmpty();
     }
     auto& clip = this->writableClip();
@@ -617,34 +668,61 @@ void SkNoPixelsDevice::replaceClip(const SkIRect& rect) {
     clip.fIsAA = false;
 }
 
+void SkNoPixelsDevice::resetClip(const SkIRect* restriction) {
+    if (!fUnbounded) {
+        this->SkDevice::resetClip(restriction);
+        return;
+    }
+    if (restriction) {
+        this->replaceClip(*restriction);
+        return;
+    }
+    auto& clip = this->writableClip();
+    clip.fClipBounds = std::nullopt;
+    clip.fIsRect = true;
+    clip.fIsAA = false;
+}
+
+static SkIRect round_clip_bounds(const SkRect& devBounds, bool isAA) {
+    if (devBounds.isEmpty()) {
+        return SkIRect::MakeEmpty();
+    }
+    return isAA ? devBounds.roundOut() : devBounds.round();
+}
+
 void SkNoPixelsDevice::ClipState::op(SkClipOp op, const SkM44& transform, const SkRect& bounds,
                                      bool isAA, bool fillsBounds) {
     const bool isRect = fillsBounds && SkMatrixPriv::IsScaleTranslateAsM33(transform);
     fIsAA |= isAA;
 
-    SkRect devBounds = bounds.isEmpty() ? SkRect::MakeEmpty()
-                                        : SkMatrixPriv::MapRect(transform, bounds);
+    const SkRect devBounds =
+            bounds.isEmpty() ? SkRect::MakeEmpty() : SkMatrixPriv::MapRect(transform, bounds);
     if (op == SkClipOp::kIntersect) {
-        if (!fClipBounds.intersect(isAA ? devBounds.roundOut() : devBounds.round())) {
-            fClipBounds.setEmpty();
+        const SkIRect devIBounds = round_clip_bounds(devBounds, isAA);
+        if (fClipBounds) {
+            if (!fClipBounds->intersect(devIBounds)) {
+                fClipBounds->setEmpty();
+            }
+        } else {
+            fClipBounds = SkRectPriv::ClampToSafeBounds(devIBounds);
         }
         // A rectangular clip remains rectangular if the intersection is a rect
         fIsRect &= isRect;
-    } else if (isRect) {
+    } else if (isRect && fClipBounds) {
         // Conservatively, we can leave the clip bounds unchanged and respect the difference op.
         // But, if we're subtracting out an axis-aligned rectangle that fully spans our existing
         // clip on an axis, we can shrink the clip bounds.
         SkASSERT(op == SkClipOp::kDifference);
         SkIRect difference;
-        if (SkRectPriv::Subtract(fClipBounds, isAA ? devBounds.roundIn() : devBounds.round(),
-                                 &difference)) {
+        if (SkRectPriv::Subtract(
+                    *fClipBounds, isAA ? devBounds.roundIn() : devBounds.round(), &difference)) {
             fClipBounds = difference;
         } else {
             // The difference couldn't be represented as a rect
             fIsRect = false;
         }
     } else {
-        // A non-rect shape was applied
+        // A non-rect shape was applied, or a difference op on an unbounded clip
         fIsRect = false;
     }
 }

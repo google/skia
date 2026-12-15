@@ -14,6 +14,7 @@
 #include "include/private/SkAPI.h"
 
 #include <memory>
+#include <optional>
 
 #ifdef SK_BUILD_FOR_ANDROID_FRAMEWORK
 namespace android {
@@ -50,6 +51,19 @@ public:
         return this->beginRecording(SkRect::MakeWH(width, height), bbhFactory);
     }
 
+    /** Returns an unbounded canvas that records drawing commands without an initial cull rect.
+        The recording device starts at origin (0, 0) with an unbounded clip until a clip operation
+        restricts it. When finishRecordingAsPicture() is called, the picture's cullRect() is
+        computed from the BBH op bounds if a BBH was provided (falling back to a large conservative
+        bounds rect for unbounded ops like drawPaint or when no BBH was provided),
+        unless finishRecordingAsPictureWithCull() is called with an explicit cull rect.
+        @param bbh         optional acceleration structure
+        @return the canvas.
+    */
+    SkCanvas* beginRecording(sk_sp<SkBBoxHierarchy> bbh);
+
+    SkCanvas* beginRecording(SkBBHFactory* bbhFactory = nullptr);
+
     /** Returns the recording canvas if one is active, or NULL if recording is
         not active. This does not alter the refcnt on the canvas (if present).
     */
@@ -70,8 +84,8 @@ public:
     /**
      *  Signal that the caller is done recording, and update the cull rect to use for bounding
      *  box hierarchy (BBH) generation. The behavior is the same as calling
-     *  finishRecordingAsPicture(), except that this method updates the cull rect initially passed
-     *  into beginRecording.
+     *  finishRecordingAsPicture(), except that this method sets or replaces the cull rect
+     *  (if any) initially passed into beginRecording.
      *  @param cullRect the new culling rectangle to use as the overall bound for BBH generation
      *                  and subsequent culling operations.
      *  @return the picture containing the recorded content.
@@ -102,10 +116,12 @@ private:
     friend class SkPictureRecorderReplayTester; // for unit testing
     void partialReplay(SkCanvas* canvas) const;
 
+    SkCanvas* beginRecordingInternal(std::optional<SkRect> cullRect, sk_sp<SkBBoxHierarchy> bbh);
+
     sk_sp<SkBBoxHierarchy> fBBH;
     std::unique_ptr<SkRecordCanvas> fRecorder;
     sk_sp<SkRecord> fRecord;
-    SkRect fCullRect;
+    std::optional<SkRect> fCullRect;
     bool fActivelyRecording;
 
     SkPictureRecorder(SkPictureRecorder&&) = delete;
