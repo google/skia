@@ -23,6 +23,7 @@
 #include "src/gpu/ganesh/geometry/GrPathUtils.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <memory>
@@ -1290,6 +1291,49 @@ static SkPoint clamp(SkPoint p, SkPoint min, SkPoint max, const Comparator& c) {
     }
 }
 
+// After clamping an intersection point p to both segments' bounding boxes, float rounding in the
+// primary sweep coordinate can still leave p equal to an endpoint's primary coordinate while its
+// secondary coordinate places p outside the segment in sweep order. When both segments span
+// strictly past that primary coordinate, nudge p inward by 1 ULP so neither edge splits backwards
+// in sweep order (which can otherwise trigger a 1-ULP leapfrog loop during simplify()).
+static SkPoint nudge_into_sweep_order(SkPoint p,
+                                      const Edge* left,
+                                      const Edge* right,
+                                      const Comparator& c) {
+    bool beforeTop = c.sweep_lt(p, left->fTop->fPoint) || c.sweep_lt(p, right->fTop->fPoint);
+    bool afterBottom =
+            c.sweep_lt(left->fBottom->fPoint, p) || c.sweep_lt(right->fBottom->fPoint, p);
+    if (!beforeTop && !afterBottom) {
+        return p;
+    }
+    if (c.fDirection == Comparator::Direction::kHorizontal) {
+        if (beforeTop) {
+            float nextX = std::nextafter(p.fX, SK_ScalarInfinity);
+            if (nextX < left->fBottom->fPoint.fX && nextX < right->fBottom->fPoint.fX) {
+                p.fX = nextX;
+            }
+        } else {
+            float prevX = std::nextafter(p.fX, -SK_ScalarInfinity);
+            if (prevX > left->fTop->fPoint.fX && prevX > right->fTop->fPoint.fX) {
+                p.fX = prevX;
+            }
+        }
+    } else {
+        if (beforeTop) {
+            float nextY = std::nextafter(p.fY, SK_ScalarInfinity);
+            if (nextY < left->fBottom->fPoint.fY && nextY < right->fBottom->fPoint.fY) {
+                p.fY = nextY;
+            }
+        } else {
+            float prevY = std::nextafter(p.fY, -SK_ScalarInfinity);
+            if (prevY > left->fTop->fPoint.fY && prevY > right->fTop->fPoint.fY) {
+                p.fY = prevY;
+            }
+        }
+    }
+    return p;
+}
+
 void GrTriangulator::computeBisector(Edge* edge1, Edge* edge2, Vertex* v) const {
     SkASSERT(fEmitCoverage);  // Edge-AA only!
     if (!edge1 || !edge2 || !v || !edge1->hasTopAndBottom() || !edge2->hasTopAndBottom()) {
@@ -1329,18 +1373,20 @@ GrTriangulator::BoolFail GrTriangulator::checkForIntersection(
     if (left->intersect(*right, &p, &alpha) && p.isFinite()) {
         Vertex* v;
         TESS_LOG("found intersection, pt is %g, %g\n", p.fX, p.fY);
-        Vertex* top = *current;
-        // If the intersection point is above the current vertex, rewind to the vertex above the
-        // intersection.
-        while (top && c.sweep_lt(p, top->fPoint)) {
-            top = top->fPrev;
-        }
 
         // Always clamp the intersection to lie between the vertices of each segment, since
         // in theory that's where the intersection is, but in reality, floating point error may
         // have computed an intersection beyond a vertex's component(s).
         p = clamp(p, left->fTop->fPoint, left->fBottom->fPoint, c);
         p = clamp(p, right->fTop->fPoint, right->fBottom->fPoint, c);
+        p = nudge_into_sweep_order(p, left, right, c);
+
+        Vertex* top = *current;
+        // If the intersection point is above the current vertex, rewind to the vertex above the
+        // intersection.
+        while (top && c.sweep_lt(p, top->fPoint)) {
+            top = top->fPrev;
+        }
 
         if (coincident(p, left->fTop->fPoint)) {
             v = left->fTop;

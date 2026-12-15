@@ -22,10 +22,12 @@
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkScalar.h"
 #include "include/core/SkSurface.h"
+#include "include/core/SkSurfaceProps.h"
 #include "include/gpu/GpuTypes.h"
 #include "include/gpu/ganesh/GrBackendSurface.h"
 #include "include/gpu/ganesh/GrContextOptions.h"
 #include "include/gpu/ganesh/GrDirectContext.h"
+#include "include/gpu/ganesh/GrTypes.h"
 #include "include/gpu/ganesh/SkImageGanesh.h"
 #include "include/gpu/ganesh/SkSurfaceGanesh.h"
 #include "include/gpu/ganesh/mock/GrMockTypes.h"
@@ -34,6 +36,18 @@
 #include "include/private/chromium/GrSurfaceCharacterization.h"
 #include "include/private/gpu/ganesh/GrTypesPriv.h"
 #include "src/core/SkExecutors.h"
+#include "src/gpu/SkBackingFit.h"
+#include "src/gpu/ganesh/GrDirectContextPriv.h"
+#include "src/gpu/ganesh/GrDrawingManager.h"
+#include "src/gpu/ganesh/GrPaint.h"
+#include "src/gpu/ganesh/GrStyle.h"
+#include "src/gpu/ganesh/GrUserStencilSettings.h"
+#include "src/gpu/ganesh/PathRenderer.h"
+#include "src/gpu/ganesh/SurfaceDrawContext.h"
+#include "src/gpu/ganesh/geometry/GrStyledShape.h"
+#if !defined(SK_ENABLE_OPTIMIZE_SIZE)
+#include "src/gpu/ganesh/ops/TriangulatingPathRenderer.h"
+#endif
 #include "tests/CtsEnforcement.h"
 #include "tests/Test.h"
 
@@ -512,11 +526,9 @@ DEF_GANESH_TEST(GaneshDrawFailure_PathInnerTriangulateFailure,
 // 512x512 non-MSAA surface. Its transformed bounds (~363x206, area ~74,832 px^2) exceed
 // AtlasPathRenderer's 256x256 area cap, and its verb count (10) falls within
 // TriangulatingPathRenderer's analytic-AA limit (GR_AA_TESSELLATOR_MAX_VERB_COUNT = 10), routing
-// it to GrAATriangulator. Inside GrAATriangulator::tessellate(), simplify(&fOuterMesh) hits the
-// excessive-visit guard (numVisitedVertices > 170 * initialNumVertices). TriangulatingPathRenderer
-// triangulates at record time and returns false on failure so SurfaceDrawContext falls back to
-// SoftwarePathRenderer instead of failing during flush and abandoning the GrDirectContext.
-DEF_GANESH_TEST(GaneshDrawFailure_AATriangulatorSimplifyFailure,
+// it to GrAATriangulator. With GrTriangulator's sweep-order fix, this path triangulates and
+// flushes cleanly (directly and via DDL) without abandoning the GrDirectContext.
+DEF_GANESH_TEST(GaneshDrawFailure_Bug594831903AAPathFlushes,
                 reporter,
                 options,
                 CtsEnforcement::kNever) {
@@ -569,15 +581,15 @@ DEF_GANESH_TEST(GaneshDrawFailure_AATriangulatorSimplifyFailure,
 
     REPORTER_ASSERT(reporter, skgpu::ganesh::DrawDDL(surface, std::move(ddl)));
     REPORTER_ASSERT(reporter, skgpu::ganesh::Flush(surface.get()).fSuccess,
-                    "flushing a DDL with a failing AA triangulation should succeed");
+                    "flushing a DDL with a valid 8-quad AA path should succeed");
     REPORTER_ASSERT(reporter, !dContext->abandoned(),
-                    "flushing a DDL with a failing AA triangulation should not abandon");
+                    "flushing a DDL with a valid 8-quad AA path should not abandon the context");
 }
 
-// Non-AA and MSAA paths claimed by TriangulatingPathRenderer must also fall back cleanly to
-// SoftwarePathRenderer when GrTriangulator fails, rather than failing flush and abandoning the
+// Non-AA, MSAA, and analytic-AA paths claimed by TriangulatingPathRenderer must fall back cleanly
+// to SoftwarePathRenderer when GrTriangulator fails, rather than failing flush and abandoning the
 // context.
-DEF_GANESH_TEST(GaneshDrawFailure_TriangulatingPathRendererNonAAFallback,
+DEF_GANESH_TEST(GaneshDrawFailure_TriangulatingPathRendererFallback,
                 reporter,
                 options,
                 CtsEnforcement::kNever) {
@@ -646,12 +658,68 @@ DEF_GANESH_TEST(GaneshDrawFailure_TriangulatingPathRendererNonAAFallback,
                         "MSAA TriangulatingPathRenderer fallback should succeed");
         REPORTER_ASSERT(reporter, !dContext->abandoned());
     }
+
+#if defined(GPU_TEST_UTILS) && !defined(SK_ENABLE_OPTIMIZE_SIZE)
+    // Analytic AA (GrAAType::kCoverage): invoke TriangulatingPathRenderer directly with its
+    // testing-only max verb count raised so the 175-point star hits triangulate_aa() and fails,
+    // returning false with fPaint untouched and allowing fallback to SoftwarePathRenderer.
+    {
+        auto sdc = skgpu::ganesh::SurfaceDrawContext::Make(dContext.get(),
+                                                           GrColorType::kRGBA_8888,
+                                                           nullptr,
+                                                           SkBackingFit::kApprox,
+                                                           {kDim, kDim},
+                                                           SkSurfaceProps(),
+                                                           /*label=*/{},
+                                                           /*sampleCnt=*/1,
+                                                           skgpu::Mipmapped::kNo,
+                                                           GrProtected::kNo,
+                                                           kTopLeft_GrSurfaceOrigin);
+        REPORTER_ASSERT(reporter, sdc);
+        if (sdc) {
+            skgpu::ganesh::TriangulatingPathRenderer pr;
+            pr.setMaxVerbCount(200);
+
+            GrPaint paint;
+            paint.setColor4f({0.f, 1.f, 0.f, 1.f});
+            SkIRect clipBounds = SkIRect::MakeWH(kDim, kDim);
+            SkMatrix matrix = SkMatrix::I();
+            GrStyledShape shape(star, GrStyle::SimpleFill());
+            skgpu::ganesh::PathRenderer::DrawPathArgs args{dContext.get(),
+                                                           std::move(paint),
+                                                           &GrUserStencilSettings::kUnused,
+                                                           sdc.get(),
+                                                           nullptr,
+                                                           &clipBounds,
+                                                           &matrix,
+                                                           &shape,
+                                                           GrAAType::kCoverage,
+                                                           false};
+            REPORTER_ASSERT(reporter, !pr.drawPath(args),
+                            "AA TriangulatingPathRenderer should return false on simplify failure");
+            assert_alive(args.fPaint);
+            REPORTER_ASSERT(reporter, !sdc->testingOnly_PeekLastOpsTask(),
+                            "failed AA TriangulatingPathRenderer should not record any ops");
+
+            skgpu::ganesh::PathRenderer* swPR =
+                    dContext->priv().drawingManager()->getSoftwarePathRenderer();
+            REPORTER_ASSERT(reporter, swPR->drawPath(args),
+                            "SW fallback after AA triangulation failure should succeed");
+            REPORTER_ASSERT(reporter, sdc->testingOnly_PeekLastOpsTask() != nullptr,
+                            "SW fallback should record an ops task");
+            dContext->flushAndSubmit();
+            REPORTER_ASSERT(reporter, !dContext->abandoned());
+        }
+    }
+#endif
 }
 
 // Verify on real rendering backends that:
-// 1. The b/594831903 failing AA path falls back to SoftwarePathRenderer (both direct and via DDL)
-//    and renders pixels matching a raster reference without abandoning the context.
-// 2. A valid AA concave path routed through TriangulatingPathRenderer's record-time AA
+// 1. A path that fails GrTriangulator (175-point star) falls back to SoftwarePathRenderer (both
+//    direct and via DDL) and renders pixels matching a raster reference without abandoning.
+// 2. The b/594831903 AA path succeeds directly in GrAATriangulator (both direct and via DDL),
+//    matching raster on interior pixels and matching identically between direct and DDL.
+// 3. A simple valid AA concave path routed through TriangulatingPathRenderer's record-time AA
 //    triangulation renders identically directly and via DDL.
 DEF_GANESH_TEST_FOR_RENDERING_CONTEXTS(GaneshDrawFailure_TriangulatingPathRendererFallbackRenders,
                                        reporter,
@@ -672,22 +740,6 @@ DEF_GANESH_TEST_FOR_RENDERING_CONTEXTS(GaneshDrawFailure_TriangulatingPathRender
     if (!gpuSurface) {
         return;
     }
-
-    const SkMatrix matrix = bug_594831903_matrix();
-    const SkPath failingPath = make_bug_594831903_path();
-
-    SkPaint paint;
-    paint.setAntiAlias(true);
-    paint.setStyle(SkPaint::kFill_Style);
-    paint.setColor(SkColorSetRGB(128, 120, 200));
-
-    auto drawFailing = [&](SkCanvas* c) {
-        c->clear(SK_ColorBLACK);
-        c->save();
-        c->setMatrix(matrix);
-        c->drawPath(failingPath, paint);
-        c->restore();
-    };
 
     auto verifyAgainstRef = [&](const SkBitmap& gpuBM, const SkBitmap& refBM, int maxTol,
                                 const char* label) {
@@ -719,47 +771,145 @@ DEF_GANESH_TEST_FOR_RENDERING_CONTEXTS(GaneshDrawFailure_TriangulatingPathRender
                         label, maxTol, maxDiff);
     };
 
-    sk_sp<SkSurface> refSurface = SkSurfaces::Raster(info);
-    REPORTER_ASSERT(reporter, refSurface);
-    drawFailing(refSurface->getCanvas());
-    SkBitmap refBM;
-    refBM.allocPixels(info);
-    REPORTER_ASSERT(reporter, refSurface->readPixels(refBM, 0, 0));
-
-    // 1a. Direct draw of failing b/594831903 AA path.
-    drawFailing(gpuSurface->getCanvas());
-    REPORTER_ASSERT(reporter, skgpu::ganesh::Flush(gpuSurface.get()).fSuccess);
-    REPORTER_ASSERT(reporter, !dContext->abandoned());
-    {
-        SkBitmap gpuBM;
-        gpuBM.allocPixels(info);
-        REPORTER_ASSERT(reporter, gpuSurface->readPixels(gpuBM, 0, 0));
-        verifyAgainstRef(gpuBM, refBM, /*maxTol=*/2, "direct SW fallback");
-    }
-
     GrSurfaceCharacterization characterization;
     REPORTER_ASSERT(reporter, gpuSurface->characterize(&characterization));
 
-    // 1b. DDL draw of failing b/594831903 AA path.
+    // 1. Non-AA 175-point star exceeds GrTriangulator's edge-growth limit and falls back to
+    // SoftwarePathRenderer. Verify direct and DDL draws match a raster reference.
     {
+        const SkPath star = make_175_star_path(info.width());
+        SkPaint nonAAPaint;
+        nonAAPaint.setAntiAlias(false);
+        nonAAPaint.setStyle(SkPaint::kFill_Style);
+        nonAAPaint.setColor(SK_ColorRED);
+
+        auto drawStar = [&](SkCanvas* c) {
+            c->clear(SK_ColorBLACK);
+            c->drawPath(star, nonAAPaint);
+        };
+
+        sk_sp<SkSurface> refSurface = SkSurfaces::Raster(info);
+        REPORTER_ASSERT(reporter, refSurface);
+        drawStar(refSurface->getCanvas());
+        SkBitmap refBM;
+        refBM.allocPixels(info);
+        REPORTER_ASSERT(reporter, refSurface->readPixels(refBM, 0, 0));
+
+        drawStar(gpuSurface->getCanvas());
+        REPORTER_ASSERT(reporter, skgpu::ganesh::Flush(gpuSurface.get()).fSuccess);
+        REPORTER_ASSERT(reporter, !dContext->abandoned());
+        SkBitmap directBM;
+        directBM.allocPixels(info);
+        REPORTER_ASSERT(reporter, gpuSurface->readPixels(directBM, 0, 0));
+        verifyAgainstRef(directBM, refBM, /*maxTol=*/2, "direct non-AA SW fallback");
+
         GrDeferredDisplayListRecorder recorder(characterization);
         SkCanvas* ddlCanvas = recorder.getCanvas();
         REPORTER_ASSERT(reporter, ddlCanvas);
-        drawFailing(ddlCanvas);
+        drawStar(ddlCanvas);
         sk_sp<GrDeferredDisplayList> ddl = recorder.detach();
         REPORTER_ASSERT(reporter, ddl);
 
         REPORTER_ASSERT(reporter, skgpu::ganesh::DrawDDL(gpuSurface, std::move(ddl)));
         REPORTER_ASSERT(reporter, skgpu::ganesh::Flush(gpuSurface.get()).fSuccess);
         REPORTER_ASSERT(reporter, !dContext->abandoned());
-
-        SkBitmap gpuBM;
-        gpuBM.allocPixels(info);
-        REPORTER_ASSERT(reporter, gpuSurface->readPixels(gpuBM, 0, 0));
-        verifyAgainstRef(gpuBM, refBM, /*maxTol=*/2, "DDL SW fallback");
+        SkBitmap ddlBM;
+        ddlBM.allocPixels(info);
+        REPORTER_ASSERT(reporter, gpuSurface->readPixels(ddlBM, 0, 0));
+        verifyAgainstRef(ddlBM, refBM, /*maxTol=*/2, "DDL non-AA SW fallback");
     }
 
-    // 2. Valid AA concave path larger than AtlasPathRenderer's 256x256 area cap (300x300 = 90,000)
+    SkPaint paint;
+    paint.setAntiAlias(true);
+    paint.setStyle(SkPaint::kFill_Style);
+    paint.setColor(SkColorSetRGB(128, 120, 200));
+
+    // 2. b/594831903 AA path succeeds directly in GrAATriangulator (direct and DDL). Verify
+    // interior pixels match raster (allowing expected AA edge differences between
+    // GrAATriangulator's coverage ramp and raster AA) and direct matches DDL identically.
+    {
+        const SkMatrix matrix = bug_594831903_matrix();
+        const SkPath bugPath = make_bug_594831903_path();
+
+        auto drawBugPath = [&](SkCanvas* c) {
+            c->clear(SK_ColorBLACK);
+            c->save();
+            c->setMatrix(matrix);
+            c->drawPath(bugPath, paint);
+            c->restore();
+        };
+
+        sk_sp<SkSurface> refSurface = SkSurfaces::Raster(info);
+        REPORTER_ASSERT(reporter, refSurface);
+        drawBugPath(refSurface->getCanvas());
+        SkBitmap refBM;
+        refBM.allocPixels(info);
+        REPORTER_ASSERT(reporter, refSurface->readPixels(refBM, 0, 0));
+
+        drawBugPath(gpuSurface->getCanvas());
+        REPORTER_ASSERT(reporter, skgpu::ganesh::Flush(gpuSurface.get()).fSuccess);
+        REPORTER_ASSERT(reporter, !dContext->abandoned());
+        SkBitmap directBM;
+        directBM.allocPixels(info);
+        REPORTER_ASSERT(reporter, gpuSurface->readPixels(directBM, 0, 0));
+
+        int nonBlackPixels = 0;
+        int interiorDiffs = 0;
+        for (int y = 0; y < info.height(); ++y) {
+            for (int x = 0; x < info.width(); ++x) {
+                SkColor gc = directBM.getColor(x, y);
+                SkColor rc = refBM.getColor(x, y);
+                if (gc != SK_ColorBLACK) {
+                    ++nonBlackPixels;
+                }
+                bool isInterior = x >= 2 && x + 2 < info.width() && y >= 2 && y + 2 < info.height();
+                for (int dy = -2; dy <= 2 && isInterior; ++dy) {
+                    for (int dx = -2; dx <= 2; ++dx) {
+                        if (refBM.getColor(x + dx, y + dy) != rc) {
+                            isInterior = false;
+                            break;
+                        }
+                    }
+                }
+                if (isInterior) {
+                    int dr = std::abs(static_cast<int>(SkColorGetR(gc)) -
+                                      static_cast<int>(SkColorGetR(rc)));
+                    int dg = std::abs(static_cast<int>(SkColorGetG(gc)) -
+                                      static_cast<int>(SkColorGetG(rc)));
+                    int db = std::abs(static_cast<int>(SkColorGetB(gc)) -
+                                      static_cast<int>(SkColorGetB(rc)));
+                    int da = std::abs(static_cast<int>(SkColorGetA(gc)) -
+                                      static_cast<int>(SkColorGetA(rc)));
+                    if (std::max({dr, dg, db, da}) > 2) {
+                        ++interiorDiffs;
+                    }
+                }
+            }
+        }
+        REPORTER_ASSERT(reporter, nonBlackPixels > 10000,
+                        "b/594831903 AA path: expected render, got %d non-black pixels",
+                        nonBlackPixels);
+        REPORTER_ASSERT(reporter, interiorDiffs == 0,
+                        "b/594831903 AA path: expected interior pixels to match raster, %d diffs",
+                        interiorDiffs);
+
+        GrDeferredDisplayListRecorder recorder(characterization);
+        SkCanvas* ddlCanvas = recorder.getCanvas();
+        REPORTER_ASSERT(reporter, ddlCanvas);
+        drawBugPath(ddlCanvas);
+        sk_sp<GrDeferredDisplayList> ddl = recorder.detach();
+        REPORTER_ASSERT(reporter, ddl);
+
+        REPORTER_ASSERT(reporter, skgpu::ganesh::DrawDDL(gpuSurface, std::move(ddl)));
+        REPORTER_ASSERT(reporter, skgpu::ganesh::Flush(gpuSurface.get()).fSuccess);
+        REPORTER_ASSERT(reporter, !dContext->abandoned());
+        SkBitmap ddlBM;
+        ddlBM.allocPixels(info);
+        REPORTER_ASSERT(reporter, gpuSurface->readPixels(ddlBM, 0, 0));
+        verifyAgainstRef(ddlBM, directBM, /*maxTol=*/0, "DDL vs direct b/594831903 AA path");
+    }
+
+    // 3. Valid AA concave path larger than AtlasPathRenderer's 256x256 area cap (300x300 = 90,000)
     // and <= 10 verbs, so it takes TriangulatingPathRenderer's record-time AA VertexData path.
     SkPath concaveChevron = SkPathBuilder()
             .moveTo(50.f, 50.f)
