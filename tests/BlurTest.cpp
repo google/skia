@@ -27,17 +27,22 @@
 #include "include/core/SkSpan.h"
 #include "include/core/SkString.h"
 #include "include/core/SkSurface.h"
+#include "include/core/SkSurfaceProps.h"
+#include "include/core/SkTileMode.h"
 #include "include/core/SkTypes.h"
 #include "include/effects/SkImageFilters.h"
 #include "include/effects/SkPerlinNoiseShader.h"
 #include "include/gpu/GpuTypes.h"
+#include "include/private/SkTArray.h"
 #include "include/private/SkTPin.h"
+#include "src/core/SkBlurEngine.h"
 #include "src/core/SkBlurMask.h"
 #include "src/core/SkColorPriv.h"
 #include "src/core/SkFloatBits.h"
 #include "src/core/SkMask.h"
 #include "src/core/SkMaskFilterBase.h"
 #include "src/core/SkMathPriv.h"
+#include "src/core/SkSpecialImage.h"
 #include "src/effects/SkEmbossMaskFilter.h"
 #include "tests/CtsEnforcement.h"
 #include "tests/Test.h"
@@ -62,9 +67,11 @@
 
 #include <math.h>
 #include <string.h>
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <initializer_list>
 #include <utility>
 #include <vector>
@@ -1098,4 +1105,158 @@ DEF_TEST(EmbossFastBoundsZeroWidthRect, reporter) {
                     bounds.fTop,
                     bounds.fRight,
                     bounds.fBottom);
+}
+
+static SkBitmap reference_blur_1d(const SkBitmap& src,
+                                  const SkIRect& srcBounds,
+                                  const SkIRect& dstBounds,
+                                  float sigma,
+                                  bool horizontal) {
+    const int bpp = src.info().bytesPerPixel();
+    const int radius = SkBlurEngine::SigmaToRadius(sigma);
+    const int window = 2 * radius + 1;
+    SkBitmap out;
+    out.allocPixels(src.info().makeWH(dstBounds.width(), dstBounds.height()));
+    out.eraseColor(SK_ColorTRANSPARENT);
+    skia_private::STArray<16, float> kernel;
+    kernel.push_back_n(window, 0.f);
+    SkShaderBlurAlgorithm::Compute1DBlurKernel(sigma, radius, kernel);
+    for (int dstY = 0; dstY < dstBounds.height(); ++dstY) {
+        const int worldY = dstBounds.top() + dstY;
+        if (horizontal && (worldY < srcBounds.top() || worldY >= srcBounds.bottom())) {
+            continue;
+        }
+        for (int dstX = 0; dstX < dstBounds.width(); ++dstX) {
+            const int worldX = dstBounds.left() + dstX;
+            if (!horizontal && (worldX < srcBounds.left() || worldX >= srcBounds.right())) {
+                continue;
+            }
+            auto* dstPx = static_cast<uint8_t*>(out.getAddr(dstX, dstY));
+            for (int channel = 0; channel < bpp; ++channel) {
+                float sum = 0.f;
+                for (int i = 0; i < window; ++i) {
+                    const int srcX = horizontal ? (worldX - radius + i) : worldX;
+                    const int srcY = horizontal ? worldY : (worldY - radius + i);
+                    if (srcBounds.contains(srcX, srcY)) {
+                        const auto* srcPx = static_cast<const uint8_t*>(
+                                src.getAddr(srcX - srcBounds.left(), srcY - srcBounds.top()));
+                        const float sample = static_cast<float>(srcPx[channel]) * (1 / 255.0f);
+                        sum += sample * kernel[i];
+                    }
+                }
+                dstPx[channel] = static_cast<uint8_t>(SkTPin(sum * 255.f + 0.5f, 0.f, 255.f));
+            }
+        }
+    }
+    return out;
+}
+
+// Verify RasterBlurEngine's GaussianPass matches a direct separable float convolution within 1 LSB
+// (allowing FMA contraction differences across compilers) across Alpha_8 and RGBA_8888, windows
+// 3..13 (up to kMaxSigma), and all src/dst overlap cases.
+DEF_TEST(BlurEngine_RasterGaussianPass, reporter) {
+    const SkBlurEngine* engine = SkBlurEngine::GetRasterBlurEngine();
+
+    auto checkColorType = [&](SkColorType colorType) {
+        skiatest::ReporterContext colorTypeCtx(
+                reporter, SkStringPrintf("colorType=%d", static_cast<int>(colorType)));
+        constexpr int kWidth = 23;
+        constexpr int kHeight = 19;
+        SkBitmap src;
+        src.allocPixels(SkImageInfo::Make(kWidth, kHeight, colorType, kPremul_SkAlphaType));
+        const int bpp = src.info().bytesPerPixel();
+        for (int y = 0; y < kHeight; ++y) {
+            for (int x = 0; x < kWidth; ++x) {
+                auto* px = static_cast<uint8_t*>(src.getAddr(x, y));
+                for (int channel = 0; channel < bpp; ++channel) {
+                    px[channel] = static_cast<uint8_t>(
+                            (x * 37 + y * 53 + channel * 97 + x * y * 7) & 0xFF);
+                }
+            }
+        }
+        src.setImmutable();
+        const SkIRect srcBounds = SkIRect::MakeWH(kWidth, kHeight);
+        auto input = SkSpecialImages::MakeFromRaster(srcBounds, src, SkSurfaceProps{});
+        static constexpr auto kSigmas = std::to_array<SkSize>({{0.04f, 0.04f},
+                                                               {0.5f, 0.5f},
+                                                               {1.0f, 1.0f},
+                                                               {1.3f, 1.3f},
+                                                               {1.5f, 1.5f},
+                                                               {1.9999f, 1.9999f},
+                                                               {1.5f, 0.f},
+                                                               {0.f, 1.9999f}});
+        // Offset +2 exercises both full drain (sigma=0.04, r=1) and non-zero partial survival
+        // through the no-src/no-dst segment (sigma=1.0..1.9999, r=3..6).
+        const auto dstRects = std::to_array<SkIRect>({
+                srcBounds,
+                srcBounds.makeInset(4, 3),
+                srcBounds.makeOutset(5, 4),
+                SkIRect::MakeXYWH(srcBounds.right() + 2, 0, 8, 8),
+        });
+        for (SkSize sigma : kSigmas) {
+            skiatest::ReporterContext sigmaCtx(
+                    reporter, SkStringPrintf("sigma=(%g,%g)", sigma.width(), sigma.height()));
+            const auto* algorithm = engine->findAlgorithm(sigma, colorType);
+            REPORTER_ASSERT(reporter, algorithm != nullptr);
+            if (!algorithm) {
+                continue;
+            }
+            for (const SkIRect& dstBounds : dstRects) {
+                skiatest::ReporterContext dstCtx(reporter,
+                                                 SkStringPrintf("dst=[%d,%d,%d,%d]",
+                                                                dstBounds.left(),
+                                                                dstBounds.top(),
+                                                                dstBounds.right(),
+                                                                dstBounds.bottom()));
+                auto result =
+                        algorithm->blur(sigma, input, srcBounds, SkTileMode::kDecal, dstBounds);
+                SkBitmap actual;
+                const bool ok = result && SkSpecialImages::AsBitmap(result.get(), &actual);
+                REPORTER_ASSERT(reporter, ok);
+                if (!ok) {
+                    continue;
+                }
+                const int radiusX = SkBlurEngine::SigmaToRadius(sigma.width());
+                const int radiusY = SkBlurEngine::SigmaToRadius(sigma.height());
+                SkBitmap expected;
+                if (radiusX > 0 && radiusY > 0) {
+                    const SkIRect midBounds = dstBounds.makeOutset(0, radiusY);
+                    expected = reference_blur_1d(
+                            reference_blur_1d(src, srcBounds, midBounds, sigma.width(), true),
+                            midBounds,
+                            dstBounds,
+                            sigma.height(),
+                            false);
+                } else {
+                    expected = reference_blur_1d(src,
+                                                 srcBounds,
+                                                 dstBounds,
+                                                 radiusX > 0 ? sigma.width() : sigma.height(),
+                                                 radiusX > 0);
+                }
+                static constexpr int kTolerance = 1;
+                int maxDiff = 0;
+                const bool dimsMatch = actual.dimensions() == expected.dimensions();
+                if (dimsMatch) {
+                    for (int y = 0; y < expected.height(); ++y) {
+                        const auto* actualRow = static_cast<const uint8_t*>(actual.getAddr(0, y));
+                        const auto* expectedRow =
+                                static_cast<const uint8_t*>(expected.getAddr(0, y));
+                        for (int i = 0; i < expected.width() * bpp; ++i) {
+                            const int diff = std::abs(static_cast<int>(actualRow[i]) -
+                                                      static_cast<int>(expectedRow[i]));
+                            maxDiff = std::max(maxDiff, diff);
+                        }
+                    }
+                }
+                REPORTER_ASSERT(
+                        reporter, dimsMatch && maxDiff <= kTolerance, "maxDiff=%d", maxDiff);
+            }
+        }
+    };
+
+    checkColorType(kAlpha_8_SkColorType);
+#if !defined(SK_AVOID_SLOW_RASTER_PIPELINE_BLURS)
+    checkColorType(kRGBA_8888_SkColorType);
+#endif
 }

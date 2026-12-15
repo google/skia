@@ -296,9 +296,11 @@ public:
                 return GaussianPass::Make(this->sigma(), buffer, alloc);
             }
             size_t bufferSizeBytes() const override {
-                // Data is skvx::Vec<N, float>[window] + float[window]
-                return this->window() * (sizeof(skvx::Vec<N, float>) + sizeof(float));
-
+                // Data is skvx::Vec<N, float>[2 * window] + float[window].
+                // Doubling the circular buffer (mirroring writes to both halves) keeps every
+                // convolution window contiguous so blurSegment() can index linearly instead of
+                // doing a per-tap modulo, which yields a sizeable perf improvement.
+                return this->window() * (2 * sizeof(skvx::Vec<N, float>) + sizeof(float));
             }
         };
 
@@ -311,75 +313,75 @@ public:
 
         skvx::Vec<N, float>* srcBuffer = static_cast<skvx::Vec<N, float>*>(buffers);
 
-        float* kernelValues = reinterpret_cast<float*>(srcBuffer + kernelWidth);
+        float* kernelValues = reinterpret_cast<float*>(srcBuffer + 2 * kernelWidth);
         SkShaderBlurAlgorithm::Compute1DBlurKernel(sigma, radius, {kernelValues, kernelWidth});
 
         return alloc->make<GaussianPass>(radius, kernelValues, srcBuffer);
     }
 
-
     GaussianPass(int radius, float* kernel, skvx::Vec<N, float>* srcBuffer)
-        : Pass(radius),
-          fWindow(2 * radius + 1),
-          fKernel(kernel),
-          fSrcBuffer(srcBuffer),
-          fSrcBufferBase(0) {}
+            : Pass(radius)
+            , fWindow(2 * radius + 1)
+            , fKernel(kernel)
+            , fSrcBuffer(srcBuffer)
+            , fSrcBufferPos(0) {}
 
 private:
     void startBlur() override {
-        // Zero out the source buffer to ensure a clean state.
-        sk_bzero(fSrcBuffer, fWindow * sizeof(skvx::Vec<N, float>));
-        // Reset the circular buffer's starting position.
-        fSrcBufferBase = 0;
+        // Zero out both halves of the mirrored circular buffer to ensure a clean state.
+        sk_bzero(fSrcBuffer, 2 * fWindow * sizeof(skvx::Vec<N, float>));
+        // Reset the circular buffer's write position.
+        fSrcBufferPos = 0;
     }
 
     void blurSegment(int n, const void* src, int srcStride, void* dst, int dstStride) override {
         const T* srcPtr = reinterpret_cast<const T*>(src);
         T* dstPtr = reinterpret_cast<T*>(dst);
 
-        // Load the state from the last run.
-        int base = fSrcBufferBase;
+        const int window = fWindow;
+        const float* const kernel = fKernel;
+        skvx::Vec<N, float>* const srcBuffer = fSrcBuffer;
 
-        auto convolve = [this](int srcBase) {
-            skvx::Vec<N, float> sum = 0.f;
-            for (int i = 0; i < fWindow; ++i) {
-                int s = (i + srcBase) % fWindow;
-                sum += fSrcBuffer[s] * fKernel[i];
-            }
-            return skvx::cast<uint8_t>(skvx::pin(sum * 255.f + 0.5f,
-                                                 skvx::Vec<N, float>(0.f),
-                                                 skvx::Vec<N, float>(255.f)));
-        };
+        int pos = fSrcBufferPos;
+        SkASSERT(pos >= 0 && pos < window);
 
         while (n-- > 0) {
-            skvx::Vec<N, float> leadingEdge = srcPtr
-                ? skvx::cast<float>(skvx::Vec<N, uint8_t>::Load(srcPtr)) * (1 / 255.0f)
-                : skvx::Vec<N, float>(0.f);
+            skvx::Vec<N, float> leadingEdge(0.f);
+            if (srcPtr) {
+                leadingEdge = skvx::cast<float>(skvx::Vec<N, uint8_t>::Load(srcPtr)) * (1 / 255.0f);
+                srcPtr += srcStride;
+            }
 
-            // Load the new leading edge into the circular buffer.
-            fSrcBuffer[(base + fWindow - 1) % fWindow] = leadingEdge;
+            // Mirror writes into both halves so the convolution window is always contiguous.
+            srcBuffer[pos] = leadingEdge;
+            srcBuffer[pos + window] = leadingEdge;
 
-            // Perform the convolution and store the result.
             if (dstPtr) {
-                convolve(base).store(dstPtr);
+                const skvx::Vec<N, float>* windowSrc = srcBuffer + pos + 1;
+                skvx::Vec<N, float> sum = 0.f;
+                for (int i = 0; i < window; ++i) {
+                    sum += windowSrc[i] * kernel[i];
+                }
+                skvx::cast<uint8_t>(skvx::pin(sum * 255.f + 0.5f,
+                                              skvx::Vec<N, float>(0.f),
+                                              skvx::Vec<N, float>(255.f)))
+                        .store(dstPtr);
                 dstPtr += dstStride;
             }
 
-            // Advance the source pointer (if it exists) and the circular buffer base.
-            if (srcPtr) {
-                srcPtr += srcStride;
+            if (++pos == window) {
+                pos = 0;
             }
-            base = (base + 1) % fWindow;
         }
 
-        fSrcBufferBase = base;
+        fSrcBufferPos = pos;
     }
 
     const int fWindow;
     // RAW_PTR_EXCLUSION: Performance: +15% on GM_animated-image-blurs.
     RAW_PTR_EXCLUSION float* fKernel;
     RAW_PTR_EXCLUSION skvx::Vec<N, float>* fSrcBuffer;
-    int fSrcBufferBase;
+    int fSrcBufferPos;
 };
 
 
