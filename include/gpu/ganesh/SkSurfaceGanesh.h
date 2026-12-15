@@ -101,6 +101,8 @@ SK_API sk_sp<SkSurface> RenderTarget(GrRecordingContext* context,
 /** Wraps a GPU-backed texture into SkSurface. Caller must ensure the texture is
     valid for the lifetime of returned SkSurface. If sampleCnt greater than zero,
     creates an intermediate MSAA SkSurface which is used for drawing backendTexture.
+    When sampleCnt is greater than 1, pre-existing texture contents may be cleared to
+    transparent black to avoid leaking stale pixels from the intermediate MSAA buffer.
 
     SkSurface is returned if all parameters are valid. backendTexture is valid if
     its pixel configuration agrees with colorSpace and context; for instance, if

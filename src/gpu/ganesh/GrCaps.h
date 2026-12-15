@@ -107,6 +107,9 @@ public:
     // attachment like normal.
     // This flag is similar to enabling gl render to texture for msaa rendering.
     bool preferDiscardableMSAAAttachment() const { return fPreferDiscardableMSAAAttachment; }
+    // Returns true if an MSAA render target automatically loads and resolves its single-sampled
+    // attachment within the render pass, rather than using a separate persistent MSAA buffer.
+    bool msaaResolvesInRenderPass(const GrRenderTarget*) const;
     bool halfFloatVertexAttributeSupport() const { return fHalfFloatVertexAttributeSupport; }
 
     // Primitive restart functionality is core in ES 3.0, but using it will cause slowdowns on some
@@ -726,6 +729,10 @@ private:
 
     virtual GrDstSampleFlags onGetDstSampleFlagsForProxy(const GrRenderTargetProxy*) const {
         return GrDstSampleFlags::kNone;
+    }
+
+    virtual bool onRenderTargetSupportsDiscardableMSAA(const GrRenderTarget*) const {
+        return false;
     }
 
     bool fSuppressPrints : 1;

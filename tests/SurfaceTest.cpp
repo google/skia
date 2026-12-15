@@ -1400,19 +1400,20 @@ DEF_GANESH_TEST_FOR_RENDERING_CONTEXTS(ReplaceSurfaceBackendTexture,
                 }
             }
         }
-        // The original texture should still be all blue.
-        surf = SkSurfaces::WrapBackendTexture(context,
-                                              mbet1->texture(),
-                                              kBottomLeft_GrSurfaceOrigin,
-                                              sampleCnt,
-                                              kRGBA_8888_SkColorType,
-                                              ii.refColorSpace(),
-                                              nullptr);
-        if (!surf) {
+        // The original texture should still be all blue. Wrap with sampleCnt = 1 for readback so
+        // wrapping with sampleCnt > 1 does not eagerly clear persistent MSAA attachments.
+        auto readSurf = SkSurfaces::WrapBackendTexture(context,
+                                                       mbet1->texture(),
+                                                       kBottomLeft_GrSurfaceOrigin,
+                                                       /*sampleCnt=*/1,
+                                                       kRGBA_8888_SkColorType,
+                                                       ii.refColorSpace(),
+                                                       nullptr);
+        if (!readSurf) {
             ERRORF(reporter, "Could not create second surface.");
             continue;
         }
-        bad = !surf->readPixels(pm, 0, 0);
+        bad = !readSurf->readPixels(pm, 0, 0);
         REPORTER_ASSERT(reporter, !bad, "Could not read second surface.");
         for (int y = 0; y < ii.height() && !bad; ++y) {
             for (int x = 0; x < ii.width() && !bad; ++x) {
@@ -1428,7 +1429,7 @@ DEF_GANESH_TEST_FOR_RENDERING_CONTEXTS(ReplaceSurfaceBackendTexture,
 
         // Can't replace with the same texture
         REPORTER_ASSERT(reporter,
-                        !surf->replaceBackendTexture(mbet1->texture(), kTopLeft_GrSurfaceOrigin));
+                        !surf->replaceBackendTexture(mbet2->texture(), kTopLeft_GrSurfaceOrigin));
         // Can't replace with invalid texture
         REPORTER_ASSERT(reporter, !surf->replaceBackendTexture({}, kTopLeft_GrSurfaceOrigin));
         // Can't replace with different size texture.

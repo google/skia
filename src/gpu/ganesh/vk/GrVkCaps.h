@@ -390,6 +390,7 @@ private:
 
     bool onSupportsDynamicMSAA(const GrRenderTargetProxy*) const override;
     size_t maxStencilBytesPerBlock() const override;
+    bool onRenderTargetSupportsDiscardableMSAA(const GrRenderTarget*) const override;
 
     // ColorTypeInfo for a specific format
     struct ColorTypeInfo {

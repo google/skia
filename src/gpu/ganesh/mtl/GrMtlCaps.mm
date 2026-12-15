@@ -1296,6 +1296,10 @@ bool GrMtlCaps::renderTargetSupportsDiscardableMSAA(const GrMtlRenderTarget* rt)
            (rt->numSamples() > 1 && this->preferDiscardableMSAAAttachment());
 }
 
+bool GrMtlCaps::onRenderTargetSupportsDiscardableMSAA(const GrRenderTarget* rt) const {
+    return this->renderTargetSupportsDiscardableMSAA(static_cast<const GrMtlRenderTarget*>(rt));
+}
+
 #if defined(GPU_TEST_UTILS)
 std::vector<GrTest::TestFormatColorTypeCombination> GrMtlCaps::getTestingCombinations() const {
     std::vector<GrTest::TestFormatColorTypeCombination> combos = {

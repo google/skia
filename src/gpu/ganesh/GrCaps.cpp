@@ -19,6 +19,7 @@
 #include "src/core/SkCompressedDataUtils.h"
 #include "src/core/SkSafeMath.h"
 #include "src/gpu/ganesh/GrBackendUtils.h"
+#include "src/gpu/ganesh/GrRenderTarget.h"
 #include "src/gpu/ganesh/GrRenderTargetProxy.h"
 #include "src/gpu/ganesh/GrSurface.h"
 #include "src/gpu/ganesh/GrSurfaceProxy.h"
@@ -525,6 +526,15 @@ bool GrCaps::supportsDynamicMSAA(const GrRenderTargetProxy* rtProxy) const {
                                                rtProxy->backendFormat(),
                                                internalSamples)) &&
            this->onSupportsDynamicMSAA(rtProxy);
+}
+
+bool GrCaps::msaaResolvesInRenderPass(const GrRenderTarget* rt) const {
+    SkASSERT(rt);
+    if (!rt || rt->numSamples() <= 1) {
+        return false;
+    }
+    return (fMSAAResolvesAutomatically && rt->asTexture()) ||
+           this->onRenderTargetSupportsDiscardableMSAA(rt);
 }
 
 static inline GrColorType color_type_fallback(GrColorType ct) {

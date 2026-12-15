@@ -1895,10 +1895,14 @@ size_t GrVkCaps::maxStencilBytesPerBlock() const {
 }
 
 bool GrVkCaps::renderTargetSupportsDiscardableMSAA(const GrVkRenderTarget* rt) const {
-    return rt->resolveAttachment() &&
+    return !rt->wrapsSecondaryCommandBuffer() && rt->resolveAttachment() &&
            rt->resolveAttachment()->supportsInputAttachmentUsage() &&
            ((rt->numSamples() > 1 && this->preferDiscardableMSAAAttachment()) ||
             (rt->numSamples() == 1 && this->supportsDiscardableMSAAForDMSAA()));
+}
+
+bool GrVkCaps::onRenderTargetSupportsDiscardableMSAA(const GrRenderTarget* rt) const {
+    return this->renderTargetSupportsDiscardableMSAA(static_cast<const GrVkRenderTarget*>(rt));
 }
 
 bool GrVkCaps::programInfoWillUseDiscardableMSAA(const GrProgramInfo& programInfo) const {

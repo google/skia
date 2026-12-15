@@ -477,6 +477,16 @@ static bool validate_backend_texture(const GrCaps* caps,
     return true;
 }
 
+// Wrapped GrBackendTextures are always single-sampled. When wrapping with sampleCnt > 1 uses a
+// separate persistent MSAA attachment instead of in-pass load/resolve, that attachment may be
+// recycled from the scratch cache (Vulkan/Metal) or newly allocated uninitialized (Vulkan/Metal on
+// cache miss; always on GL/D3D). Clearing it eagerly prevents stale or uninitialized pixels from
+// leaking into partial draws.
+static bool wrapped_texture_needs_msaa_clear(const GrCaps* caps, const GrTextureProxy* proxy) {
+    GrRenderTarget* rt = proxy->peekRenderTarget();
+    return rt && rt->numSamples() > 1 && !caps->msaaResolvesInRenderPass(rt);
+}
+
 bool SkSurface_Ganesh::replaceBackendTexture(const GrBackendTexture& backendTexture,
                                              GrSurfaceOrigin origin,
                                              ContentChangeMode mode,
@@ -534,12 +544,20 @@ bool SkSurface_Ganesh::replaceBackendTexture(const GrBackendTexture& backendText
         return false;
     }
 
-    return fDevice->replaceBackingProxy(mode,
-                                        sk_ref_sp(proxy->asRenderTargetProxy()),
-                                        grColorType,
-                                        std::move(colorSpace),
-                                        origin,
-                                        this->props());
+    if (!fDevice->replaceBackingProxy(mode,
+                                      sk_ref_sp(proxy->asRenderTargetProxy()),
+                                      grColorType,
+                                      std::move(colorSpace),
+                                      origin,
+                                      this->props())) {
+        return false;
+    }
+
+    if (mode == kDiscard_ContentChangeMode &&
+        wrapped_texture_needs_msaa_clear(rContext->priv().caps(), proxy.get())) {
+        fDevice->clearAll();
+    }
+    return true;
 }
 
 bool validate_backend_render_target(const GrCaps* caps,
@@ -674,12 +692,16 @@ sk_sp<SkSurface> WrapBackendTexture(GrRecordingContext* rContext,
         return nullptr;
     }
 
+    auto initContents = wrapped_texture_needs_msaa_clear(rContext->priv().caps(), proxy.get())
+                                ? skgpu::ganesh::Device::InitContents::kClear
+                                : skgpu::ganesh::Device::InitContents::kUninit;
+
     auto device = rContext->priv().createDevice(grColorType,
                                                 std::move(proxy),
                                                 std::move(colorSpace),
                                                 origin,
                                                 SkSurfacePropsCopyOrDefault(props),
-                                                skgpu::ganesh::Device::InitContents::kUninit);
+                                                initContents);
     if (!device) {
         RENDERENGINE_ABORTF("%s failed to wrap the renderTarget into a surface", __func__);
         return nullptr;

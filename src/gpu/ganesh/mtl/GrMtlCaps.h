@@ -125,6 +125,7 @@ private:
                                                  GrColorType) const override;
 
     skgpu::Swizzle onGetReadSwizzle(const GrBackendFormat&, GrColorType) const override;
+    bool onRenderTargetSupportsDiscardableMSAA(const GrRenderTarget*) const override;
 
     // ColorTypeInfo for a specific format
     struct ColorTypeInfo {

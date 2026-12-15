@@ -72,7 +72,7 @@ bool check_pixels(skiatest::Reporter* reporter,
     sk_sp<SkSurface> surface = SkSurfaces::WrapBackendTexture(dContext,
                                                               tex,
                                                               kTopLeft_GrSurfaceOrigin,
-                                                              /*sampleCnt=*/4,
+                                                              /*sampleCnt=*/1,
                                                               kRGBA_8888_SkColorType,
                                                               nullptr,
                                                               nullptr);
