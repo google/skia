@@ -25,7 +25,7 @@ Status TaskList::visitTasks(Fn fn) {
             continue; // Skip over discarded tasks
         }
 
-        Status status = fn(task.get());
+        Status status = fn(task);
         if (status == Status::kFail) {
             return Status::kFail;
         } else if (status == Status::kDiscard) {
@@ -42,8 +42,15 @@ Status TaskList::prepareResources(ResourceProvider* resourceProvider,
                                   sk_sp<const RuntimeEffectDictionary> runtimeDict) {
     TRACE_EVENT1("skia.gpu", TRACE_FUNC, "# tasks", fTasks.size());
     scratchManager->pushScope();
-    Status status = this->visitTasks([&](Task* task) {
-        return task->prepareResources(resourceProvider, scratchManager, runtimeDict);
+    Status status = this->visitTasks([&](sk_sp<Task>& task) {
+        const int pendingBefore = scratchManager->pendingProxyCount();
+        Status taskStatus = task->prepareResources(resourceProvider, scratchManager, runtimeDict);
+        if (taskStatus == Status::kDiscard && scratchManager->pendingProxyCount() > pendingBefore) {
+            // Transfer ownership before visitTasks() resets `task`, keeping any raw target proxy
+            // registered in this scope alive until notifyResourcesConsumed() or popScope().
+            scratchManager->deferRelease(std::move(task));
+        }
+        return taskStatus;
     });
     scratchManager->popScope();
     return status;
@@ -53,13 +60,13 @@ Status TaskList::addCommands(Context* context,
                              CommandBuffer* commandBuffer,
                              Task::ReplayTargetData replayData) {
     TRACE_EVENT1("skia.gpu", TRACE_FUNC, "# tasks", fTasks.size());
-    return this->visitTasks([&](Task* task) {
+    return this->visitTasks([&](const sk_sp<Task>& task) {
         return task->addCommands(context, commandBuffer, replayData);
     });
 }
 
 bool TaskList::visitPipelines(const std::function<bool(const GraphicsPipeline*)>& visitor) {
-    Status status = this->visitTasks([&](Task* task) {
+    Status status = this->visitTasks([&](const sk_sp<Task>& task) {
         return task->visitPipelines(visitor) ? Status::kSuccess : Status::kFail;
     });
     // Map back to simple bool (treat kDiscard as true too, no pipelines to visit means all
@@ -69,7 +76,7 @@ bool TaskList::visitPipelines(const std::function<bool(const GraphicsPipeline*)>
 
 bool TaskList::visitProxies(const std::function<bool(const TextureProxy*)>& visitor,
                             bool readsOnly) {
-    Status status = this->visitTasks([&](Task* task) {
+    Status status = this->visitTasks([&](const sk_sp<Task>& task) {
         return task->visitProxies(visitor, readsOnly) ? Status::kSuccess : Status::kFail;
     });
     // Map back to simple bool (treat kDiscard as true too, no pipelines to visit means all

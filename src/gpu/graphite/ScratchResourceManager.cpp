@@ -7,10 +7,14 @@
 
 #include "src/gpu/graphite/ScratchResourceManager.h"
 
+#include "include/private/SkAssert.h"
 #include "src/gpu/graphite/Resource.h"
 #include "src/gpu/graphite/ResourceProvider.h"
+#include "src/gpu/graphite/ResourceTypes.h"
 #include "src/gpu/graphite/Texture.h"
 #include "src/gpu/graphite/TextureProxy.h"
+
+#include <utility>
 
 namespace skgpu::graphite {
 
@@ -35,6 +39,9 @@ ScratchResourceManager::ScratchResourceManager(ResourceProvider* resourceProvide
 ScratchResourceManager::~ScratchResourceManager() {
     SkASSERT(fUnavailable.empty());
     SkASSERT(!fProxyReadCounts->hasPendingReads());
+    SkASSERT(fPendingProxies.empty());
+    SkASSERT(fDeferredReleases.empty());
+    SkASSERT(fScopeDepth == 0);
 }
 
 sk_sp<Texture> ScratchResourceManager::getScratchTexture(SkISize dimensions,
@@ -57,47 +64,82 @@ void ScratchResourceManager::returnTexture(sk_sp<Texture> texture) {
 }
 
 void ScratchResourceManager::pushScope() {
-    // Push a null pointer to mark the beginning of the list of listeners in the next depth
-    fListenerStack.push_back(nullptr);
+    // Push a null pointer to mark the beginning of the list of pending proxies in the next depth
+    fPendingProxies.push_back(nullptr);
+    fScopeDepth++;
 }
 
 void ScratchResourceManager::popScope() {
     // Must have at least the null element to start the scope being popped
-    SkASSERT(!fListenerStack.empty());
+    SkASSERT(!fPendingProxies.empty());
+    SkASSERT(fScopeDepth > 0);
 
     // TODO: Assert that the current sublist is empty (i.e. the back element is a null pointer) but
-    // for now skip over them and leave them un-invoked to keep the unconsumed scratch resources
+    // for now skip over them and leave them unconsumed to keep the unconsumed scratch resources
     // out of the pool so they remain valid in later recordings.
     int n = 0;
-    while (fListenerStack.fromBack(n)) {
+    while (fPendingProxies.fromBack(n)) {
         n++;
     }
-    SkASSERT(n < fListenerStack.size() && fListenerStack.fromBack(n) == nullptr);
-    // Remove all non-null listeners after the most recent null entry AND the null entry
-    fListenerStack.pop_back_n(n + 1);
+    SkASSERT(n < fPendingProxies.size() && fPendingProxies.fromBack(n) == nullptr);
+    // Remove all non-null proxies after the most recent null entry AND the null entry
+    fPendingProxies.pop_back_n(n + 1);
+
+    // Release any deferred objects from this scope now that its raw pointers have been popped.
+    this->releaseDeferredForCurrentScope();
+    fScopeDepth--;
 }
 
 void ScratchResourceManager::notifyResourcesConsumed() {
     // Should only be called inside a scope
-    SkASSERT(!fListenerStack.empty());
+    SkASSERT(!fPendingProxies.empty());
+    SkASSERT(fScopeDepth > 0);
 
     int n = 0;
-    while (PendingUseListener* listener = fListenerStack.fromBack(n)) {
-        listener->onUseCompleted(this);
+    while (const TextureProxy* proxy = fPendingProxies.fromBack(n)) {
+        // Now that the consuming task has completed, decrement the read count of the target proxy.
+        // If the count hits zero, this was the last pending read that needed the proxy's results so
+        // we can return its scratch texture to the pool for reuse.
+        SkASSERT(!proxy->isLazy() && proxy->isInstantiated());
+        SkASSERT(fProxyReadCounts->get(proxy) > 0);
+        if (fProxyReadCounts->decrement(proxy)) {
+            // Targets disallowed from scratch reuse (e.g. copied on the root task list) still
+            // decrement tracked reads here, but use non-scratch textures.
+            if (proxy->isInstantiated() && proxy->texture()->shareable() == Shareable::kScratch) {
+                this->returnTexture(proxy->refTexture());
+            }
+        }
         n++;
     }
-    SkASSERT(n < fListenerStack.size() && fListenerStack.fromBack(n) == nullptr);
-    // Remove all non-null listeners that were just invoked, but do not remove the null entry that
+    SkASSERT(n < fPendingProxies.size() && fPendingProxies.fromBack(n) == nullptr);
+    // Remove all non-null proxies that were just consumed, but do not remove the null entry that
     // marks the start of this scope boundary.
     if (n > 0) {
-        fListenerStack.pop_back_n(n);
+        fPendingProxies.pop_back_n(n);
     }
+
+    // All raw pointers in the current scope have been consumed and popped, so any deferred owners
+    // for this scope can be released immediately.
+    this->releaseDeferredForCurrentScope();
 }
 
-void ScratchResourceManager::markResourceInUse(PendingUseListener* listener) {
-    // Should only be called inside a scope
-    SkASSERT(!fListenerStack.empty());
-    fListenerStack.push_back(listener);
+void ScratchResourceManager::markResourceInUse(const TextureProxy* proxy) {
+    // Should only be called inside a scope with a valid proxy (nullptr marks scope boundaries)
+    SkASSERT(!fPendingProxies.empty());
+    SkASSERT(proxy);
+    fPendingProxies.push_back(proxy);
+}
+
+void ScratchResourceManager::deferRelease(sk_sp<SkRefCnt> object) {
+    SkASSERT(fScopeDepth > 0);
+    SkASSERT(object);
+    fDeferredReleases.push_back({fScopeDepth, std::move(object)});
+}
+
+void ScratchResourceManager::releaseDeferredForCurrentScope() {
+    while (!fDeferredReleases.empty() && fDeferredReleases.back().fScopeDepth == fScopeDepth) {
+        fDeferredReleases.pop_back();
+    }
 }
 
 }  // namespace skgpu::graphite

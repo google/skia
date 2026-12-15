@@ -78,7 +78,7 @@ private:
     // A scratch texture may be reused once its read count drops to zero only if every use in this
     // Recording is a tracked read and the last one releases it; each field records how that fails
     struct Entry {
-        // Tracked reads not yet completed; DrawTask::onUseCompleted returns the texture at zero
+        // Tracked reads not yet completed; notifyResourcesConsumed returns the texture at zero
         int fReadCount = 0;
         // A flushed write has no tracked read after it; releasing at zero would let that write land
         // in a texture already handed to another layer. Cleared by the next increment()
@@ -101,8 +101,8 @@ private:
  * return resources in an optimal manner (for best reuse) and not use them after they've been
  * returned for a later task's use. To help callers manage when they can return resources,
  * the manager maintains a stack that corresponds with the depth-first traversal of the tasks
- * during prepareResources() and provides hooks to register listeners that are invoked when tasks
- * read or sample resources.
+ * during prepareResources() and provides hooks to register pending texture proxy uses that are
+ * completed when tasks read or sample resources.
  *
  * Once all uninstantiated resources are assigned and prepareResources() succeeds, the
  * ScratchResourceManager can be discarded. The reuse within a Recording's task graph is fixed at
@@ -147,55 +147,59 @@ public:
     // uses".
     //
     // Each recursion in the depth-first traversal of the task graph pushes the stack. Going up
-    // pops the stack. A "pending use" allows a task that modifies a resource to register a
-    // listener that is triggered when either its scope is popped off or a consuming task that
-    // reads that resource notifies the ScratchResourceManager (e.g. a RenderPassTask or CopyTask
-    // that sample a scratch texture). Internally, the listeners can decrement a pending read count
-    // or otherwise determine when to call returnResource() without having to be coupled directly to
-    // the consuming tasks.
+    // pops the stack. A "pending use" allows a task that modifies a texture proxy to register that
+    // proxy so its pending read count is decremented when a consuming task reads it (e.g. a
+    // RenderPassTask or CopyTask that samples a scratch texture), returning its scratch texture
+    // to the pool once the count hits zero without coupling producer and consumer tasks directly.
     //
-    // When a task calls notifyResourcesConsumed(), all "pending use" listeners in the current
-    // scope are invoked and removed from the list. This means that tasks must be externally
-    // organized such that only the tasks that prepare the scratch resources for that consuming task
-    // are at the same depth. Intermingling writes to multiple scratch textures before they are
-    // sampled by separate renderpasses would mean that all the scratch textures could be returned
-    // for reuse at the first renderpass. Instead, a TaskList can be used to group the scratch
-    // writes with the renderpass that samples it to introduce a scope in the stack. Alternatively,
-    // if the caller constructs a single list directly to avoid this issue, the extra stack
-    // manipulation can be avoided.
-    class PendingUseListener {
-    public:
-        virtual ~PendingUseListener() {}
+    // When a task calls notifyResourcesConsumed(), all pending proxies in the current scope have
+    // their pending read counts decremented and are removed from the list. This means that tasks
+    // must be externally organized such that only the tasks that prepare the scratch resources for
+    // that consuming task are at the same depth. Intermingling writes to multiple scratch textures
+    // before they are sampled by separate renderpasses would mean that all the scratch textures
+    // could be returned for reuse at the first renderpass. Instead, a TaskList can be used to
+    // group the scratch writes with the renderpass that samples it to introduce a scope in the
+    // stack. Alternatively, if the caller constructs a single list directly to avoid this issue,
+    // the extra stack manipulation can be avoided.
 
-        virtual void onUseCompleted(ScratchResourceManager*) = 0;
-    };
-
-    // Push a new scope onto the stack, preventing previously added pending listeners from being
-    // invoked when a task consumes resources.
+    // Push a new scope onto the stack, preventing previously added pending proxies from being
+    // consumed when a task consumes resources.
     void pushScope();
 
-    // Pop the current scope off the stack. This does not invoke any pending listeners that were
-    // not consumed by a task within the ending scope. This can happen if an offscreen layer is
-    // flushed in a Recording snap() before it's actually been drawn to its target. That final draw
-    // can then happen in a subsequent Recording even. By not invoking the pending listener, it will
-    // not return the scratch resource, correctly keeping it in use across multiple Recordings.
+    // Pop the current scope off the stack. This does not decrement read counts for any pending
+    // proxies that were not consumed by a task within the ending scope. This can happen if an
+    // offscreen layer is flushed in a Recording snap() before it's actually been drawn to its
+    // target. That final draw can then happen in a subsequent Recording even. By not consuming
+    // the pending entry, it will not return the scratch resource, correctly keeping it in use
+    // across multiple Recordings.
     // TODO: Eventually, the above scenario should not happen, but that requires atlasing to not
     // force a flush of every Device. Once that is the case, popScope() can ideally assert that
-    // there are no more pending listeners to invoke (otherwise it means the tasks were linked
+    // there are no more pending proxies remaining (otherwise it means the tasks were linked
     // incorrectly).
     void popScope();
 
-    // Invoked by tasks that sample from or read from resources. All pending listeners that were
-    // marked in the current scope will be invoked.
+    // Invoked by tasks that sample from or read from resources. All pending proxies marked in the
+    // current scope will have their pending read counts decremented, returning any scratch
+    // textures whose count reaches zero.
     void notifyResourcesConsumed();
 
-    // Register a listener that will be invoked on the next call to notifyResourcesConsumed() or
-    // popScope() within the current scope. Registering the same listener multiple times will invoke
-    // it multiple times.
+    // Register a proxy whose pending read count will be decremented on the next call to
+    // notifyResourcesConsumed() within the current scope. Registering the same proxy multiple
+    // times will decrement its read count multiple times.
     //
-    // The ScratchResourceManager does not take ownership of these listeners; they are assumed to
-    // live for as long as the prepareResources() phase of snapping a Recording.
-    void markResourceInUse(PendingUseListener* listener);
+    // ScratchResourceManager does not take ownership of `proxy`; callers (e.g.
+    // TaskList::prepareResources()) must keep the proxy alive (such as via deferRelease()) until
+    // it is consumed or its scope is popped.
+    void markResourceInUse(const TextureProxy* proxy);
+
+    // Returns the current size of the pending proxy stack (including scope sentinels) so callers
+    // can tell whether a task registered any pending proxy in the current scope.
+    int pendingProxyCount() const { return fPendingProxies.size(); }
+
+    // Retain ownership of `object` (e.g. a discarded Task owning a tracked TextureProxy) until
+    // the current scope's pending proxies are consumed by notifyResourcesConsumed() or discarded
+    // by popScope().
+    void deferRelease(sk_sp<SkRefCnt> object);
 
     // Temporary access to the proxy read counts stored in the ScratchResourceManager
     int pendingReadCount(const TextureProxy* proxy) const {
@@ -208,12 +212,9 @@ public:
         return fProxyReadCounts->canInstantiateAsScratch(proxy);
     }
 
-    // Returns true if the read count reached zero; must only be called if it was > 0 previously.
-    bool removePendingRead(const TextureProxy* proxy) {
-        return fProxyReadCounts->decrement(proxy);
-    }
-
 private:
+    void releaseDeferredForCurrentScope();
+
     raw_ptr<ResourceProvider> fResourceProvider;
 
     // ScratchResourceManager holds a pointer to each un-returned scratch resource that it's
@@ -225,9 +226,20 @@ private:
     // declared because it's both a template and an inner type.
     skia_private::THashSet<const Resource*> fUnavailable;
 
+    // Objects (e.g. discarded DrawTasks) whose destruction is deferred until the current scope's
+    // raw TextureProxy pointers are consumed or popped. Stored by scope depth so pushScope() does
+    // not allocate when no tasks discard. Declared before fPendingProxies so fPendingProxies is
+    // destroyed first on teardown.
+    struct DeferredRelease {
+        int fScopeDepth;
+        sk_sp<SkRefCnt> fObject;
+    };
+    skia_private::TArray<DeferredRelease> fDeferredReleases;
+    int fScopeDepth = 0;
+
     // This single list is organized into a stack of sublists by using null pointers to mark the
     // start of a new scope.
-    skia_private::TArray<PendingUseListener*> fListenerStack;
+    skia_private::TArray<const TextureProxy*> fPendingProxies;
 
     std::unique_ptr<ProxyReadCountMap> fProxyReadCounts;
 };

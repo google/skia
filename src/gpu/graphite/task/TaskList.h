@@ -52,7 +52,7 @@ public:
     SK_DUMP_TASKS_CODE(
             void visit(const std::function<void(const Task* task, bool isLast)>& visitor) const;)
 private:
-    template <typename Fn> // (Task*)->Status
+    template <typename Fn> // (sk_sp<Task>&)->Status
     Task::Status visitTasks(Fn);
 
     skia_private::TArray<sk_sp<Task>> fTasks;
