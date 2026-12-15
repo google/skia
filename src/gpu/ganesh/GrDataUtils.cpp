@@ -34,7 +34,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
-#include <functional>
 
 using namespace skia_private;
 

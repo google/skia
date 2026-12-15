@@ -13,8 +13,6 @@
 #include "src/core/SkRasterPipelineOpContexts.h"
 #include "src/core/SkRasterPipelineOpList.h"
 
-#include <functional>
-
 enum class Mode {
     kMultipleImage,  // Transforms multiple images via one pipeline. (skcms doesn't support this.)
     kSingleImage,    // Transforms a single image at a time.
@@ -114,7 +112,7 @@ private:
     uint8_t fSrcPixels[kWidth * kHeight * kBytesPerPixel];
     uint8_t fDstPixels[kWidth * kHeight * kBytesPerPixel];
 
-    std::function<void(size_t, size_t, size_t, size_t)> fConversionPipeline;
+    SkRasterPipeline::CompiledPipeline fConversionPipeline;
 };
 
 class SkcmsTransformBench : public Benchmark {

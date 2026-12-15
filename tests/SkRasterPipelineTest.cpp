@@ -17,8 +17,10 @@
 
 #include <array>
 #include <cmath>
+#include <functional>
 #include <iterator>
 #include <numeric>
+#include <type_traits>
 
 using namespace skia_private;
 
@@ -3504,5 +3506,87 @@ DEF_TEST(SkRasterPipeline_stack_rewind, r) {
 
         REPORTER_ASSERT(r, rgba == 0xffff0000); // Ensure the pipeline worked
         stack.validate(r);
+    }
+}
+
+DEF_TEST(SkRasterPipeline_compile, r) {
+    static_assert(std::is_trivially_copyable_v<SkRasterPipeline::CompiledPipeline>);
+    static_assert(std::is_trivially_destructible_v<SkRasterPipeline::CompiledPipeline>);
+
+    // Default-constructed CompiledPipeline evaluates to false.
+    SkRasterPipeline::CompiledPipeline uncompiled;
+    REPORTER_ASSERT(r, !uncompiled);
+
+    // Compiling an empty pipeline returns a callable no-op that evaluates to true.
+    {
+        SkRasterPipeline_<256> empty;
+        SkRasterPipeline::CompiledPipeline compiledEmpty = empty.compile();
+        REPORTER_ASSERT(r, compiledEmpty);
+        compiledEmpty(0, 0, 17, 3);
+    }
+
+    // Compiling a non-empty pipeline with zero MemoryCtxs (patches == nullptr) executes cleanly.
+    {
+        struct CounterCtx : public SkRasterPipelineContexts::CallbackCtx {
+            int calls = 0;
+        };
+        CounterCtx ctx;
+        ctx.fn = [](SkRasterPipelineContexts::CallbackCtx* base, int) {
+            static_cast<CounterCtx*>(base)->calls++;
+        };
+
+        SkRasterPipeline_<256> p;
+        p.append(SkRasterPipelineOp::callback, &ctx);
+        SkRasterPipeline::CompiledPipeline compiled = p.compile();
+        REPORTER_ASSERT(r, compiled);
+        compiled(0, 0, 1, 1);
+        compiled(0, 0, 1, 1);
+        REPORTER_ASSERT(r, ctx.calls == 2);
+    }
+
+    // Compiled pipeline matches run() across full SIMD chunks and tail pixels, and across
+    // repeated row-by-row invocations.
+    constexpr int kWidth = 23;  // non-multiple of SIMD width to exercise MemoryCtxPatch tails
+    constexpr int kHeight = 3;
+    uint32_t src[kWidth * kHeight];
+    uint32_t dstRun[kWidth * kHeight];
+    uint32_t dstCompiled[kWidth * kHeight];
+    for (int i = 0; i < kWidth * kHeight; ++i) {
+        src[i] = 0x80000000u | (static_cast<uint32_t>((i * 37) & 0xFF) << 16) |
+                 (static_cast<uint32_t>((i * 73) & 0xFF) << 8) |
+                 static_cast<uint32_t>((i * 19) & 0xFF);
+        dstRun[i] = 0xFF204060u;
+        dstCompiled[i] = 0xFF204060u;
+    }
+
+    SkRasterPipelineContexts::MemoryCtx srcCtx = {src, kWidth};
+    SkRasterPipelineContexts::MemoryCtx dstRunCtx = {dstRun, kWidth};
+    SkRasterPipelineContexts::MemoryCtx dstCompiledCtx = {dstCompiled, kWidth};
+
+    SkRasterPipeline_<512> runPipe;
+    runPipe.append(SkRasterPipelineOp::load_8888, &srcCtx);
+    runPipe.append(SkRasterPipelineOp::swap_rb);
+    runPipe.append(SkRasterPipelineOp::srcover_rgba_8888, &dstRunCtx);
+    runPipe.run(0, 0, kWidth, kHeight);
+
+    SkRasterPipeline_<512> compilePipe;
+    compilePipe.append(SkRasterPipelineOp::load_8888, &srcCtx);
+    compilePipe.append(SkRasterPipelineOp::swap_rb);
+    compilePipe.append(SkRasterPipelineOp::srcover_rgba_8888, &dstCompiledCtx);
+    SkRasterPipeline::CompiledPipeline compiled = compilePipe.compile();
+    REPORTER_ASSERT(r, compiled);
+
+    // Invoke row-by-row to exercise repeated calls on the same compiled pipeline and patches.
+    for (int y = 0; y < kHeight; ++y) {
+        compiled(0, y, kWidth, 1);
+    }
+
+    for (int i = 0; i < kWidth * kHeight; ++i) {
+        REPORTER_ASSERT(r,
+                        dstCompiled[i] == dstRun[i],
+                        "mismatch at pixel %d: got 0x%08x expected 0x%08x",
+                        i,
+                        dstCompiled[i],
+                        dstRun[i]);
     }
 }

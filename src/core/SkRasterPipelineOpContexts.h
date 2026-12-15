@@ -58,7 +58,7 @@ struct MemoryCtx {
 // To do all of this, the pipeline creates a MemoryCtxPatch for each unique MemoryCtx referenced by
 // the pipeline.
 struct MemoryCtxInfo {
-    // RAW_PTR_EXCLUSION: Part of MemoryCtxPatch, allocated via makeArray(), destructors aren't run.
+    // RAW_PTR_EXCLUSION: Part of MemoryCtxPatch, allocated in SkArenaAlloc, destructors aren't run.
     RAW_PTR_EXCLUSION MemoryCtx* context;
 
     int bytesPerPixel;
@@ -70,7 +70,7 @@ struct MemoryCtxPatch {
     std::byte scratch[kMaxScratchPerPatch];
 
     MemoryCtxInfo info;
-    // RAW_PTR_EXCLUSION: Allocated via makeArray(), destructors aren't run.
+    // RAW_PTR_EXCLUSION: Allocated in SkArenaAlloc, destructors aren't run.
     RAW_PTR_EXCLUSION void* backup;  // Remembers context->pixels so we can restore it
 };
 

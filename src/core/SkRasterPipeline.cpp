@@ -681,31 +681,36 @@ void SkRasterPipeline::run(size_t x, size_t y, size_t w, size_t h) const {
                    fTailPointer);
 }
 
-std::function<void(size_t, size_t, size_t, size_t)> SkRasterPipeline::compile() const {
+static void empty_pipeline(size_t,
+                           size_t,
+                           size_t,
+                           size_t,
+                           SkRasterPipelineStage*,
+                           SkSpan<SkRasterPipelineContexts::MemoryCtxPatch>,
+                           uint8_t*) {}
+
+SkRasterPipeline::CompiledPipeline SkRasterPipeline::compile() const {
     if (this->empty()) {
-        return [](size_t, size_t, size_t, size_t) {};
+        return CompiledPipeline(&empty_pipeline, nullptr, {}, nullptr);
     }
 
     int stagesNeeded = this->stagesNeeded();
 
-    SkRasterPipelineStage* program = fAlloc->makeArray<SkRasterPipelineStage>(stagesNeeded);
+    SkRasterPipelineStage* program = fAlloc->makeArrayDefault<SkRasterPipelineStage>(stagesNeeded);
 
     size_t numMemoryCtxs = fMemoryCtxInfos.size();
-    SkRasterPipelineContexts::MemoryCtxPatch* patches =
-            fAlloc->makeArray<SkRasterPipelineContexts::MemoryCtxPatch>(numMemoryCtxs);
-    for (size_t i = 0; i < numMemoryCtxs; ++i) {
-        patches[i].info = fMemoryCtxInfos[i];
-        patches[i].backup = nullptr;
-        memset(patches[i].scratch, 0, sizeof(patches[i].scratch));
+    SkRasterPipelineContexts::MemoryCtxPatch* patches = nullptr;
+    if (numMemoryCtxs > 0) {
+        patches = fAlloc->makeArrayDefault<SkRasterPipelineContexts::MemoryCtxPatch>(numMemoryCtxs);
+        for (size_t i = 0; i < numMemoryCtxs; ++i) {
+            patches[i].info = fMemoryCtxInfos[i];
+            patches[i].backup = nullptr;
+            memset(patches[i].scratch, 0, sizeof(patches[i].scratch));
+        }
     }
-    uint8_t* tailPointer = fTailPointer;
 
     auto start_pipeline = this->buildPipeline(program + stagesNeeded);
-    return [=](size_t x, size_t y, size_t w, size_t h) {
-        start_pipeline(x, y, x + w, y + h, program,
-                       {patches, numMemoryCtxs},
-                       tailPointer);
-    };
+    return CompiledPipeline(start_pipeline, program, {patches, numMemoryCtxs}, fTailPointer);
 }
 
 void SkRasterPipeline::addMemoryContext(SkRasterPipelineContexts::MemoryCtx* ctx,

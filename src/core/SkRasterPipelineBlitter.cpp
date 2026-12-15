@@ -44,7 +44,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
-#include <functional>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -133,11 +132,8 @@ private:
     uint64_t fMemsetColor = 0;   // Big enough for largest memsettable dst format, F16.
 
     // Built lazily on first use.
-    std::function<void(size_t, size_t, size_t, size_t)> fBlitRect,
-                                                        fBlitAntiH,
-                                                        fBlitMaskA8,
-                                                        fBlitMaskLCD16,
-                                                        fBlitMask3D;
+    SkRasterPipeline::CompiledPipeline fBlitRect, fBlitAntiH, fBlitMaskA8, fBlitMaskLCD16,
+            fBlitMask3D;
 
     // These values are pointed to by the blit pipelines above,
     // which allows us to adjust them from call to call.
@@ -723,7 +719,7 @@ void SkRasterPipelineBlitter::blitMask(const SkMask& mask, const SkIRect& clip) 
         fBlitMask3D = p.compile();
     }
 
-    std::function<void(size_t,size_t,size_t,size_t)>* blitter = nullptr;
+    SkRasterPipeline::CompiledPipeline* blitter = nullptr;
     switch (mask.fFormat) {
         case SkMask::kA8_Format:    blitter = &fBlitMaskA8;    break;
         case SkMask::kLCD16_Format: blitter = &fBlitMaskLCD16; break;

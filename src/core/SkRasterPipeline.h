@@ -19,7 +19,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 
 class SkMatrix;
 enum class SkRasterPipelineOp;
@@ -91,8 +90,51 @@ public:
     // Runs the pipeline in 2d from (x,y) inclusive to (x+w,y+h) exclusive.
     void run(size_t x, size_t y, size_t w, size_t h) const;
 
-    // Allocates a thunk which amortizes run() setup cost in alloc.
-    std::function<void(size_t, size_t, size_t, size_t)> compile() const;
+    // A lightweight, trivially copyable handle returned by compile(). It points into the
+    // pipeline's SkArenaAlloc and must not outlive it.
+    class CompiledPipeline {
+    public:
+        CompiledPipeline() = default;
+
+        explicit operator bool() const { return fStartPipeline != nullptr; }
+
+        void operator()(size_t x, size_t y, size_t w, size_t h) const {
+            SkASSERT(fStartPipeline);
+            fStartPipeline(
+                    x, y, x + w, y + h, fProgram, SkSpan{fPatches, fNumPatches}, fTailPointer);
+        }
+
+    private:
+        friend class SkRasterPipeline;
+
+        using StartPipelineFn = void (*)(size_t,
+                                         size_t,
+                                         size_t,
+                                         size_t,
+                                         SkRasterPipelineStage* program,
+                                         SkSpan<SkRasterPipelineContexts::MemoryCtxPatch>,
+                                         uint8_t*);
+
+        CompiledPipeline(StartPipelineFn startPipeline,
+                         SkRasterPipelineStage* program,
+                         SkSpan<SkRasterPipelineContexts::MemoryCtxPatch> patches,
+                         uint8_t* tailPointer)
+                : fStartPipeline(startPipeline)
+                , fProgram(program)
+                , fPatches(patches.data())
+                , fTailPointer(tailPointer)
+                , fNumPatches(patches.size()) {}
+
+        StartPipelineFn fStartPipeline = nullptr;
+        // RAW_PTR_EXCLUSION: Points into SkArenaAlloc; keep trivially destructible.
+        RAW_PTR_EXCLUSION SkRasterPipelineStage* fProgram = nullptr;
+        RAW_PTR_EXCLUSION SkRasterPipelineContexts::MemoryCtxPatch* fPatches = nullptr;
+        RAW_PTR_EXCLUSION uint8_t* fTailPointer = nullptr;
+        size_t fNumPatches = 0;
+    };
+
+    // Builds the program in alloc once, amortizing run() setup cost across calls.
+    CompiledPipeline compile() const;
 
     // Callers can inspect the stage list for debugging purposes.
     struct StageList {
@@ -144,10 +186,7 @@ private:
     bool buildLowpPipeline(SkRasterPipelineStage* ip) const;
     void buildHighpPipeline(SkRasterPipelineStage* ip) const;
 
-    using StartPipelineFn = void (*)(size_t, size_t, size_t, size_t,
-                                     SkRasterPipelineStage* program,
-                                     SkSpan<SkRasterPipelineContexts::MemoryCtxPatch>,
-                                     uint8_t*);
+    using StartPipelineFn = CompiledPipeline::StartPipelineFn;
     StartPipelineFn buildPipeline(SkRasterPipelineStage*) const;
 
     void uncheckedAppend(SkRasterPipelineOp, void*);
