@@ -1306,8 +1306,8 @@ DEF_TEST(Triangulator_Crbug1262444, r) {
     int vertexCount;
     bool result = GrAATriangulator::PathToAATriangles(
             path.detach(), GrPathUtils::kDefaultTolerance, clipBounds, &alloc, &vertexCount);
-    REPORTER_ASSERT(r, !result);
-    REPORTER_ASSERT(r, vertexCount == 0);
+    REPORTER_ASSERT(r, result);
+    REPORTER_ASSERT(r, vertexCount > 0);
 }
 
 DEF_TEST(Triangulator_Crbug337080025, r) {
@@ -1415,8 +1415,40 @@ DEF_TEST(Triangulator_Crbug337080025, r) {
     int vertexCount;
     bool result = GrAATriangulator::PathToAATriangles(
             path.detach(), GrPathUtils::kDefaultTolerance, clipBounds, &alloc, &vertexCount);
-    REPORTER_ASSERT(r, !result);
-    REPORTER_ASSERT(r, vertexCount == 0);
+    REPORTER_ASSERT(r, result);
+    REPORTER_ASSERT(r, vertexCount > 0);
+}
+
+// Regression test for b/594831903: float rounding in checkForIntersection() previously snapped an
+// intersection point onto an edge endpoint's primary sweep coordinate while placing it backwards
+// in sweep order, triggering a 1-ULP leapfrog loop until simplify() hit its excessive-visit guard.
+DEF_TEST(Triangulator_Bug594831903, r) {
+    const SkMatrix matrix = SkMatrix::MakeAll(
+            1.21323991f, 0.149032608f, 237.604233f,
+            0.127205864f, 0.803797722f, 70.3884125f,
+            0.0f, 0.0f, 1.0f);
+
+    SkPath path = SkPathBuilder()
+            .moveTo(153.791946f, 281.355591f)
+            .quadTo(143.166992f, 207.571075f, 246.985886f, 291.895386f)
+            .quadTo(285.601685f, 107.600464f, 40.9354477f, 102.087349f)
+            .quadTo(82.1040497f, 222.701614f, 145.973862f, 282.693665f)
+            .quadTo(132.489502f, 151.009674f, 19.68363f, 222.781631f)
+            .quadTo(290.857147f, 236.208191f, 51.0554924f, 89.6794052f)
+            .quadTo(41.7605362f, 169.360245f, 37.7074509f, 149.154846f)
+            .quadTo(45.4344559f, 116.917877f, 38.7563934f, 78.7364044f)
+            .quadTo(22.7834015f, 120.627884f, 292.800507f, 198.140594f)
+            .close()
+            .detach()
+            .makeTransform(matrix);
+
+    SkRect clipBounds = SkRect::MakeWH(512, 512);
+    SimplerVertexAllocator alloc;
+    int vertexCount;
+    bool result = GrAATriangulator::PathToAATriangles(
+            path, GrPathUtils::kDefaultTolerance, clipBounds, &alloc, &vertexCount);
+    REPORTER_ASSERT(r, result);
+    REPORTER_ASSERT(r, vertexCount > 0);
 }
 
 // From b/421959607, fixes regression from b/40577206 (crbug.com/844873 above)
