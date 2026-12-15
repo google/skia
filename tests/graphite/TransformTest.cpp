@@ -24,10 +24,14 @@ DEF_GRAPHITE_TEST(TransformInverseM33Test, reporter, CtsEnforcement::kNever) {
     auto check = [&](const SkM44& m) {
         skgpu::graphite::Transform t{m};
         std::optional<SkMatrix> expected = t.matrix().asM33().invert();
-        std::optional<SkMatrix> actual = t.inverseM33();
-        REPORTER_ASSERT(reporter, actual.has_value() == expected.has_value());
-        for (int i = 0; actual && i < 9; ++i) {
-            REPORTER_ASSERT(reporter, SkScalarNearlyEqual(actual->get(i), expected->get(i)));
+        REPORTER_ASSERT(reporter, t.valid() == expected.has_value());
+        if (!t.valid() || !expected) {
+            // inverseM33() can only be called on a valid Transform
+            return;
+        }
+        SkMatrix actual = t.inverseM33();
+        for (int i = 0; i < 9; ++i) {
+            REPORTER_ASSERT(reporter, SkScalarNearlyEqual(actual.get(i), expected->get(i)));
         }
     };
 
@@ -45,20 +49,21 @@ DEF_GRAPHITE_TEST(TransformInverseM33Test, reporter, CtsEnforcement::kNever) {
                 1e-3f, -2e-3f, 3e-3f, 1.f));                                 // slow path (general)
 
 
-    // The remaining cases must return nullopt, which is asserted directly as well as via check().
-    auto isNullopt = [](const SkM44& m) {
-        return !skgpu::graphite::Transform{m}.inverseM33().has_value();
+    // The remaining cases have no 3x3 inverse, so the Transform must be invalid. This is asserted
+    // directly as well as via check().
+    auto isInvalid = [](const SkM44& m) {
+        return !skgpu::graphite::Transform{m}.valid();
     };
 
     SkM44 rotX90;
     rotX90.setRotateUnitSinCos({1.f, 0.f, 0.f}, 1.f, 0.f);
     check(rotX90);                                                           // i22 == 0
-    REPORTER_ASSERT(reporter, isNullopt(rotX90));
+    REPORTER_ASSERT(reporter, isInvalid(rotX90));
 
     const SkM44 overflow(1e-15f, 1e15f,   0.f, 0.f,
                          0.f,    1e-15f, -1.f, 0.f,
                          0.f,    1.f,     0.f, 0.f,
                          0.f,    0.f,     0.f, 1.f);
     check(overflow);                                                         // overflow to inf
-    REPORTER_ASSERT(reporter, isNullopt(overflow));
+    REPORTER_ASSERT(reporter, isInvalid(overflow));
 }

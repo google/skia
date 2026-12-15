@@ -33,7 +33,6 @@
 #include "src/gpu/graphite/render/CommonDepthStencilSettings.h"
 
 #include <cstdint>
-#include <optional>
 
 namespace skgpu::graphite {
 
@@ -208,7 +207,7 @@ void CoverageMaskRenderStep::writeVertices(DrawWriter* dw,
     SkASSERT(all((maskBounds >= 0.f) & (maskBounds <= 1.f)));
     maskBounds = 65535.f * maskBounds + 0.5f;
 
-    SkMatrix invM = params.transform().inverseM33().value_or(SkMatrix::I()); // device-to-local
+    SkMatrix invM = params.transform().inverseM33(); // device-to-local
     instances.append(1) << drawBounds << skvx::cast<uint16_t>(maskBounds) << deviceOrigin
                         << params.order().depthAsFloat() << ssboIndex
                         << invM.rc(0,0) << invM.rc(1,0) << invM.rc(2,0)   // mat0

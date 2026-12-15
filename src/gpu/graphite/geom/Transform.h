@@ -44,7 +44,7 @@ public:
         // taken when w is less than or near 0, and homogeneous division and perspective-correct
         // interpolation are needed when rendering.
         kPerspective,
-        // The matrix is not invertible or not finite, so should not be used to draw.
+        // The 4x4 and/or 3x3 matrix is not invertible or not finite, so should not be used to draw.
         kInvalid,
     };
 
@@ -75,9 +75,7 @@ public:
         }
     }
 
-    static inline Transform Inverse(const Transform& t) {
-        return Transform(t.fInvM, t.fM, t.fType, 1.f / t.fMaxScaleFactor, 1.f / t.fMinScaleFactor);
-    }
+    static Transform Inverse(const Transform& t);
 
     Transform& operator=(const Transform& t) = default;
 
@@ -91,7 +89,7 @@ public:
 
     const SkM44& matrix() const { return fM; }
     const SkM44& inverse() const { return fInvM; }
-    std::optional<SkMatrix> inverseM33() const;
+    SkMatrix inverseM33() const;
 
     Type type() const { return fType; }
     bool valid() const { return fType != Type::kInvalid; }
@@ -143,18 +141,6 @@ public:
         return Transform(fM * t);
     }
 
-    // Returns a transform equal to (this * t^-1)
-    Transform concatInverse(const Transform& t) const {
-        SkASSERT(this->valid());
-        return Transform(fM * t.fInvM);
-    }
-    Transform concatInverse(const SkM44& t) const {
-        SkASSERT(this->valid());
-        // Saves a multiply compared to inverting just 't' and calculating both fM*t^-1 and t*fInvM
-        // (t * this^-1)^-1 = this * t^-1
-        return Inverse(Transform(t * fInvM));
-    }
-
 private:
     // Used for static factories that have known properties
     constexpr Transform(const SkM44& m, const SkM44& invM, Type type,
@@ -164,6 +150,9 @@ private:
             , fType(type)
             , fMinScaleFactor(minScale)
             , fMaxScaleFactor(maxScale) {}
+
+    std::optional<SkMatrix> computeInverseM33() const;
+    void computeAndSetInverseM44();
 
     SkM44 fM;
     SkM44 fInvM; // M^-1

@@ -197,6 +197,9 @@ bool intersect_shape(const Transform& otherToDevice, const Shape& otherShape,
         // (which may not occur in a common scenario but is harmless). Inverse() is mostly
         // shuffling bytes around, not recomputing the inverse.
         storage = Transform::Inverse(otherToDevice);
+        // Inverse() can invalidate a transform, but not here since otherToDevice's type is
+        // <= kRectStaysRect.
+        SkASSERT(storage.valid());
         localToOther = &storage;
     } else {
         // Calculate (otherToDevice)^-1*localToDevice and see if the relative transform is

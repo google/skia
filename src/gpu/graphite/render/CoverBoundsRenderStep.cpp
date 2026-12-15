@@ -25,8 +25,6 @@
 #include "src/gpu/graphite/layout/PipelineData.h"
 #include "src/gpu/graphite/render/CommonDepthStencilSettings.h"
 
-#include <optional>
-
 namespace skgpu::graphite {
 
 CoverBoundsRenderStep::CoverBoundsRenderStep(Layout layout,
@@ -90,7 +88,7 @@ void CoverBoundsRenderStep::writeVertices(DrawWriter* writer,
         // coordinates.
         bounds = skvx::shuffle</*R*/2, /*B*/3, /*L*/0, /*T*/1>(
                 skvx::cast<float>(skvx::int4::Load(&params.scissor())));
-        m = params.transform().inverseM33().value_or(SkMatrix::I());
+        m = params.transform().inverseM33();
     } else {
         // If there's a stroke style, the bounding box needs to increase by the stroke radius.
         // This is not necessary for inverted fills since that maximally covers the clip.

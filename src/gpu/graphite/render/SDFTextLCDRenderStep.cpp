@@ -9,7 +9,6 @@
 
 #include "include/core/SkColor.h"
 #include "include/core/SkM44.h"
-#include "include/core/SkMatrix.h"
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkSamplingOptions.h"
 #include "include/core/SkSize.h"
@@ -41,8 +40,6 @@
 #include "src/text/gpu/DistanceFieldAdjustTable.h"
 #include "src/text/gpu/SubRunContainer.h"
 #include "src/text/gpu/VertexFiller.h"
-
-#include <optional>
 
 namespace skgpu::graphite {
 
@@ -189,7 +186,7 @@ void SDFTextLCDRenderStep::writeUniformsAndTextures(const DrawParams& params,
     // TODO(b/307766179): Similarly, we should discard the device-to-local matrix uniform value (and
     // just set identity) if the paint doesn't actually require local coords.
     gatherer->write(subRunData.maskToDevice());
-    gatherer->write(params.transform().inverseM33().value_or(SkMatrix::I())); // device-to-local
+    gatherer->write(params.transform().inverseM33()); // device-to-local
     SkV2 atlasDimensionsInverse = {1.f/proxies[0]->dimensions().width(),
                                    1.f/proxies[0]->dimensions().height()};
     gatherer->write(atlasDimensionsInverse);

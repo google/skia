@@ -106,44 +106,63 @@ std::pair<float, float> sort_scale(float sx, float sy) {
 } // anonymous namespace
 
 Transform::Transform(const SkM44& m) : fM(m) {
+    this->computeAndSetInverseM44();
+    if (!this->valid()) {
+        return;
+    }
+    if (!this->computeInverseM33().has_value()) {
+        fType = Type::kInvalid;
+    }
+}
+
+Transform Transform::Inverse(const Transform& t) {
+    Transform inverse(t.fInvM, t.fM, t.fType, 1.f / t.fMaxScaleFactor, 1.f / t.fMinScaleFactor);
+    if (inverse.valid() && !inverse.computeInverseM33().has_value()) {
+        // t.fInvM.asM33() is not necessarily the inverse of t.fM.asM33()
+        inverse.fType = Type::kInvalid;
+    }
+    return inverse;
+}
+
+void Transform::computeAndSetInverseM44() {
     static constexpr SkV4 kNoPerspective = {0.f, 0.f, 0.f, 1.f};
     static constexpr SkV4 kNoZ           = {0.f, 0.f, 1.f, 0.f};
-    if (m.row(3) != kNoPerspective) {
+    if (fM.row(3) != kNoPerspective) {
         // Perspective matrices will have per-location scale factors calculated, so cached scale
         // factors will not be used.
-        if (m.invert(&fInvM)) {
+        if (fM.invert(&fInvM)) {
             fType = Type::kPerspective;
         } else {
             fType = Type::kInvalid;
         }
         return;
-    } else if (m.col(2) != kNoZ || m.row(2) != kNoZ) {
+    } else if (fM.col(2) != kNoZ || fM.row(2) != kNoZ) {
         // Orthographic matrices are lumped into the kAffine type although we use SkM44::invert()
         // instead of taking short cuts.
-        if (m.invert(&fInvM)) {
+        if (fM.invert(&fInvM)) {
             fType = Type::kAffine;
             // These scale factors are valid for the case where Z=0, which is the case for all
             // local geometry that's drawn.
-            std::tie(fMinScaleFactor, fMaxScaleFactor) = compute_svd(m.rc(0,0), m.rc(0,1),
-                                                                     m.rc(1,0), m.rc(1,1));
+            std::tie(fMinScaleFactor, fMaxScaleFactor) = compute_svd(fM.rc(0,0), fM.rc(0,1),
+                                                                     fM.rc(1,0), fM.rc(1,1));
         } else {
             fType = Type::kInvalid;
         }
         return;
     }
 
-    //                                              [sx kx 0 tx]
-    // At this point, we know that m is of the form [ky sy 0 ty]
-    //                                              [0  0  1 0 ]
-    //                                              [0  0  0 1 ]
+    //                                               [sx kx 0 tx]
+    // At this point, we know that fM is of the form [ky sy 0 ty]
+    //                                               [0  0  1 0 ]
+    //                                               [0  0  0 1 ]
     // Other than kIdentity, none of the types depend on (tx, ty). The remaining types are
     // identified by considering the upper 2x2 (tx and ty are still used to compute the inverse).
-    const float sx = m.rc(0, 0);
-    const float sy = m.rc(1, 1);
-    const float kx = m.rc(0, 1);
-    const float ky = m.rc(1, 0);
-    const float tx = m.rc(0, 3);
-    const float ty = m.rc(1, 3);
+    const float sx = fM.rc(0, 0);
+    const float sy = fM.rc(1, 1);
+    const float kx = fM.rc(0, 1);
+    const float ky = fM.rc(1, 0);
+    const float tx = fM.rc(0, 3);
+    const float ty = fM.rc(1, 3);
     if (kx == 0.f && ky == 0.f) {
         // 2x2 is a diagonal matrix
         if (sx == 0.f || sy == 0.f) {
@@ -197,7 +216,13 @@ Transform::Transform(const SkM44& m) : fM(m) {
     }
 }
 
-std::optional<SkMatrix> Transform::inverseM33() const {
+SkMatrix Transform::inverseM33() const {
+    auto result = this->computeInverseM33();
+    SkASSERT_RELEASE(result.has_value());
+    return result.value();
+}
+
+std::optional<SkMatrix> Transform::computeInverseM33() const {
     SkASSERT(this->valid());
 
     // We can do a fast 3x3 inverse calculation using the cached 4x4 inverse
