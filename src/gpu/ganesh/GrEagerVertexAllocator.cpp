@@ -52,9 +52,13 @@ void* GrCpuVertexAllocator::lock(size_t stride, int eagerCount) {
 void GrCpuVertexAllocator::unlock(int actualCount) {
     SkASSERT(fLockStride && fVertices && !fVertexData);
 
-    fVertices.reset(sk_realloc_throw(fVertices.release(), actualCount * fLockStride));
-
-    fVertexData = GrThreadSafeCache::MakeVertexData(fVertices.release(), actualCount, fLockStride);
+    if (actualCount > 0) {
+        fVertices.reset(sk_realloc_throw(fVertices.release(), actualCount * fLockStride));
+        fVertexData =
+                GrThreadSafeCache::MakeVertexData(fVertices.release(), actualCount, fLockStride);
+    } else {
+        fVertices.reset();
+    }
 
     fLockStride = 0;
 }

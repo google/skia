@@ -757,32 +757,33 @@ bool DefaultPathRenderer::internalDrawPath(skgpu::ganesh::SurfaceDrawContext* sd
     GetPathDevBounds(path, sdc->asRenderTargetProxy()->backingStoreDimensions(),
                      viewMatrix, &devBounds);
 
+    SkRect coverBounds = SkRect::MakeEmpty();
+    SkMatrix coverLocalMatrix = SkMatrix::I();
+    if (lastPassIsBounds) {
+        if (reverse) {
+            // draw over the dev bounds (which will be the whole dst surface for inv fill).
+            coverBounds = devBounds;
+            SkMatrix vmi;
+            // mapRect through persp matrix may not be correct
+            if (!viewMatrix.hasPerspective() && viewMatrix.invert(&vmi)) {
+                vmi.mapRect(&coverBounds);
+            } else if (!viewMatrix.invert(&coverLocalMatrix)) {
+                return false;
+            }
+        } else {
+            coverBounds = path.getBounds();
+        }
+    }
+
     for (int p = 0; p < passCount; ++p) {
         if (lastPassIsBounds && (p == passCount-1)) {
-            SkRect bounds;
-            SkMatrix localMatrix = SkMatrix::I();
-            if (reverse) {
-                // draw over the dev bounds (which will be the whole dst surface for inv fill).
-                bounds = devBounds;
-                SkMatrix vmi;
-                // mapRect through persp matrix may not be correct
-                if (!viewMatrix.hasPerspective() && viewMatrix.invert(&vmi)) {
-                    vmi.mapRect(&bounds);
-                } else {
-                    if (!viewMatrix.invert(&localMatrix)) {
-                        return false;
-                    }
-                }
-            } else {
-                bounds = path.getBounds();
-            }
             const SkMatrix& viewM = (reverse && viewMatrix.hasPerspective()) ? SkMatrix::I() :
                                                                                viewMatrix;
             // This is a non-coverage aa rect op since we assert aaType != kCoverage at the start
             assert_alive(paint);
             sdc->stencilRect(clip, passes[p], std::move(paint),
-                             GrAA(aaType == GrAAType::kMSAA), viewM, bounds,
-                             &localMatrix);
+                             GrAA(aaType == GrAAType::kMSAA), viewM, coverBounds,
+                             &coverLocalMatrix);
         } else {
             bool stencilPass = stencilOnly || passCount > 1;
             GrOp::Owner op;
