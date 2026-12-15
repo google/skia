@@ -18,3 +18,8 @@ fmalita@google.com #{LAST_RESORT_SUGGESTION}
 hcm@google.com #{LAST_RESORT_SUGGESTION}
 michaelludwig@google.com #{LAST_RESORT_SUGGESTION}
 robertphillips@google.com #{LAST_RESORT_SUGGESTION}
+
+# Android Gardener OWNERS (given owner permissions to manage rolls and reverts for Android)
+sarahrust@google.com #{LAST_RESORT_SUGGESTION}
+jlavrova@google.com #{LAST_RESORT_SUGGESTION}
+alexisdavidc@google.com #{LAST_RESORT_SUGGESTION}
