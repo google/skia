@@ -179,7 +179,7 @@
       "remote": "https://chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Headers"
     },
     {
-      "commit": "ad76d00a5cfe8591de539b85490b8b1fed1e48e9",
+      "commit": "45f2b8cea92c76604e009a74691aba16ba9035f2",
       "name": "spirv_tools",
       "remote": "https://chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Tools"
     },
