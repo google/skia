@@ -18,12 +18,15 @@
 #include "src/core/SkPointPriv.h"
 #include "src/core/SkRRectPriv.h"
 #include "src/core/SkRandom.h"
+#include "src/core/SkRectPriv.h"
 #include "tests/Test.h"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 
 static void test_tricky_radii(skiatest::Reporter* reporter) {
     {
@@ -1818,25 +1821,40 @@ DEF_TEST(RRect_b561770646_part2, r) {
 }
 
 DEF_TEST(RRect_b573245889, r) {
-    // When minCoord < 0 < maxCoord with nearly equal magnitudes (e.g. fLeft = -(2^E - ulp),
-    // fRight = 2^E), HalfWidth rounds up to fRight.
+    // When minCoord < 0 < maxCoord with nearly equal magnitudes (fLeft = -(2^E - ulp),
+    // fRight = 2^E), float width() rounds up to 2^(E+1) so halfW = width() / 2.0f == 2^E == fRight.
+    // Although halfW + halfW == width() in float, adding/subtracting from opposite-sign bounds
+    // suffers catastrophic cancellation: fLeft + halfW (+ulp) > fRight - halfW (0.0f), crossing
+    // the left and right corner tangent points.
     for (int exp : {13, 20, 60, 100}) {
         const float right = std::scalbn(1.0f, exp);
         const float left = -std::nextafter(right, 0.0f);
         const SkRect rect = SkRect::MakeLTRB(left, 0.0f, right, 100.0f);
+        const float halfW = rect.width() / 2.0f;
+
+        // Raw upward-rounded halfW radii cross at the midpoint and must be rejected as invalid.
+        const SkVector overlapping[4] = {{halfW, 10}, {halfW, 10}, {halfW, 10}, {halfW, 10}};
+        REPORTER_ASSERT(r, !SkRRectPriv::AreRectAndRadiiValid(rect, overlapping));
+
+        // RRect constructors must step the horizontal radius down by 1 ULP so the resulting RRect
+        // satisfies both isValid() and ordered corner tangent points (fLeft + rUL <= fRight - rUR).
+        auto cornersOrderedX = [&](const SkRRect& rr) {
+            return rr.isValid() &&
+                   rect.fLeft + rr.radii(SkRRect::kUpperLeft_Corner).fX <=
+                           rect.fRight - rr.radii(SkRRect::kUpperRight_Corner).fX;
+        };
 
         SkRRect oval = SkRRect::MakeOval(rect);
-        REPORTER_ASSERT(r, oval.isValid());
-        REPORTER_ASSERT(r, oval.isOval());
+        REPORTER_ASSERT(r, cornersOrderedX(oval) && oval.isOval());
 
-        const float halfW = rect.width() / 2.0f;
         SkRRect simple = SkRRect::MakeRectXY(rect, halfW, 10.0f);
-        REPORTER_ASSERT(r, simple.isValid());
+        REPORTER_ASSERT(r, cornersOrderedX(simple));
 
         SkRRect ninePatch;
         ninePatch.setNinePatch(rect, halfW, 10.0f, halfW, 20.0f);
-        REPORTER_ASSERT(r, ninePatch.isValid());
+        REPORTER_ASSERT(r, cornersOrderedX(ninePatch));
 
+        // Round-tripping through SkPath must preserve oval/RRect classification and validity.
         SkPath ovalPath = SkPath::RRect(oval);
         REPORTER_ASSERT(r, ovalPath.isOval(nullptr));
 
@@ -1928,6 +1946,64 @@ DEF_TEST(RRect_scaleRadii_strict_isValid, r) {
         SkRRect offsetNinePatch = ninePatch.makeOffset(4.0f, 0.0f);
         REPORTER_ASSERT(r, offsetNinePatch.isValid());
         REPORTER_ASSERT(r, !offsetNinePatch.isRect());
+    }
+
+    // 4. Half-span rounding (normal and subnormal) and huge rects whose span or radius sum
+    //    overflows float to +inf.
+    {
+        // Normal floats where ((double)fRight - (double)fLeft) * 0.5 rounds up when cast to float
+        // even though float 2 * rad <= width(): HalfWidth must not exceed the exact half-span, and
+        // MakeOval's radii must round-trip through setRectRadii without losing kOval_Type.
+        const SkRect normalRoundUp = SkRect::MakeLTRB(0.1f, 0.0f, 0.4f, 1.0f);
+        const double exactHalfW =
+                ((double)normalRoundUp.fRight - (double)normalRoundUp.fLeft) * 0.5;
+        REPORTER_ASSERT(r, (double)SkRectPriv::HalfWidth(normalRoundUp) <= exactHalfW);
+        const SkRRect normalOval = SkRRect::MakeOval(normalRoundUp);
+        const SkVector ovalRadii[4] = {
+                normalOval.getSimpleRadii(),
+                normalOval.getSimpleRadii(),
+                normalOval.getSimpleRadii(),
+                normalOval.getSimpleRadii(),
+        };
+        SkRRect roundTrippedOval;
+        roundTrippedOval.setRectRadii(normalRoundUp, ovalRadii);
+        REPORTER_ASSERT(r, roundTrippedOval.isValid() && roundTrippedOval.isOval());
+
+        // A span of 3 * denorm_min has exact half-span 1.5 * denorm_min; float round-to-even would
+        // round up to 2 * denorm_min, whose doubled sum (4 * denorm_min) exceeds the span. MakeOval
+        // must round the radius down to 1 * denorm_min so the oval remains valid.
+        constexpr float kMinSubnormal = std::numeric_limits<float>::denorm_min();
+        SkRRect rrSubnormal =
+                SkRRect::MakeOval(SkRect::MakeWH(3 * kMinSubnormal, 3 * kMinSubnormal));
+        REPORTER_ASSERT(r, rrSubnormal.isValid() && rrSubnormal.isOval());
+
+        // Companion boundary check: 1 * denorm_min has exact half-span 0.5 * denorm_min, which
+        // underflows to 0.0f in float; MakeOval must not step 0.0f negative and must devolve
+        // cleanly to kRect_Type.
+        SkRRect rrMinSubnormal =
+                SkRRect::MakeOval(SkRect::MakeWH(kMinSubnormal, 3 * kMinSubnormal));
+        REPORTER_ASSERT(r, rrMinSubnormal.isValid() && rrMinSubnormal.isRect());
+
+        // Huge rect whose width (2 * SK_ScalarMax) overflows float to +inf.
+        const SkRect hugeWidthRect = SkRect::MakeLTRB(-SK_ScalarMax, -100.0f, SK_ScalarMax, 100.0f);
+
+        // Two horizontal radii of 0.75 * SK_ScalarMax fit within the exact 2 * SK_ScalarMax width
+        // even though their float sum overflows to +inf; setRectRadii must preserve both radii
+        // unchanged without spurious scaling or ULP step-downs.
+        const float threeQuarterMax = 0.75f * SK_ScalarMax;
+        const SkVector largeRadii[4] = {
+                {threeQuarterMax, 10.0f}, {threeQuarterMax, 20.0f}, {0.0f, 0.0f}, {0.0f, 0.0f}};
+        SkRRect rrLargeRadii;
+        rrLargeRadii.setRectRadii(hugeWidthRect, largeRadii);
+        REPORTER_ASSERT(r, rrLargeRadii.isValid());
+        REPORTER_ASSERT(r, rrLargeRadii.radii(SkRRect::kUpperLeft_Corner).fX == threeQuarterMax);
+        REPORTER_ASSERT(r, rrLargeRadii.radii(SkRRect::kUpperRight_Corner).fX == threeQuarterMax);
+
+        // Here height (200 < 2 * 200) requires scaling by 0.5 while width() and 2 * xRad (4e38f)
+        // both overflow float to +inf; MakeRectXY must still scale cleanly to a valid simple RRect
+        // rather than producing NaN from +inf / +inf.
+        SkRRect rrHugeSimple = SkRRect::MakeRectXY(hugeWidthRect, 2e38f, 200.0f);
+        REPORTER_ASSERT(r, rrHugeSimple.isValid() && rrHugeSimple.isSimple());
     }
 }
 

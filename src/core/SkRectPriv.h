@@ -12,6 +12,8 @@
 #include "src/core/SkMathPriv.h"
 #include "src/core/SkVx.h"
 
+#include <cmath>
+
 class SkM44;
 class SkMatrix;
 
@@ -72,13 +74,13 @@ public:
                SkFitsInFixed(r.fRight) && SkFitsInFixed(r.fBottom);
     }
 
-    // Returns r.width()/2 but divides first to avoid width() overflowing.
-    static constexpr float HalfWidth(const SkRect& r) {
-        return sk_float_midpoint(-r.fLeft, r.fRight);
+    // Returns r.width()/2 without overflowing, rounded so it never exceeds half the span.
+    static float HalfWidth(const SkRect& r) {
+        return HalfSpan(r.fLeft, r.fRight);
     }
-    // Returns r.height()/2 but divides first to avoid height() overflowing.
-    static constexpr float HalfHeight(const SkRect& r) {
-        return sk_float_midpoint(-r.fTop, r.fBottom);
+    // Returns r.height()/2 without overflowing, rounded so it never exceeds half the span.
+    static float HalfHeight(const SkRect& r) {
+        return HalfSpan(r.fTop, r.fBottom);
     }
 
     // Evaluate A-B. If the difference shape cannot be represented as a rectangle then false is
@@ -126,6 +128,19 @@ public:
     //
     // Returns src.intersect(dst) if they do actually intersect.
     static SkIRect ClosestDisjointEdge(const SkIRect& src, const SkIRect& dst);
+
+private:
+    // Computes (hi - lo) / 2 in double precision to avoid float overflow, then steps positive
+    // results down by 1 ULP if casting to float rounded up past the exact half-span (leaving 0 or
+    // negative spans unchanged).
+    static float HalfSpan(float lo, float hi) {
+        const double exact = ((double)hi - (double)lo) * 0.5;
+        float rad = (float)exact;
+        if (rad > 0.0f && (double)rad > exact) {
+            rad = std::nextafter(rad, 0.0f);
+        }
+        return rad;
+    }
 };
 
 

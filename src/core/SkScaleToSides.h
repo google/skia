@@ -42,7 +42,7 @@ public:
             *a = nextafterf(maxCoord - minCoord, 0.0f);
         }
 
-        if (*a + *b > limit) {
+        if ((double)*a + (double)*b > limit) {
             float* minRadius = a;
             float* maxRadius = b;
 
@@ -63,7 +63,7 @@ public:
             // Reduce newMaxRadius an ulp at a time until it fits. This usually never happens,
             // but if it does it could be 1 or 2 times. In certain pathological cases it could be
             // more. Max iterations seen so far is 17.
-            while (newMaxRadius + newMinRadius > limit && newMaxRadius > 0.0f) {
+            while ((double)newMaxRadius + (double)newMinRadius > limit && newMaxRadius > 0.0f) {
                 newMaxRadius = nextafterf(newMaxRadius, 0.0f);
             }
             *maxRadius = newMaxRadius;
@@ -72,10 +72,10 @@ public:
         SkASSERTF(*a >= 0.0f && *b >= 0.0f, "a: %g, b: %g, limit: %g, scale: %g", *a, *b, limit,
                   scale);
 
-        SkASSERTF(*a + *b <= limit,
+        SkASSERTF((double)*a + (double)*b <= limit,
                   "\nlimit: %.17f, sum: %.17f, a: %.10f, b: %.10f, scale: %.20f",
                   limit,
-                  *a + *b,
+                  (double)*a + (double)*b,
                   *a,
                   *b,
                   scale);
