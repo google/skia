@@ -2030,6 +2030,9 @@ void SurfaceDrawContext::addDrawOp(const GrClip* clip,
     }
 
     auto opsTask = this->getOpsTask();
+    // Ops that allocate from this->arenaAlloc() rely on the target OpsTask owning the same
+    // GrArenas instance as the render target proxy.
+    SkASSERT(opsTask->fArenas.get() == this->asRenderTargetProxy()->peekArenas());
     if (willAddFn) {
         willAddFn(op.get(), opsTask->uniqueID());
     }

@@ -99,6 +99,7 @@ private:
 
     skia_private::UniqueVoidPtr fVertices;
     size_t fLockStride = 0;
+    int fLockCount = 0;
 };
 
 #endif
