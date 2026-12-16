@@ -625,6 +625,27 @@
     "name": "Build-Ubuntu24.04-EMCC-wasm-Release-StandaloneWasm"
   },
   {
+    "name": "Build-Ubuntu24.04-GCC-x86-Debug-Docker"
+  },
+  {
+    "name": "Build-Ubuntu24.04-GCC-x86-Release-Docker"
+  },
+  {
+    "name": "Build-Ubuntu24.04-GCC-x86_64-Debug-Docker"
+  },
+  {
+    "name": "Build-Ubuntu24.04-GCC-x86_64-Debug-Docker_NoGPU"
+  },
+  {
+    "name": "Build-Ubuntu24.04-GCC-x86_64-Release-Docker"
+  },
+  {
+    "name": "Build-Ubuntu24.04-GCC-x86_64-Release-Docker_NoGPU"
+  },
+  {
+    "name": "Build-Ubuntu24.04-GCC-x86_64-Release-Docker_Shared"
+  },
+  {
     "name": "Build-Ubuntu26.04-Clang-x86_64-Debug-Graphite_Dawn_Vulkan"
   },
   {

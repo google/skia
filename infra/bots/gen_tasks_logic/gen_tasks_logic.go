@@ -896,7 +896,7 @@ func (b *TaskBuilder) defaultSwarmDimensions() {
 		if !ok {
 			log.Fatalf("Entry %q not found in OS mapping.", os)
 		}
-		if os == "Debian11" && b.ExtraConfig("Docker") {
+		if (os == "Debian11" || os == "Ubuntu24.04") && b.ExtraConfig("Docker") {
 			d["os"] = DEFAULT_OS_LINUX_GCE
 			d["gce"] = "1"
 		}

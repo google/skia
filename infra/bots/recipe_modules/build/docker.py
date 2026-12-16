@@ -13,6 +13,12 @@ IMAGES = {
     'gcc-debian11-x86': (
         'gcr.io/skia-public/gcc-debian11-x86@sha256:'
         'eb30682887c4c74c95f769aacab8a1a170eb561536ded87f0914f88b7243ba23'),
+    'gcc-ubuntu24': (
+        'gcr.io/skia-public/gcc-ubuntu24@sha256:'
+        '511cb477a74b5730dbfb53251e2ef372134285fde42f6ca6672529d78c9cb1a2'),
+    'gcc-ubuntu24-x86': (
+        'gcr.io/skia-public/gcc-ubuntu24-x86@sha256:'
+        'd860986000578a5113bacf65216732329cab78806458e22c23e4a615196eea74'),
     'gcc-ubuntu18': (
         'gcr.io/skia-public/clang-ubuntu18@sha256:'
         'c46fdae57032646419baf125310c94363b5cb0e722ffcc63686468f485608aaa'),
@@ -35,6 +41,11 @@ def compile_fn(api, checkout_root, out_dir):
       image_name = 'gcc-debian11'
     elif target_arch == 'x86':
       image_name = 'gcc-debian11-x86'
+  elif os == 'Ubuntu24.04' and compiler == 'GCC':
+    if target_arch == 'x86_64':
+      image_name = 'gcc-ubuntu24'
+    elif target_arch == 'x86':
+      image_name = 'gcc-ubuntu24-x86'
 
   if not image_name:
     raise Exception('Not implemented: ' + api.vars.builder_name)
