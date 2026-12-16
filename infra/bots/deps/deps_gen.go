@@ -254,7 +254,7 @@ var deps = deps_parser.DepsEntries{
 	},
 	"swiftshader.googlesource.com/SwiftShader": {
 		Id:      "swiftshader.googlesource.com/SwiftShader",
-		Version: "ce213cb826e57d01b8d93954052473689763d9bd",
+		Version: "f004bd69ef474cdfebe9a61ebffab4d1d906de93",
 		Path:    "third_party/externals/swiftshader",
 	},
 }
