@@ -21,7 +21,7 @@
 #include "src/gpu/ganesh/tessellate/GrTessellationShader.h"
 #include "src/gpu/ganesh/tessellate/StrokeTessellator.h"
 #include "src/gpu/tessellate/Tessellation.h"
-#include "src/partition_alloc/raw_ptr.h"
+#include "src/partition_alloc/raw_ptr_exclusion.h"
 
 class GrAppliedClip;
 class GrDstProxyView;
@@ -90,7 +90,8 @@ private:
     const SkMatrix fViewMatrix;
     PatchAttribs fPatchAttribs = PatchAttribs::kNone;
     PathStrokeList fPathStrokeList;
-    raw_ptr<raw_ptr<PathStrokeList>> fPathStrokeTail = &fPathStrokeList.fNext;
+    // RAW_PTR_EXCLUSION: Performance: hot per-stroke list (10-15% on hairline/dash/MotionMark).
+    RAW_PTR_EXCLUSION PathStrokeList** fPathStrokeTail = &fPathStrokeList.fNext;
     int fTotalCombinedVerbCnt = 0;
     GrProcessorSet fProcessors;
     bool fNeedsStencil;
