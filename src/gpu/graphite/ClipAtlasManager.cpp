@@ -19,7 +19,6 @@
 #include "include/private/SkOnlyStackAllocatable.h"
 #include "include/private/SkTArray.h"
 #include "src/core/SkAutoPixmapStorage.h"
-#include "src/gpu/Token.h"
 #include "src/gpu/graphite/Caps.h"
 #include "src/gpu/graphite/ProxyCache.h"
 #include "src/gpu/graphite/RasterPathUtils.h"
@@ -101,9 +100,7 @@ void render_elements(RasterMaskHelper* helper, const ClipStack::ElementList& ele
 sk_sp<TextureProxy> ClipAtlasManager::findOrCreateEntry(uint32_t stackRecordID,
                                                         const ClipStack::ElementList* elementList,
                                                         SkIRect maskDeviceBounds,
-                                                        SkIPoint* outPos,
-                                                        ClipAtlasPlotPin* outPin) {
-    SkASSERT(outPin && !outPin->isPinned());
+                                                        SkIPoint* outPos) {
     // For the ClipAtlas cache, we don't include the bounds in the key
     skgpu::UniqueKey maskKey;
     bool usesPathKey;
@@ -117,11 +114,11 @@ sk_sp<TextureProxy> ClipAtlasManager::findOrCreateEntry(uint32_t stackRecordID,
 
     sk_sp<TextureProxy> atlasProxy;
     if (usesPathKey) {
-        atlasProxy = fPathKeyAtlasMgr.findOrCreateEntry(
-                fRecorder, maskKey, elementList, maskDeviceBounds, keyBounds, outPos, outPin);
+        atlasProxy = fPathKeyAtlasMgr.findOrCreateEntry(fRecorder, maskKey, elementList,
+                                                        maskDeviceBounds, keyBounds, outPos);
     } else {
-        atlasProxy = fSaveRecordKeyAtlasMgr.findOrCreateEntry(
-                fRecorder, maskKey, elementList, maskDeviceBounds, keyBounds, outPos, outPin);
+        atlasProxy = fSaveRecordKeyAtlasMgr.findOrCreateEntry(fRecorder, maskKey, elementList,
+                                                              maskDeviceBounds, keyBounds, outPos);
     }
     if (atlasProxy) {
         return atlasProxy;
@@ -172,11 +169,6 @@ void ClipAtlasManager::freeGpuResources() {
     fSaveRecordKeyAtlasMgr.freeGpuResources(fRecorder);
 }
 
-void ClipAtlasManager::refreshPinnedPlots() {
-    fPathKeyAtlasMgr.refreshPinnedPlots(fRecorder);
-    fSaveRecordKeyAtlasMgr.refreshPinnedPlots(fRecorder);
-}
-
 void ClipAtlasManager::evictAtlases() {
     fPathKeyAtlasMgr.evictAll();
     fSaveRecordKeyAtlasMgr.evictAll();
@@ -208,14 +200,12 @@ ClipAtlasManager::DrawAtlasMgr::DrawAtlasMgr(size_t width, size_t height,
 }
 
 sk_sp<TextureProxy> ClipAtlasManager::DrawAtlasMgr::findOrCreateEntry(
-        Recorder* recorder,
-        const skgpu::UniqueKey& maskKey,
-        const ClipStack::ElementList* elementList,
-        SkIRect maskDeviceBounds,
-        SkIRect keyBounds,
-        SkIPoint* outPos,
-        ClipAtlasPlotPin* outPin) {
-    SkASSERT(outPin && !outPin->isPinned());
+            Recorder* recorder,
+            const skgpu::UniqueKey& maskKey,
+            const ClipStack::ElementList* elementList,
+            SkIRect maskDeviceBounds,
+            SkIRect keyBounds,
+            SkIPoint* outPos) {
     MaskHashEntry* entry = fMaskCache.find(maskKey);
     while (entry) {
         // If this entry is large enough to contain the clip, use it
@@ -227,7 +217,6 @@ sk_sp<TextureProxy> ClipAtlasManager::DrawAtlasMgr::findOrCreateEntry(
                                      topLeft.y() + kEntryPadding + subsetRelativePos.y());
             fDrawAtlas->setLastUseToken(entry->fLocator,
                                         recorder->priv().tokenTracker()->nextFlushToken());
-            outPin->pin(fDrawAtlas.get(), &fPinnedPlots, entry->fLocator);
             return SK_UNSAFE_TODO(fDrawAtlas->getProxies()[entry->fLocator.pageIndex()]);
         }
         entry = entry->fNext;
@@ -272,7 +261,6 @@ sk_sp<TextureProxy> ClipAtlasManager::DrawAtlasMgr::findOrCreateEntry(
                       "=ClipAtlas=: Entry counts don't match after add: %d %d",
                       fHashEntryCount, fListEntryCount);
 
-    outPin->pin(fDrawAtlas.get(), &fPinnedPlots, locator);
     return proxy;
 }
 
@@ -324,12 +312,6 @@ bool ClipAtlasManager::DrawAtlasMgr::recordUploads(DrawContext* dc, Recorder* re
 }
 
 void ClipAtlasManager::DrawAtlasMgr::evict(DrawAtlas::PlotLocator plotLocator) {
-#if defined(SK_DEBUG)
-    for (const ClipAtlasPlotPin* pin : fPinnedPlots) {
-        SkASSERT(pin->plotLocator() != plotLocator);
-    }
-#endif
-
     // Remove all entries for this Plot from the MaskCache
     uint32_t index = fDrawAtlas->getListIndex(plotLocator);
     MaskKeyList::Iter iter;
@@ -375,19 +357,8 @@ void ClipAtlasManager::DrawAtlasMgr::evict(DrawAtlas::PlotLocator plotLocator) {
 }
 
 void ClipAtlasManager::DrawAtlasMgr::evictAll() {
-    SkASSERT(fPinnedPlots.isEmpty());
     fDrawAtlas->evictAllPlots();
     SkASSERT(fMaskCache.empty());
-}
-
-void ClipAtlasManager::DrawAtlasMgr::refreshPinnedPlots(Recorder* recorder) {
-    if (fPinnedPlots.isEmpty()) {
-        return;
-    }
-    const skgpu::Token nextToken = recorder->priv().tokenTracker()->nextFlushToken();
-    for (const ClipAtlasPlotPin* pin : fPinnedPlots) {
-        pin->refresh(nextToken);
-    }
 }
 
 void ClipAtlasManager::DrawAtlasMgr::compact(Recorder* recorder) {

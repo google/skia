@@ -9,7 +9,6 @@
 
 #include "include/core/SkRect.h"
 #include "include/core/SkRefCnt.h"
-#include "include/private/SkAssert.h"
 #include "include/private/SkTDArray.h"
 #include "src/core/SkTHash.h"
 #include "src/core/SkTInternalLList.h"
@@ -43,13 +42,11 @@ public:
     sk_sp<TextureProxy> findOrCreateEntry(uint32_t stackRecordID,
                                           const ClipStack::ElementList*,
                                           SkIRect maskDeviceBounds,
-                                          SkIPoint* outPos,
-                                          ClipAtlasPlotPin* outPin);
+                                          SkIPoint* outPos);
 
     bool recordUploads(DrawContext* dc);
     void compact();
     void freeGpuResources();
-    void refreshPinnedPlots();
 
     void evictAtlases();
 
@@ -62,15 +59,13 @@ private:
                      size_t plotWidth, size_t plotHeight,
                      DrawAtlas::UseStorageTextures useStorageTextures,
                      std::string_view label, const Caps*);
-        ~DrawAtlasMgr() override { SkASSERT(fPinnedPlots.isEmpty()); }
 
         sk_sp<TextureProxy> findOrCreateEntry(Recorder* recorder,
                                               const skgpu::UniqueKey&,
                                               const ClipStack::ElementList*,
                                               SkIRect maskDeviceBounds,
                                               SkIRect keyBounds,
-                                              SkIPoint* outPos,
-                                              ClipAtlasPlotPin* outPin);
+                                              SkIPoint* outPos);
         // Adds to DrawAtlas but not the cache
         sk_sp<TextureProxy> addToAtlas(Recorder* recorder,
                                        const ClipStack::ElementList*,
@@ -83,7 +78,6 @@ private:
         void freeGpuResources(Recorder*);
 
         void evictAll();
-        void refreshPinnedPlots(Recorder*);
 
     private:
         std::unique_ptr<DrawAtlas> fDrawAtlas;
@@ -113,12 +107,6 @@ private:
         using MaskKeyList = SkTInternalLList<MaskKeyEntry>;
         SkTDArray<MaskKeyList> fKeyLists;
         int fListEntryCount = 0;
-
-        // Intrusive list of stack-allocated ClipAtlasPlotPin nodes (embedded in
-        // ClipStack::ElementList) for in-progress Device::drawGeometry() frames. Refreshed to
-        // nextFlushToken() immediately after each flush token is issued so mid-draw flushes or
-        // nested SkPictureShader replays cannot evict an active frame's plot.
-        ClipAtlasPlotPin::List fPinnedPlots;
     };
 
     raw_ptr<Recorder> fRecorder;

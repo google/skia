@@ -1810,7 +1810,6 @@ Clip ClipStack::visitClipStackForDraw(const Transform& localToDevice,
 
     SkASSERT(outEffectiveElements);
     SkASSERT(outEffectiveElements->empty());
-    SkASSERT(!outEffectiveElements->fAtlasPin.isPinned());
     int i = fElements.count();
     NonMSAAClip nonMSAAClip;
     for (const RawElement& e : fElements.ritems()) {
@@ -1824,7 +1823,7 @@ Clip ClipStack::visitClipStackForDraw(const Transform& localToDevice,
         switch (e.testForDraw(draw)) {
             case DrawInfluence::kClipsOutDraw:
                 // Per-element check was able to completely reject the draw.
-                outEffectiveElements->clearElements();
+                outEffectiveElements->clear();
                 return kClippedOut;
 
             case DrawInfluence::kNone:
@@ -1892,16 +1891,14 @@ Clip ClipStack::visitClipStackForDraw(const Transform& localToDevice,
         sk_sp<TextureProxy> proxy = clipAtlas->findOrCreateEntry(cs.genID(),
                                                                  outEffectiveElements,
                                                                  iMaskBounds,
-                                                                 &atlasClip->fOutPos,
-                                                                 &outEffectiveElements->fAtlasPin);
+                                                                 &atlasClip->fOutPos);
         if (proxy) {
             // Add to Clip
             atlasClip->fMaskBounds = iMaskBounds;
             atlasClip->fAtlasTexture = std::move(proxy);
 
-            // Elements are represented in the clip atlas, discard (keeping fAtlasPin active until
-            // ~ElementList() unlinks it when Device::drawGeometry() exits).
-            outEffectiveElements->clearElements();
+            // Elements are represented in the clip atlas, discard.
+            outEffectiveElements->clear();
         }
     }
 
