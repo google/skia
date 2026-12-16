@@ -2,9 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be found in the LICENSE file.
 #include "tools/fiddle/examples.h"
 
+REG_FIDDLE(skbug_5648, 256, 256, true, 4) {
 #include <cinttypes>
 
-REG_FIDDLE(skbug_5648, 256, 256, true, 4) {
 // skbug_5648
 void draw(SkCanvas*) {
     SkBitmap bitmap;

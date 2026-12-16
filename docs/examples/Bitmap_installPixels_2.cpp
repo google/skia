@@ -2,10 +2,10 @@
 // Use of this source code is governed by a BSD-style license that can be found in the LICENSE file.
 #include "tools/fiddle/examples.h"
 
+REG_FIDDLE(Bitmap_installPixels_2, 256, 256, false, 0) {
 #include <climits>
 #include <random>
 
-REG_FIDDLE(Bitmap_installPixels_2, 256, 256, false, 0) {
 void draw(SkCanvas* canvas) {
     std::default_random_engine rng;
     const auto randUint = [&rng](uint32_t min, uint32_t max) -> uint32_t {

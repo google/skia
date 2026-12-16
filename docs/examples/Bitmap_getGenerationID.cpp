@@ -2,9 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be found in the LICENSE file.
 #include "tools/fiddle/examples.h"
 
+REG_FIDDLE(Bitmap_getGenerationID, 256, 256, true, 0) {
 #include <cinttypes>
 
-REG_FIDDLE(Bitmap_getGenerationID, 256, 256, true, 0) {
 void draw(SkCanvas* canvas) {
     SkBitmap bitmap;
     SkDebugf("empty id %" PRIu64 "\n", bitmap.getGenerationID());

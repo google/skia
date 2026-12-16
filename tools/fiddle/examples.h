@@ -6,8 +6,15 @@
 #include "tools/Registry.h"
 #include "skia.h"
 
+// Standard headers used inside REG_FIDDLE blocks must be included at global
+// scope here so all_examples.cpp does not first include them inside a
+// namespace.
+#include <array>
+#include <cfloat>
 #include <cinttypes>
+#include <climits>
 #include <cmath>
+#include <random>
 #include <string>
 
 namespace fiddle {
