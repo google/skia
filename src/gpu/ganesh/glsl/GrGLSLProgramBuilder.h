@@ -184,7 +184,6 @@ private:
                               const char* name);
     SamplerHandle emitInputSampler(const skgpu::Swizzle& swizzle, const char* name);
     bool checkSamplerCounts();
-    bool checkVaryingCounts();
 
 #ifdef SK_DEBUG
     void verify(const GrGeometryProcessor&);

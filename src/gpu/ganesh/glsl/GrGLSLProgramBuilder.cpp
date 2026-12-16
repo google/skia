@@ -78,7 +78,7 @@ bool GrGLSLProgramBuilder::emitAndInstallProcs() {
     }
     fGPImpl->emitTransformCode(&fVS, this->uniformHandler());
 
-    return this->checkSamplerCounts() && this->checkVaryingCounts();
+    return this->checkSamplerCounts();
 }
 
 bool GrGLSLProgramBuilder::emitAndInstallPrimProc(SkString* outputColor, SkString* outputCoverage) {
@@ -466,15 +466,6 @@ bool GrGLSLProgramBuilder::checkSamplerCounts() {
     const GrShaderCaps& shaderCaps = *this->shaderCaps();
     if (fNumFragmentSamplers > shaderCaps.fMaxFragmentSamplers) {
         GrCapsDebugf(this->caps(), "Program would use too many fragment samplers\n");
-        return false;
-    }
-    return true;
-}
-
-bool GrGLSLProgramBuilder::checkVaryingCounts() {
-    if (this->varyingHandler()->varyingLocationCount() >
-        GrGLSLVaryingHandler::kMaxVaryingLocations) {
-        GrCapsDebugf(this->caps(), "Program would use too many varyings\n");
         return false;
     }
     return true;

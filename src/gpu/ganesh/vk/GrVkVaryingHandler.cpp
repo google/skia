@@ -78,7 +78,7 @@ static inline int sksltype_to_location_size(SkSLType type) {
     SK_ABORT("Unexpected type");
 }
 
-static int finalize_helper(GrVkVaryingHandler::VarArray& vars) {
+static void finalize_helper(GrVkVaryingHandler::VarArray& vars) {
     int locationIndex = 0;
     for (GrShaderVar& var : vars.items()) {
         SkString location;
@@ -91,18 +91,15 @@ static int finalize_helper(GrVkVaryingHandler::VarArray& vars) {
         SkASSERT(numElements > 0);
         locationIndex += elementSize * numElements;
     }
-    return locationIndex;
+    // Vulkan requires at least 64 locations to be supported for both vertex output and fragment
+    // input. If we ever hit this assert, then we'll need to add a cap to actually check the
+    // supported input and output values and adjust our supported shaders based on those values.
+    SkASSERT(locationIndex <= 64);
 }
 
 void GrVkVaryingHandler::onFinalize() {
-    [[maybe_unused]] int numVertexInputs = finalize_helper(fVertexInputs);
-    [[maybe_unused]] int numVertexOutputs = finalize_helper(fVertexOutputs);
-    [[maybe_unused]] int numFragInputs = finalize_helper(fFragInputs);
-    [[maybe_unused]] int numFragOutputs = finalize_helper(fFragOutputs);
-    // Inter-stage varyings are checked in release builds by
-    // GrGLSLProgramBuilder::checkVaryingCounts().
-    SkASSERT(numVertexInputs <= 64);
-    SkASSERT(numVertexOutputs <= kMaxVaryingLocations);
-    SkASSERT(numFragInputs <= kMaxVaryingLocations);
-    SkASSERT(numFragOutputs <= 64);
+    finalize_helper(fVertexInputs);
+    finalize_helper(fVertexOutputs);
+    finalize_helper(fFragInputs);
+    finalize_helper(fFragOutputs);
 }
