@@ -5,8 +5,10 @@
  * found in the LICENSE file.
  */
 
+#include "include/core/SkString.h"
 #include "include/core/SkTypes.h"
 #include "include/private/SkDebug.h"
+#include "include/private/SkTo.h"
 #include "src/core/SkBlockAllocator.h"
 #include "tests/Test.h"
 
@@ -87,14 +89,25 @@ DEF_TEST(SkBlockAllocatorPreallocSize, r) {
     REPORTER_ASSERT(r, stack.preallocUsableSpace() == (size_t) stack.currentBlock()->avail());
 
     // Tests placement new initialization to increase head block size, option #2
-    void* mem = operator new(1024);
+    void* mem = SkBlockAllocator::AllocateStorage(1024);
     SkBlockAllocator* placement = new (mem) SkBlockAllocator(GrowthPolicy::kLinear, 1024,
                                                              1024 - sizeof(SkBlockAllocator));
+    REPORTER_ASSERT(r, reinterpret_cast<uintptr_t>(placement) % alignof(SkBlockAllocator) == 0);
     REPORTER_ASSERT(r, placement->preallocSize() == 1024);
     REPORTER_ASSERT(r, placement->preallocUsableSpace() < 1024 &&
                        placement->preallocUsableSpace() >= (1024 - sizeof(SkBlockAllocator)));
-    placement->~SkBlockAllocator();
-    operator delete(mem);
+    SkBlockAllocator::ByteRange placementAlloc = placement->allocate<16>(16);
+    void* placementPtr = placementAlloc.fBlock->ptr(placementAlloc.fAlignedOffset);
+    REPORTER_ASSERT(r, reinterpret_cast<uintptr_t>(placementPtr) % 16 == 0);
+    delete placement;
+
+    // Tests standard heap new/delete pairing for over-aligned SkBlockAllocator
+    SkBlockAllocator* heapAlloc = new SkBlockAllocator(GrowthPolicy::kFixed, 1024);
+    REPORTER_ASSERT(r, reinterpret_cast<uintptr_t>(heapAlloc) % alignof(SkBlockAllocator) == 0);
+    SkBlockAllocator::ByteRange heapItem = heapAlloc->allocate<16>(16);
+    void* heapPtr = heapItem.fBlock->ptr(heapItem.fAlignedOffset);
+    REPORTER_ASSERT(r, reinterpret_cast<uintptr_t>(heapPtr) % 16 == 0);
+    delete heapAlloc;
 
     // Tests inline increased preallocation, option #3
     SkSBlockAllocator<2048> inlined{};
@@ -669,4 +682,55 @@ DEF_TEST(SkBlockAllocatorOwningBlock, r) {
     run_owning_block_tests<3>(r, pool.allocator());
     run_owning_block_tests<9>(r, pool.allocator());
     run_owning_block_tests<17>(r, pool.allocator());
+}
+
+template <size_t Align, size_t Padding = 0>
+static void run_heap_alignment_test(skiatest::Reporter* r) {
+    skiatest::ReporterContext subtest(r, SkStringPrintf("Align=%zu Padding=%zu", Align, Padding));
+
+    // Use the smallest possible block increment so each allocation forces a tightly sized heap
+    // block, exercising both aligned operator new and BlockOverhead<Align, Padding>().
+    SkBlockAllocator pool{GrowthPolicy::kFixed, 16};
+    for (int i = 0; i < 64; ++i) {
+        SkBlockAllocator::ByteRange br = pool.allocate<Align, Padding>(Align);
+        void* ptr = br.fBlock->ptr(br.fAlignedOffset);
+        REPORTER_ASSERT(r, reinterpret_cast<uintptr_t>(ptr) % Align == 0);
+        REPORTER_ASSERT(r, br.fEnd - br.fAlignedOffset == SkToInt(Align));
+        REPORTER_ASSERT(r, br.fAlignedOffset - br.fStart >= SkToInt(Padding));
+        if constexpr (Padding > 0) {
+            std::memset(br.fBlock->ptr(br.fAlignedOffset - SkToInt(Padding)), 0x55, Padding);
+        }
+        std::memset(ptr, 0xAB, Align);
+        Block* owner = pool.owningBlock<Align, Padding>(ptr, br.fStart);
+        REPORTER_ASSERT(r, owner == br.fBlock);
+    }
+    SkDEBUGCODE(pool.validate();)
+
+    // Also verify exact-size reservations with kIgnoreGrowthPolicy_Flag (minSize == maxSize).
+    pool.reset();
+    for (int i = 0; i < 32; ++i) {
+        pool.reserve<Align, Padding>(Align,
+                                     SkBlockAllocator::kIgnoreExistingBytes_Flag |
+                                     SkBlockAllocator::kIgnoreGrowthPolicy_Flag);
+        SkBlockAllocator::ByteRange br = pool.allocate<Align, Padding>(Align);
+        void* ptr = br.fBlock->ptr(br.fAlignedOffset);
+        REPORTER_ASSERT(r, reinterpret_cast<uintptr_t>(ptr) % Align == 0);
+        REPORTER_ASSERT(r, br.fAlignedOffset - br.fStart >= SkToInt(Padding));
+        if constexpr (Padding > 0) {
+            std::memset(br.fBlock->ptr(br.fAlignedOffset - SkToInt(Padding)), 0x55, Padding);
+        }
+        std::memset(ptr, 0xCD, Align);
+        Block* owner = pool.owningBlock<Align, Padding>(ptr, br.fStart);
+        REPORTER_ASSERT(r, owner == br.fBlock);
+    }
+    SkDEBUGCODE(pool.validate();)
+}
+
+DEF_TEST(SkBlockAllocatorHeapBlockAlignment, r) {
+    run_heap_alignment_test<16>(r);
+    run_heap_alignment_test<16, 8>(r);
+    run_heap_alignment_test<32>(r);
+    run_heap_alignment_test<32, 3>(r);
+    run_heap_alignment_test<64>(r);
+    run_heap_alignment_test<64, 17>(r);
 }

@@ -10,6 +10,8 @@
 #include "include/private/SkDebug.h"
 #include "include/private/SkTo.h"
 
+#include <new>
+
 #ifdef SK_DEBUG
 #include <vector>
 #endif
@@ -40,6 +42,7 @@ SkBlockAllocator::Block::Block(Block* prev, int allocationSize)
          , fMetadata(0)
          , fAllocatorMetadata(0) {
     SkASSERT(allocationSize >= (int) sizeof(Block));
+    SkASSERT(reinterpret_cast<uintptr_t>(this) % kAddressAlign == 0);
     SkDEBUGCODE(fSentinel = kAssignedMarker;)
 
     this->poisonRange(kDataStart, fSize);
@@ -50,6 +53,18 @@ SkBlockAllocator::Block::~Block() {
 
     SkASSERT(fSentinel == kAssignedMarker);
     SkDEBUGCODE(fSentinel = kFreedMarker;) // FWIW
+}
+
+void* SkBlockAllocator::AllocateStorage(size_t totalSize) {
+    return skia_private::AlignedNew<alignof(SkBlockAllocator)>(totalSize);
+}
+
+void SkBlockAllocator::operator delete(void* p) {
+    skia_private::AlignedDelete<alignof(SkBlockAllocator)>(p);
+}
+
+void SkBlockAllocator::Block::operator delete(void* p) {
+    skia_private::AlignedDelete<kAddressAlign>(p);
 }
 
 size_t SkBlockAllocator::totalSize() const {
@@ -256,7 +271,7 @@ void SkBlockAllocator::addBlock(int minSize, int maxSize) {
 
     // Create new block and append to the linked list of blocks in this allocator
     if (!mem) {
-        mem = operator new(allocSize);
+        mem = skia_private::AlignedNew<kAddressAlign>(allocSize);
     }
     fTail->fNext = new (mem) Block(fTail, allocSize);
     fTail = fTail->fNext;
@@ -270,6 +285,7 @@ void SkBlockAllocator::validate() const {
         blocks.push_back(block);
 
         SkASSERT(kAssignedMarker == block->fSentinel);
+        SkASSERT(reinterpret_cast<uintptr_t>(block) % kAddressAlign == 0);
         if (block == &fHead) {
             // The head blocks' fPrev may be non-null if it holds a scratch block, but that's not
             // considered part of the linked list

@@ -5,6 +5,7 @@
  * found in the LICENSE file.
  */
 
+#include "include/core/SkString.h"
 #include "include/private/SkMalloc.h"
 #include "include/private/SkTArray.h"
 #include "include/private/SkTDArray.h"
@@ -15,6 +16,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 
 using namespace skia_private;
@@ -318,5 +320,31 @@ DEF_TEST(GrMemoryPoolAPI, reporter) {
         size_t hugeBlockSize = pool->size();
         r.add(pool->allocate(0));
         REPORTER_ASSERT(reporter, pool->size() == hugeBlockSize + kMinAllocSize);
+    }
+}
+
+DEF_TEST(GrMemoryPoolAlignment, reporter) {
+    // Allocate multiple pools and spill across multiple heap blocks to verify both the pool
+    // instance itself and every returned allocation satisfy alignment requirements under
+    // toolchains where __STDCPP_DEFAULT_NEW_ALIGNMENT__ < alignof(std::max_align_t).
+    for (int iter = 0; iter < 16; ++iter) {
+        skiatest::ReporterContext iterCtx(reporter, SkStringPrintf("iter=%d", iter));
+        std::unique_ptr<GrMemoryPool> pool =
+                GrMemoryPool::Make(GrMemoryPool::kMinAllocationSize,
+                                   GrMemoryPool::kMinAllocationSize);
+        REPORTER_ASSERT(reporter,
+                        reinterpret_cast<uintptr_t>(pool.get()) % alignof(GrMemoryPool) == 0);
+
+        AutoPoolReleaser releaser(*pool);
+        for (size_t size : {size_t{1}, size_t{8}, size_t{16}, size_t{31},
+                            size_t{256}, size_t{1024}, size_t{2048}}) {
+            skiatest::ReporterContext sizeCtx(reporter, SkStringPrintf("size=%zu", size));
+            void* ptr = pool->allocate(size);
+            REPORTER_ASSERT(reporter,
+                            reinterpret_cast<uintptr_t>(ptr) % GrMemoryPool::kAlignment == 0);
+            std::memset(ptr, 0xAB, size);
+            releaser.add(ptr);
+        }
+        REPORTER_ASSERT(reporter, pool->size() > 0);
     }
 }

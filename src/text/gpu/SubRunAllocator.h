@@ -43,13 +43,21 @@ class BagOfBytes {
     // This should never overflow with the calculations done on the code.
     inline static constexpr int kMaxByteSize = std::numeric_limits<int>::max() - k4K;
     // The assumed alignment of new char[] given the platform.
-    // There is a bug in Emscripten's allocator that make alignment different than max_align_t.
-    // kAllocationAlignment accounts for this difference. For more information see:
+    // There is a bug in Emscripten's allocator that makes alignment different than max_align_t,
+    // and toolchains using -fnew-alignment can give new char[] smaller alignment than
+    // max_align_t. kAllocationAlignment accounts for this difference. For more information see:
     // https://github.com/emscripten-core/emscripten/issues/10072
-#if !defined(SK_FORCE_8_BYTE_ALIGNMENT)
-    static constexpr int kAllocationAlignment = alignof(std::max_align_t);
+#if defined(__STDCPP_DEFAULT_NEW_ALIGNMENT__)
+    static constexpr size_t kBaseAllocationAlignment =
+            std::min<size_t>(alignof(std::max_align_t), __STDCPP_DEFAULT_NEW_ALIGNMENT__);
 #else
-    static constexpr int kAllocationAlignment = 8;
+    static constexpr size_t kBaseAllocationAlignment = alignof(std::max_align_t);
+#endif
+#if defined(SK_FORCE_8_BYTE_ALIGNMENT)
+    static constexpr int kAllocationAlignment =
+            SkToInt(std::min<size_t>(kBaseAllocationAlignment, 8));
+#else
+    static constexpr int kAllocationAlignment = SkToInt(kBaseAllocationAlignment);
 #endif
 
 public:
@@ -84,12 +92,11 @@ public:
         const int minAlignment = std::min(maxAlignment, assumedAlignment);
         // There are two cases, one easy and one subtle. The easy case is when minAlignment ==
         // maxAlignment. When that happens, the term maxAlignment - minAlignment is zero, and the
-        // block will be placed at the proper alignment because alignUp is properly
-        // aligned.
+        // block will be placed at the proper alignment because AlignUp is properly aligned.
         // The subtle case is where minAlignment < maxAlignment. Because
-        // minAlignment < maxAlignment, alignUp(requestedSize, minAlignment) + blockSize does not
+        // minAlignment < maxAlignment, AlignUp(requestedSize, maxAlignment) + blockSize does not
         // guarantee that block can be placed at a maxAlignment address. Block can be placed at
-        // maxAlignment/minAlignment different address to achieve alignment, so we need
+        // maxAlignment/minAlignment different addresses to achieve alignment, so we need
         // to add memory to allow the block to be placed on a maxAlignment address.
         // For example, if assumedAlignment = 4 and maxAlignment = 16 then block can be placed at
         // the following address offsets at the end of minimumSize bytes.
@@ -100,7 +107,11 @@ public:
         // Following this logic, the equation for the additional bytes is
         //   (maxAlignment/minAlignment - 1) * minAlignment
         //     = maxAlignment - minAlignment.
-        int minimumSize = SkToInt(AlignUp(requestedSize, minAlignment))
+        // requestedSize is aligned up to maxAlignment (rather than minAlignment) so that after
+        // fEndByte rounds down to maxAlignment (losing at most maxAlignment - minAlignment bytes)
+        // and needMoreBytes() aligns fCapacity down to the requested alignment (<= maxAlignment),
+        // at least AlignUp(requestedSize, maxAlignment) >= requestedSize bytes remain usable.
+        int minimumSize = SkToInt(AlignUp(requestedSize, maxAlignment))
                           + blockSize
                           + maxAlignment - minAlignment;
 
@@ -341,6 +352,10 @@ struct AllocateAndArenaResult {
 template <typename T>
 inline AllocateAndArenaResult<T>
 SubRunAllocator::AllocateClassMemoryAndArena(int allocSizeHint) {
+#if defined(__STDCPP_DEFAULT_NEW_ALIGNMENT__)
+    static_assert(alignof(T) <= __STDCPP_DEFAULT_NEW_ALIGNMENT__,
+                  "AllocateClassMemoryAndArena uses unaligned ::operator new");
+#endif
     SkASSERT_RELEASE(allocSizeHint >= 0);
     // Round the size after the object the optimal amount.
     int extraSize = BagOfBytes::PlatformMinimumSizeWithOverhead(allocSizeHint, alignof(T));

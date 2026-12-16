@@ -27,8 +27,12 @@ std::unique_ptr<GrMemoryPool> GrMemoryPool::Make(size_t preallocSize, size_t min
                           (size_t) SkBlockAllocator::kMaxAllocationSize);
     minAllocSize = SkTPin(minAllocSize, kMinAllocationSize,
                           (size_t) SkBlockAllocator::kMaxAllocationSize);
-    void* mem = operator new(preallocSize);
+    void* mem = skia_private::AlignedNew<alignof(GrMemoryPool)>(preallocSize);
     return std::unique_ptr<GrMemoryPool>(new (mem) GrMemoryPool(preallocSize, minAllocSize));
+}
+
+void GrMemoryPool::operator delete(void* p) {
+    skia_private::AlignedDelete<alignof(GrMemoryPool)>(p);
 }
 
 GrMemoryPool::GrMemoryPool(size_t preallocSize, size_t minAllocSize)
@@ -114,6 +118,9 @@ void GrMemoryPool::release(void* p) {
     fDebug->fAllocationCount--;
 #endif
 
+    // Note: if !defined(__cpp_aligned_new) and __STDCPP_DEFAULT_NEW_ALIGNMENT__ < kAlignment,
+    // SkBlockAllocator::kAddressAlign drops to default new alignment while kAlignment remains
+    // alignof(std::max_align_t), so owningBlock() intentionally falls back to findOwningBlock().
     SkBlockAllocator::Block* block = fAllocator.owningBlock<kAlignment>(header, header->fStart);
 
 #if defined(SK_DEBUG)

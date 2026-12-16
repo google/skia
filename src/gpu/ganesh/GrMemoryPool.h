@@ -56,7 +56,7 @@ public:
     static std::unique_ptr<GrMemoryPool> Make(size_t preallocSize, size_t minAllocSize);
 
     ~GrMemoryPool();
-    void operator delete(void* p) { ::operator delete(p); }
+    void operator delete(void* p);
 
     /**
      * Allocates memory. The memory must be freed with release() before the GrMemoryPool is deleted.

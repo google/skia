@@ -19,6 +19,7 @@
 #include "include/core/SkPoint.h"
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkScalar.h"
+#include "include/core/SkString.h"
 #include "include/core/SkSurface.h"
 #include "include/core/SkSurfaceProps.h"
 #include "include/core/SkTextBlob.h"
@@ -41,6 +42,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <tuple>
@@ -196,20 +198,20 @@ DEF_TEST(BagOfBytesBasic, r) {
                 std::numeric_limits<int>::max() - k4K - 1, 16);
         // GrBagOfBytes::MinimumSizeWithOverhead(std::numeric_limits<int>::max() - k4K);  // Fail
         REPORTER_ASSERT(r, BagOfBytes::MinimumSizeWithOverhead(0, 1, 16, 16) == 31);
-        REPORTER_ASSERT(r, BagOfBytes::MinimumSizeWithOverhead(1, 1, 16, 16) == 32);
-        REPORTER_ASSERT(r, BagOfBytes::MinimumSizeWithOverhead(63, 1, 16, 16) == 94);
+        REPORTER_ASSERT(r, BagOfBytes::MinimumSizeWithOverhead(1, 1, 16, 16) == 47);
+        REPORTER_ASSERT(r, BagOfBytes::MinimumSizeWithOverhead(63, 1, 16, 16) == 95);
         REPORTER_ASSERT(r, BagOfBytes::MinimumSizeWithOverhead(0, 8, 16, 16) == 24);
-        REPORTER_ASSERT(r, BagOfBytes::MinimumSizeWithOverhead(1, 8, 16, 16) == 32);
+        REPORTER_ASSERT(r, BagOfBytes::MinimumSizeWithOverhead(1, 8, 16, 16) == 40);
         REPORTER_ASSERT(r, BagOfBytes::MinimumSizeWithOverhead(63, 8, 16, 16) == 88);
         REPORTER_ASSERT(r, BagOfBytes::MinimumSizeWithOverhead(0, 16, 16, 16) == 16);
         REPORTER_ASSERT(r, BagOfBytes::MinimumSizeWithOverhead(1, 16, 16, 16) == 32);
         REPORTER_ASSERT(r, BagOfBytes::MinimumSizeWithOverhead(63, 16, 16, 16) == 80);
 
         REPORTER_ASSERT(r, BagOfBytes::MinimumSizeWithOverhead(0, 1, 8, 16) == 23);
-        REPORTER_ASSERT(r, BagOfBytes::MinimumSizeWithOverhead(1, 1, 8, 16) == 24);
-        REPORTER_ASSERT(r, BagOfBytes::MinimumSizeWithOverhead(63, 1, 8, 16) == 86);
+        REPORTER_ASSERT(r, BagOfBytes::MinimumSizeWithOverhead(1, 1, 8, 16) == 39);
+        REPORTER_ASSERT(r, BagOfBytes::MinimumSizeWithOverhead(63, 1, 8, 16) == 87);
         REPORTER_ASSERT(r, BagOfBytes::MinimumSizeWithOverhead(0, 8, 8, 16) == 16);
-        REPORTER_ASSERT(r, BagOfBytes::MinimumSizeWithOverhead(1, 8, 8, 16) == 24);
+        REPORTER_ASSERT(r, BagOfBytes::MinimumSizeWithOverhead(1, 8, 8, 16) == 32);
         REPORTER_ASSERT(r, BagOfBytes::MinimumSizeWithOverhead(63, 8, 8, 16) == 80);
     }
 
@@ -240,6 +242,39 @@ DEF_TEST(BagOfBytesBasic, r) {
         for (int i = 0; i < 10; i++) {
             bob.alignedBytes(k64K, 1);
         }
+    }
+}
+
+DEF_TEST(BagOfBytesAlignment, r) {
+    struct alignas(16) Aligned16 {
+        uint64_t fData[2];
+    };
+
+    // Exercise 16-byte-aligned allocations whose size is not a multiple of 16 across many fresh
+    // heap blocks, ensuring new char[] with smaller alignment (e.g., -fnew-alignment=8) never
+    // leaves less than requestedSize usable bytes or overwrites the trailing Block header.
+    for (int size : {1, 8, 24, 1032}) {
+        for (int iter = 0; iter < 32; ++iter) {
+            skiatest::ReporterContext subtest(r, SkStringPrintf("size=%d iter=%d", size, iter));
+            BagOfBytes bob;
+            void* ptr = bob.alignedBytes(size, 16);
+            REPORTER_ASSERT(r, reinterpret_cast<uintptr_t>(ptr) % 16 == 0);
+            std::memset(ptr, 0xAB, size);
+        }
+    }
+
+    // Exercise zero-count and single-element allocateBytesFor<Aligned16> with tiny initial
+    // heap block sizes (nextBlockSize = 8).
+    for (int iter = 0; iter < 32; ++iter) {
+        skiatest::ReporterContext subtest(r, SkStringPrintf("firstHeap=8 iter=%d", iter));
+        BagOfBytes bob(/*firstHeapAllocation=*/8);
+        char* zeroPtr = bob.allocateBytesFor<Aligned16>(0);
+        REPORTER_ASSERT(r, reinterpret_cast<uintptr_t>(zeroPtr) % 16 == 0);
+        *zeroPtr = 0x5A;
+
+        char* onePtr = bob.allocateBytesFor<Aligned16>(1);
+        REPORTER_ASSERT(r, reinterpret_cast<uintptr_t>(onePtr) % 16 == 0);
+        std::memset(onePtr, 0xCD, sizeof(Aligned16));
     }
 }
 

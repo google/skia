@@ -25,6 +25,34 @@
 #include <new>
 #include <type_traits>
 
+namespace skia_private {
+
+template <size_t Align>
+inline void* AlignedNew(size_t size) {
+#if defined(__cpp_aligned_new) && defined(__STDCPP_DEFAULT_NEW_ALIGNMENT__)
+    if constexpr (Align > __STDCPP_DEFAULT_NEW_ALIGNMENT__) {
+        return ::operator new(size, std::align_val_t{Align});
+    } else
+#endif
+    {
+        return ::operator new(size);
+    }
+}
+
+template <size_t Align>
+inline void AlignedDelete(void* p) {
+#if defined(__cpp_aligned_new) && defined(__STDCPP_DEFAULT_NEW_ALIGNMENT__)
+    if constexpr (Align > __STDCPP_DEFAULT_NEW_ALIGNMENT__) {
+        ::operator delete(p, std::align_val_t{Align});
+    } else
+#endif
+    {
+        ::operator delete(p);
+    }
+}
+
+}  // namespace skia_private
+
 /**
  * SkBlockAllocator provides low-level support for a block allocated arena with a dynamic tail that
  * tracks space reservations within each block. Its APIs provide the ability to reserve space,
@@ -44,9 +72,9 @@
  *    SkBlockAllocator allocator(policy, heapAllocSize);
  *
  * 2. In-place new'd
- *    void* mem = operator new(totalSize);
+ *    void* mem = SkBlockAllocator::AllocateStorage(totalSize);
  *    SkBlockAllocator* allocator = new (mem) SkBlockAllocator(policy, heapAllocSize,
- *                                                             totalSize- sizeof(SkBlockAllocator));
+ *                                                             totalSize - sizeof(SkBlockAllocator));
  *    delete allocator;
  *
  * 3. Use SkSBlockAllocator to increase the preallocation size
@@ -73,7 +101,7 @@ public:
     class Block final {
     public:
         ~Block();
-        void operator delete(void* p) { ::operator delete(p); }
+        void operator delete(void* p);
 
         // Return the maximum allocation size with the given alignment that can fit in this block.
         template <size_t Align = 1, size_t Padding = 0>
@@ -180,7 +208,7 @@ public:
 
     // The size of the head block is determined by 'additionalPreallocBytes'. Subsequent heap blocks
     // are determined by 'policy' and 'blockIncrementBytes', although 'blockIncrementBytes' will be
-    // aligned to std::max_align_t.
+    // aligned to kAddressAlign.
     //
     // When 'additionalPreallocBytes' > 0, the allocator assumes that many extra bytes immediately
     // after the allocator can be used by its inline head block. This is useful when the allocator
@@ -190,7 +218,8 @@ public:
                      size_t additionalPreallocBytes = 0);
 
     ~SkBlockAllocator() { this->reset(); }
-    void operator delete(void* p) { ::operator delete(p); }
+    static void* AllocateStorage(size_t totalSize);
+    void operator delete(void* p);
 
     /**
      * Helper to calculate the minimum number of bytes needed for heap block size, under the
@@ -420,20 +449,27 @@ private:
     friend class TBlockListTestAccess;
 
     inline static constexpr int kDataStart = sizeof(Block);
-    #ifdef SK_FORCE_8_BYTE_ALIGNMENT
-        // This is an issue for WASM builds using emscripten, which had std::max_align_t = 16, but
-        // was returning pointers only aligned to 8 bytes.
-        // https://github.com/emscripten-core/emscripten/issues/10072
-        //
-        // Setting this to 8 will let SkBlockAllocator properly correct for the pointer address if
-        // a 16-byte aligned allocation is requested in wasm (unlikely since we don't use long
-        // doubles).
-        static constexpr size_t kAddressAlign = 8;
-    #else
-        // The alignment Block addresses will be at when created using operator new
-        // (spec-compliant is pointers are aligned to max_align_t).
-        static constexpr size_t kAddressAlign = alignof(std::max_align_t);
-    #endif
+    // The alignment Block addresses will be at when created using operator new
+    // (using aligned operator new when kAddressAlign > __STDCPP_DEFAULT_NEW_ALIGNMENT__).
+#if !defined(__cpp_aligned_new) && defined(__STDCPP_DEFAULT_NEW_ALIGNMENT__)
+    // Without C++17 aligned new, heap Blocks are only guaranteed default new alignment.
+    static constexpr size_t kBaseAddressAlign =
+            std::min<size_t>(alignof(std::max_align_t), __STDCPP_DEFAULT_NEW_ALIGNMENT__);
+#else
+    static constexpr size_t kBaseAddressAlign = alignof(std::max_align_t);
+#endif
+#ifdef SK_FORCE_8_BYTE_ALIGNMENT
+    // This is an issue for WASM builds using emscripten, which had std::max_align_t = 16, but
+    // was returning pointers only aligned to 8 bytes.
+    // https://github.com/emscripten-core/emscripten/issues/10072
+    //
+    // Clamping to 8 will let SkBlockAllocator properly correct for the pointer address if
+    // a 16-byte aligned allocation is requested in wasm (unlikely since we don't use long
+    // doubles), while preserving any smaller default new alignment.
+    static constexpr size_t kAddressAlign = std::min<size_t>(kBaseAddressAlign, 8);
+#else
+    static constexpr size_t kAddressAlign = kBaseAddressAlign;
+#endif
 
     // Calculates the size of a new Block required to store a kMaxAllocationSize request for the
     // given alignment and padding bytes. Also represents maximum valid fCursor value in a Block.
@@ -466,7 +502,7 @@ private:
     // N1' is limited to 2^24, and assuming MaxAlign=16, then BlockIncrement must be '2' in order to
     // eventually reach the hard 2^29 size limit of SkBlockAllocator.
 
-    // Next heap block size = (fBlockIncrement * alignof(std::max_align_t) * (fN0 + fN1))
+    // Next heap block size = (fBlockIncrement * kAddressAlign * (fN0 + fN1))
     uint64_t fBlockIncrement : 16;
     uint64_t fGrowthPolicy   : 2;  // GrowthPolicy
     uint64_t fN0             : 23; // = 1 for linear/exp.; = 0 for fixed/fibonacci, initially
@@ -526,8 +562,19 @@ SK_MAKE_BITFIELD_OPS(SkBlockAllocator::ReserveFlags)
 
 template<size_t Align, size_t Padding>
 constexpr size_t SkBlockAllocator::BlockOverhead() {
-    static_assert(SkAlignTo(kDataStart + Padding, Align) >= sizeof(Block));
-    return SkAlignTo(kDataStart + Padding, Align);
+    static_assert(SkIsPow2(Align));
+    if constexpr (Align <= kAddressAlign) {
+        static_assert(SkAlignTo(kDataStart + Padding, Align) >= sizeof(Block));
+        return SkAlignTo(kDataStart + Padding, Align);
+    } else {
+        // When Align > kAddressAlign, a block's base address is only guaranteed to be aligned to
+        // kAddressAlign, so aligning (this + kDataStart + Padding) to Align may need up to
+        // (Align - kAddressAlign) extra bytes beyond kAddressAlign rounding.
+        constexpr size_t overhead = SkAlignTo(kDataStart + Padding, kAddressAlign) +
+                                    (Align - kAddressAlign);
+        static_assert(overhead >= sizeof(Block));
+        return overhead;
+    }
 }
 
 template<size_t Align, size_t Padding>

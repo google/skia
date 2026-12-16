@@ -5,6 +5,7 @@
  * found in the LICENSE file.
  */
 
+#include "include/core/SkString.h"
 #include "include/core/SkTypes.h"
 #include "include/private/SkAlign.h"
 #include "src/core/SkBlockAllocator.h"
@@ -42,6 +43,11 @@ struct C {
 int C::gInstCnt = 0;
 
 struct D {
+    int fID;
+};
+
+template <size_t Align>
+struct alignas(Align) AlignedItem {
     int fID;
 };
 
@@ -327,6 +333,39 @@ void run_large_increment_test(skiatest::Reporter* reporter) {
     REPORTER_ASSERT(reporter, scratchSize == expected);
 }
 
+template <size_t Align>
+static void run_aligned_test(skiatest::Reporter* reporter) {
+    skiatest::ReporterContext subtest(reporter, SkStringPrintf("Align=%zu", Align));
+
+    // Force many tightly sized heap blocks for 16-byte and over-aligned element types.
+    SkTBlockList<AlignedItem<Align>, 1> list(1);
+    for (int i = 0; i < 64; ++i) {
+        AlignedItem<Align>& item = list.push_back(AlignedItem<Align>{i});
+        REPORTER_ASSERT(reporter, reinterpret_cast<uintptr_t>(&item) % Align == 0);
+        REPORTER_ASSERT(reporter, item.fID == i);
+    }
+
+    // Exercise reserve() and concat() (which uses kIgnoreGrowthPolicy_Flag tight reservations).
+    list.reserve(8);
+    for (int i = 64; i < 72; ++i) {
+        AlignedItem<Align>& item = list.push_back(AlignedItem<Align>{i});
+        REPORTER_ASSERT(reporter, reinterpret_cast<uintptr_t>(&item) % Align == 0);
+    }
+
+    SkTBlockList<AlignedItem<Align>, 3> other(2);
+    for (int i = 72; i < 84; ++i) {
+        other.push_back(AlignedItem<Align>{i});
+    }
+    list.concat(std::move(other));
+
+    int expected = 0;
+    for (const AlignedItem<Align>& item : list.items()) {
+        REPORTER_ASSERT(reporter, reinterpret_cast<uintptr_t>(&item) % Align == 0);
+        REPORTER_ASSERT(reporter, item.fID == expected++);
+    }
+    REPORTER_ASSERT(reporter, expected == 84);
+}
+
 DEF_TEST(SkTBlockList, reporter) {
     // Test combinations of allocators with and without stack storage and with different block sizes
     SkTBlockList<C> a1(1);
@@ -364,4 +403,8 @@ DEF_TEST(SkTBlockList, reporter) {
     run_concat_trivial_test<5, 5>(reporter, 100, 100);
 
     run_large_increment_test(reporter);
+
+    run_aligned_test<16>(reporter);
+    run_aligned_test<32>(reporter);
+    run_aligned_test<64>(reporter);
 }
