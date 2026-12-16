@@ -34,6 +34,7 @@ static bool validate_spirv(ErrorReporter& reporter,
     if (result) {
         return true;
     }
+
     // If disassemble is set, we won't abort but instead append the errors. This allows
     // us to keep going and show all the errors, which is used by skslc to make sure
     // expected validation errors fail as expected.
