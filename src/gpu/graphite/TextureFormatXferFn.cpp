@@ -10,6 +10,7 @@
 #include "include/core/SkColorType.h"
 #include "include/private/SkAttributes.h"
 #include "include/private/SkLog.h"
+#include "include/private/SkTFitsIn.h"
 #include "src/core/SkAutoMalloc.h"
 #include "src/core/SkColorSpaceXformSteps.h"
 #include "src/core/SkFloatBits.h"
@@ -849,10 +850,12 @@ int TextureFormatXferFn::getRowInvokeCount(int* width,
             // Swizzler has to go row by row if the src and dst strides aren't dense
             (fRP->fSwizzler && (widthSz * fRP->fSrcBpp != srcRowBytes ||
                                 widthSz * fRP->fDstBpp != dstRowBytes)) ||
-            // RasterPipeline operates in pixel units so its built-in row handling can be used if
-            // the src and dst strides are multiples of the pixel sizes
-            (!fRP->fSwizzler && srcRowBytes % fRP->fSrcBpp == 0 &&
-                                dstRowBytes % fRP->fDstBpp == 0)) {
+            // RasterPipeline operates in pixel units so it has to go row by row if the src or dst
+            // strides aren't multiples of the pixel sizes or don't fit in an int
+            (!fRP->fSwizzler &&
+             (srcRowBytes % fRP->fSrcBpp != 0 || dstRowBytes % fRP->fDstBpp != 0 ||
+              !SkTFitsIn<int>(srcRowBytes / fRP->fSrcBpp) ||
+              !SkTFitsIn<int>(dstRowBytes / fRP->fDstBpp)))) {
             // Set the strides to 0 when the control loop will be handling the src/dst pointers
             fRP->fSrcCtx.stride = 0;
             fRP->fDstCtx.stride = 0;

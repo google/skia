@@ -7,10 +7,12 @@
 
 #include "tests/Test.h"
 
+#include "include/core/SkAlphaType.h"
 #include "include/core/SkColorType.h"
 #include "include/gpu/graphite/Context.h"
 #include "include/gpu/graphite/TextureInfo.h"
 #include "include/private/SkTArray.h"
+#include "include/private/SkTo.h"
 #include "src/core/SkColorSpaceXformSteps.h"
 #include "src/core/SkFloatBits.h"
 #include "src/core/SkHalf.h"
@@ -23,6 +25,11 @@
 #include "src/gpu/graphite/TextureFormatXferFn.h"
 #include "src/gpu/graphite/TextureInfoPriv.h"
 #include "tools/ToolUtils.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <limits>
 
 // Uncomment the SK_ABORT() to exit on first pixel mismatch to help debugging
 #define STOP_ON_TRANSFER_FAILURE // SK_ABORT();
@@ -1425,6 +1432,127 @@ void run_texture_format_test(skiatest::Reporter* r, const Caps* caps, TextureFor
 DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(TextureFormatTest, r, ctx, CtsEnforcement::kApiLevel_202604) {
     for (int i = 0; i < kTextureFormatCount; ++i) {
         run_texture_format_test(r, ctx->priv().caps(), static_cast<TextureFormat>(i));
+    }
+}
+
+DEF_TEST(TextureFormatXferFn_RowBytes, r) {
+    // kRGBA_F16 skips the 8888 swizzler fast path, exercising SkRasterPipeline row stride logic
+    // with 8-byte pixels.
+    static constexpr int kWidth = 19;  // > 16 to cover SIMD tail handling
+    static constexpr int kHeight = 5;
+    static constexpr size_t kBpp = 8;
+    static constexpr size_t kTightRowBytes = kWidth * kBpp;
+    static constexpr uint8_t kSentinel = 0xCD;
+
+    // Dense and padded multiples of kBpp, plus a 4-byte-aligned stride not divisible by kBpp.
+    static constexpr size_t kRowBytes[] = {
+            kTightRowBytes,
+            (kWidth + 3) * kBpp,
+            kTightRowBytes + 4,
+    };
+
+    const auto makeCase = [](bool cpuToGpu) {
+        const SkColorSpaceXformSteps steps{nullptr,
+                                           cpuToGpu ? kUnpremul_SkAlphaType : kPremul_SkAlphaType,
+                                           nullptr,
+                                           cpuToGpu ? kPremul_SkAlphaType : kUnpremul_SkAlphaType};
+        return cpuToGpu ? TextureFormatXferFn::MakeCpuToGpu(kRGBA_F16_SkColorType,
+                                                            steps,
+                                                            TextureFormat::kRGBA16F,
+                                                            Swizzle::RGBA())
+                        : TextureFormatXferFn::MakeGpuToCpu(TextureFormat::kRGBA16F,
+                                                            Swizzle::RGBA(),
+                                                            steps,
+                                                            kRGBA_F16_SkColorType);
+    };
+
+    const auto makeBuffer = [](size_t size, uint8_t fill = 0) {
+        const int count = SkToInt(size);
+        skia_private::TArray<uint8_t> buf(count);
+        buf.push_back_n(count, fill);
+        return buf;
+    };
+
+    // Populate distinct, non-zero-alpha pixels so row shifts are not masked by uniform data.
+    skia_private::TArray<uint8_t> tightSrc = makeBuffer(kTightRowBytes * kHeight);
+    for (int y = 0; y < kHeight; ++y) {
+        for (int x = 0; x < kWidth; ++x) {
+            const float a = 0.25f + 0.75f * (((x * 3 + y * 5) % 16) / 15.0f);
+            const SkHalf px[4] = {
+                    SkFloatToHalf((((x * 7 + y * 13) % 97) / 96.0f) * a),
+                    SkFloatToHalf((((x * 11 + y * 17) % 89) / 88.0f) * a),
+                    SkFloatToHalf((((x * 19 + y * 23) % 83) / 82.0f) * a),
+                    SkFloatToHalf(a),
+            };
+            memcpy(tightSrc.data() + y * kTightRowBytes + x * kBpp, px, kBpp);
+        }
+    }
+
+    for (bool cpuToGpu : {true, false}) {
+        const skiatest::ReporterContext dirScope(r, SkString(cpuToGpu ? "CpuToGpu" : "GpuToCpu"));
+        const std::optional<TextureFormatXferFn> xferFn = makeCase(cpuToGpu);
+        REPORTER_ASSERT(r, xferFn.has_value());
+        if (!xferFn.has_value()) {
+            continue;
+        }
+        REPORTER_ASSERT(r, xferFn->usesRasterPipeline() && !xferFn->usesXferOps());
+
+        // Single-row reference avoids 2D stride handling completely.
+        skia_private::TArray<uint8_t> expected = makeBuffer(kTightRowBytes * kHeight);
+        for (int y = 0; y < kHeight; ++y) {
+            xferFn->run(kWidth,
+                        1,
+                        tightSrc.data() + y * kTightRowBytes,
+                        kTightRowBytes,
+                        expected.data() + y * kTightRowBytes,
+                        kTightRowBytes);
+        }
+
+        for (size_t srcRB : kRowBytes) {
+            skia_private::TArray<uint8_t> src = makeBuffer(srcRB * kHeight, 0xAB);
+            for (int y = 0; y < kHeight; ++y) {
+                memcpy(src.data() + y * srcRB,
+                       tightSrc.data() + y * kTightRowBytes,
+                       kTightRowBytes);
+            }
+            for (size_t dstRB : kRowBytes) {
+                const skiatest::ReporterContext strideScope(
+                        r, SkStringPrintf("srcRB=%zu dstRB=%zu", srcRB, dstRB));
+                skia_private::TArray<uint8_t> dst = makeBuffer(dstRB * kHeight, kSentinel);
+                xferFn->run(kWidth, kHeight, src.data(), srcRB, dst.data(), dstRB);
+                for (int y = 0; y < kHeight; ++y) {
+                    const skiatest::ReporterContext rowScope(r, SkStringPrintf("y=%d", y));
+                    const uint8_t* dstRow = dst.data() + y * dstRB;
+                    const uint8_t* expRow = expected.data() + y * kTightRowBytes;
+                    const bool rowMatch = memcmp(dstRow, expRow, kTightRowBytes) == 0;
+                    REPORTER_ASSERT(r, rowMatch, "pixel mismatch");
+                    const bool padMatch = std::all_of(dstRow + kTightRowBytes,
+                                                      dstRow + dstRB,
+                                                      [](uint8_t b) { return b == kSentinel; });
+                    REPORTER_ASSERT(r, padMatch, "padding overwritten");
+                    if (!rowMatch || !padMatch) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        // Pixel stride exceeding INT_MAX must fall back to row-by-row rather than overflowing int.
+        if constexpr (sizeof(size_t) > sizeof(int)) {
+            const size_t hugeRB = (SkToSizeT(std::numeric_limits<int>::max()) + 1) * kBpp;
+            skia_private::TArray<uint8_t> dst = makeBuffer(kTightRowBytes, kSentinel);
+            {
+                const skiatest::ReporterContext scope(r, SkString("huge srcRowBytes"));
+                xferFn->run(kWidth, 1, tightSrc.data(), hugeRB, dst.data(), kTightRowBytes);
+                REPORTER_ASSERT(r, memcmp(dst.data(), expected.data(), kTightRowBytes) == 0);
+            }
+            std::fill(dst.begin(), dst.end(), kSentinel);
+            {
+                const skiatest::ReporterContext scope(r, SkString("huge dstRowBytes"));
+                xferFn->run(kWidth, 1, tightSrc.data(), kTightRowBytes, dst.data(), hugeRB);
+                REPORTER_ASSERT(r, memcmp(dst.data(), expected.data(), kTightRowBytes) == 0);
+            }
+        }
     }
 }
 
