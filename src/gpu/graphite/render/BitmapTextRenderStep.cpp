@@ -83,11 +83,9 @@ BitmapTextRenderStep::BitmapTextRenderStep(Layout layout, skgpu::MaskFormat vari
                      /*varyings=*/
                      {{{"textureCoords", SkSLType::kFloat2},
 #ifdef SK_DISABLE_GRAPHITE_NONINTEGRAL_VARYINGS_FLAT_INTERPOLATION
-                      {"textureBounds", SkSLType::kFloat4},
                       {"texIndex", SkSLType::kHalf},
                       {"maskFormat", SkSLType::kHalf}
 #else
-                      {"textureBounds", SkSLType::kFloat4, Interpolation::kFlat},
                       // TODO(nscobie): If we keep flat interpolation here, consider switching
                       // `texIndex` to an int instead of having to cast it in the fragment shader.
                       {"texIndex", SkSLType::kHalf, Interpolation::kFlat},
@@ -127,10 +125,8 @@ std::string BitmapTextRenderStep::vertexSkSL(const RootNodesInfo&) const {
                                                "xyPos, "
                                                "strikeToSourceScale, "
                                                "depth, "
-                                               "/*atlasPadding=*/0.0, "
                                                "textureCoords, "
                                                "unormTexCoords, "
-                                               "textureBounds, "
                                                "stepLocalCoords);";
 }
 
@@ -160,7 +156,6 @@ std::string BitmapTextRenderStep::fragmentColorSkSL(const RootNodesInfo&) const 
 #else
                                                  "int(texIndex), "
 #endif
-                                                 "textureBounds, "
                                                  "text_atlas_0, "
                                                  "text_atlas_1, "
                                                  "text_atlas_2, "
@@ -178,7 +173,6 @@ const char* BitmapTextRenderStep::fragmentCoverageSkSL() const {
 #else
                                                                          "int(texIndex), "
 #endif
-                                                                         "textureBounds, "
                                                                          "text_atlas_0, "
                                                                          "text_atlas_1, "
                                                                          "text_atlas_2, "

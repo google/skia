@@ -1394,12 +1394,10 @@ $pure half4 sk_gaussian_colorfilter(half4 inColor) {
 
 $pure half4 sample_indexed_atlas(float2 textureCoords,
                                  int atlasIndex,
-                                 float4 textureBounds,
                                  sampler2D atlas0,
                                  sampler2D atlas1,
                                  sampler2D atlas2,
                                  sampler2D atlas3) {
-    textureCoords = clamp(textureCoords, textureBounds.LT, textureBounds.RB);
     switch (atlasIndex) {
         case 1:
             return sample(atlas1, textureCoords);
@@ -1414,36 +1412,32 @@ $pure half4 sample_indexed_atlas(float2 textureCoords,
 
 $pure half3 $sample_indexed_atlas_lcd(float2 textureCoords,
                                       int atlasIndex,
-                                      float4 textureBounds,
                                       float2 offset,
                                       sampler2D atlas0,
                                       sampler2D atlas1,
                                       sampler2D atlas2,
                                       sampler2D atlas3) {
-    float2 tc0 = clamp(textureCoords - offset, textureBounds.LT, textureBounds.RB);
-    float2 tc1 = clamp(textureCoords,          textureBounds.LT, textureBounds.RB);
-    float2 tc2 = clamp(textureCoords + offset, textureBounds.LT, textureBounds.RB);
     half3 distance = half3(1);
     switch (atlasIndex) {
         case 1:
-            distance.x = sample(atlas1, tc0).r;
-            distance.y = sample(atlas1, tc1).r;
-            distance.z = sample(atlas1, tc2).r;
+            distance.x = sample(atlas1, textureCoords - offset).r;
+            distance.y = sample(atlas1, textureCoords).r;
+            distance.z = sample(atlas1, textureCoords + offset).r;
             break;
         case 2:
-            distance.x = sample(atlas2, tc0).r;
-            distance.y = sample(atlas2, tc1).r;
-            distance.z = sample(atlas2, tc2).r;
+            distance.x = sample(atlas2, textureCoords - offset).r;
+            distance.y = sample(atlas2, textureCoords).r;
+            distance.z = sample(atlas2, textureCoords + offset).r;
             break;
         case 3:
-            distance.x = sample(atlas3, tc0).r;
-            distance.y = sample(atlas3, tc1).r;
-            distance.z = sample(atlas3, tc2).r;
+            distance.x = sample(atlas3, textureCoords - offset).r;
+            distance.y = sample(atlas3, textureCoords).r;
+            distance.z = sample(atlas3, textureCoords + offset).r;
             break;
         default:
-            distance.x = sample(atlas0, tc0).r;
-            distance.y = sample(atlas0, tc1).r;
-            distance.z = sample(atlas0, tc2).r;
+            distance.x = sample(atlas0, textureCoords - offset).r;
+            distance.y = sample(atlas0, textureCoords).r;
+            distance.z = sample(atlas0, textureCoords + offset).r;
             break;
     }
     return distance;
@@ -1507,7 +1501,6 @@ $pure half4 sdf_text_lcd_coverage_fn(float2 textureCoords,
                                      half4 gammaParams,
                                      float2 unormTexCoords,
                                      int texIndex,
-                                     float4 textureBounds,
                                      sampler2D atlas0,
                                      sampler2D atlas1,
                                      sampler2D atlas2,
@@ -1521,7 +1514,6 @@ $pure half4 sdf_text_lcd_coverage_fn(float2 textureCoords,
 
     half3 distance = $sample_indexed_atlas_lcd(textureCoords,
                                                texIndex,
-                                               textureBounds,
                                                offset,
                                                atlas0,
                                                atlas1,
