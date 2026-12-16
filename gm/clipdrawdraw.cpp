@@ -12,7 +12,7 @@
 #include "include/core/SkRect.h"
 #include "include/core/SkRegion.h"
 
-// This GM exercises the use case found in crbug.com/423834.
+// This GM exercises the use case found in crbug.com/41137521.
 // The following pattern:
 //    save();
 //    clipRect(rect, noAA);
@@ -21,6 +21,15 @@
 //
 //    drawRect(rect, noAA);
 // can leave 1 pixel wide remnants of the first rect.
+//
+// On CPU (8888) and Graphite, both non-AA clipRect and non-AA filled drawRect snap to pixel
+// boundaries via round(), so no remnants appear.
+//
+// On Ganesh, ClipStack intentionally snaps non-AA axis-aligned clipRects via round() in both
+// preApply() and apply() (crbug.com/591187601) so they match each other, CPU SkRasterClip, and
+// Graphite, whereas unclipped non-AA drawRects pass fractional coordinates directly to the GPU
+// (top-left fill rules on single-sample, or MSAA/DMSAA coverage on multisampled surfaces). Refer
+// to skbug.com/598234090.
 static void Draw(SkCanvas* canvas, const SkRect& rect) {
         SkPaint p;
         p.setAntiAlias(false);

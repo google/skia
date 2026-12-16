@@ -1293,7 +1293,8 @@ GrClip::PreClipResult ClipStack::preApply(const SkRect& bounds, GrAA aa) const {
                 SkASSERT(back.clipType() == ClipState::kDeviceRect);
                 // Non-AA axis-aligned rects whose inner and outer bounds match are applied as an
                 // integer scissor in apply(); report the same rounded bounds here so callers such
-                // as SurfaceDrawContext::attemptQuadOptimization() match apply().
+                // as SurfaceDrawContext::attemptQuadOptimization() match apply(). See
+                // gm/clipdrawdraw.cpp for the tradeoff with unclipped non-AA drawRect().
                 SkRect rect = back.aa() == GrAA::kNo && back.innerBounds() == back.outerBounds()
                                       ? SkRect::Make(back.outerBounds())
                                       : back.shape().rect();
