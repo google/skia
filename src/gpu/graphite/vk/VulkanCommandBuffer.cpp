@@ -282,6 +282,7 @@ void VulkanCommandBuffer::onResetCommandBuffer() {
     VULKAN_CALL_ERRCHECK(fSharedContext, ResetCommandPool(fSharedContext->device(), fPool, 0));
     fActiveGraphicsPipeline = nullptr;
     fBindUniformBuffers = true;
+    fBindTextureSamplers = false;
     fBoundIndirectBuffer = VK_NULL_HANDLE;
     fBoundIndirectBufferOffset = 0;
     fTargetTexture = nullptr;
@@ -1344,6 +1345,7 @@ void VulkanCommandBuffer::bindGraphicsPipeline(const GraphicsPipeline* graphicsP
     // then descriptor sets do not need to be re-bound. For now, simply force a re-binding of
     // descriptor sets with any new bindGraphicsPipeline DrawPassCommand.
     fBindUniformBuffers = true;
+    fBindTextureSamplers = true;
 
     fActiveGraphicsPipeline->updateDynamicState(
             fSharedContext, fPrimaryCommandBuffer, previousGraphicsPipeline);
@@ -1413,11 +1415,10 @@ void VulkanCommandBuffer::recordBufferBindingInfo(const BindBufferInfo& info, Un
 void VulkanCommandBuffer::syncDescriptorSets() {
     if (fBindUniformBuffers) {
         this->bindUniformBuffers();
-        // Changes to descriptor sets in lower slot numbers disrupt later set bindings. Currently,
-        // the descriptor set which houses uniform buffers is at a lower slot than the texture /
-        // sampler set, so rebinding uniform buffers necessitates re-binding any texture/samplers.
-        fBindTextureSamplers = true;
     }
+    // bindGraphicsPipeline() dirties fBindTextureSamplers, so bindUniformBuffers() binds set 1
+    // with the same VkPipelineLayout as set 2 (including push constants), leaving set 2
+    // undisturbed. loadMSAAFromResolve() also dirties both flags directly.
     if (fBindTextureSamplers) {
         this->bindTextureSamplers();
     }
