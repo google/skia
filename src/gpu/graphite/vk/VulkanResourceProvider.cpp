@@ -12,6 +12,8 @@
 #include "include/gpu/graphite/BackendTexture.h"
 #include "include/gpu/graphite/vk/VulkanGraphiteTypes.h"
 #include "include/gpu/vk/VulkanMutableTextureState.h"
+#include "include/private/SkTArray.h"
+#include "include/private/SkTo.h"
 #include "src/gpu/graphite/ComputePipeline.h"
 #include "src/gpu/graphite/GraphicsPipeline.h"
 #include "src/gpu/graphite/RenderPassDesc.h"
@@ -215,7 +217,9 @@ GraphiteResourceKey build_desc_set_key(const SkSpan<const DescriptorData>& reque
     // The number of int32s needed for a key can depend on whether we use immutable samplers or not.
     // So, accumulate key data while passing through to check for that quantity and simply copy into
     // builder afterwards.
-    skia_private::TArray<uint32_t> keyData(requestedDescriptors.size() + 1);
+    constexpr int kInlineKeyDataCount = 16;
+    skia_private::STArray<kInlineKeyDataCount, uint32_t> keyData;
+    keyData.reserve_exact(SkToInt(requestedDescriptors.size() + 1));
 
     keyData.push_back(requestedDescriptors.size());
     for (const DescriptorData& desc : requestedDescriptors) {

@@ -1680,7 +1680,9 @@ void VulkanCommandBuffer::recordTextureAndSamplerDescSet(
     }
 
     if (!set) {
-        TArray<DescriptorData> descriptors(numTexSamplers);
+        constexpr int kInlineTexSamplerCount = 8;
+        STArray<kInlineTexSamplerCount, DescriptorData> descriptors;
+        descriptors.reserve_exact(numTexSamplers);
         if (command) {
             for (int i = 0; i < command->fNumTexSamplers; i++) {
                 // Embed immutable samplers into the descriptor set directly, which are held on the
@@ -1713,8 +1715,12 @@ void VulkanCommandBuffer::recordTextureAndSamplerDescSet(
             return;
         }
 
-        TArray<VkWriteDescriptorSet> writeDescriptorSets(numTexSamplers);
-        TArray<VkDescriptorImageInfo> descriptorImageInfos(numTexSamplers);
+        STArray<kInlineTexSamplerCount, VkWriteDescriptorSet> writeDescriptorSets;
+        STArray<kInlineTexSamplerCount, VkDescriptorImageInfo> descriptorImageInfos;
+        // Reserve upfront so push_back() never reallocates while populate_write_info() stores
+        // element addresses in VkWriteDescriptorSet::pImageInfo.
+        writeDescriptorSets.reserve_exact(numTexSamplers);
+        descriptorImageInfos.reserve_exact(numTexSamplers);
         if (command) {
             for (int i = 0; i < command->fNumTexSamplers; ++i) {
                 auto texture = static_cast<const VulkanTexture*>(
