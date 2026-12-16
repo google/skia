@@ -14,7 +14,6 @@
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkScalar.h"
 #include "include/core/SkString.h"
-#include "include/core/SkStrokeRec.h"
 #include "include/gpu/ganesh/GrRecordingContext.h"
 #include "include/private/SkAssert.h"
 #include "include/private/SkDebug.h"
@@ -24,6 +23,7 @@
 #include "include/private/SkTDArray.h"
 #include "include/private/SkTo.h"
 #include "include/private/gpu/ganesh/GrTypesPriv.h"
+#include "src/core/SkArenaAlloc.h"
 #include "src/core/SkColorData.h"
 #include "src/core/SkGeometry.h"
 #include "src/core/SkMatrixPriv.h"
@@ -37,6 +37,7 @@
 #include "src/gpu/ganesh/GrMeshDrawTarget.h"
 #include "src/gpu/ganesh/GrOpFlushState.h"
 #include "src/gpu/ganesh/GrPaint.h"
+#include "src/gpu/ganesh/GrPipeline.h"
 #include "src/gpu/ganesh/GrProcessorAnalysis.h"
 #include "src/gpu/ganesh/GrProcessorSet.h"
 #include "src/gpu/ganesh/GrProgramInfo.h"
@@ -50,10 +51,12 @@
 #include "src/gpu/ganesh/SurfaceDrawContext.h"
 #include "src/gpu/ganesh/effects/GrDisableColorXP.h"
 #include "src/gpu/ganesh/geometry/GrPathUtils.h"
+#include "src/gpu/ganesh/geometry/GrRect.h"
 #include "src/gpu/ganesh/geometry/GrStyledShape.h"
 #include "src/gpu/ganesh/ops/GrMeshDrawOp.h"
 #include "src/gpu/ganesh/ops/GrOp.h"
 #include "src/gpu/ganesh/ops/GrPathStencilSettings.h"
+#include "src/gpu/ganesh/ops/GrSimpleMeshDrawOpHelper.h"
 #include "src/gpu/ganesh/ops/GrSimpleMeshDrawOpHelperWithStencil.h"
 
 #if defined(GPU_TEST_UTILS)
@@ -64,11 +67,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <utility>
 
 class GrDstProxyView;
 class GrSurfaceProxyView;
-class SkArenaAlloc;
 enum class GrXferBarrierFlags;
 
 using namespace skia_private;
@@ -429,6 +432,10 @@ private:
 public:
     DEFINE_OP_CLASS_ID
 
+    // When stencilPassSettings is non-null, this op runs stencil-then-cover in a single op:
+    // stencilPassSettings stencils the path triangle fans (color disabled, hard clip only) and
+    // stencilSettings covers the path bounds (or backing store for inverse fills) with the real
+    // paint and full clip so dst-read OpsTask splits cannot separate the two passes.
     static GrOp::Owner Make(GrRecordingContext* context,
                             GrPaint&& paint,
                             const SkPath& path,
@@ -438,10 +445,13 @@ public:
                             bool isHairline,
                             GrAAType aaType,
                             const SkRect& devBounds,
-                            const GrUserStencilSettings* stencilSettings) {
+                            const GrUserStencilSettings* stencilSettings,
+                            const GrUserStencilSettings* stencilPassSettings = nullptr,
+                            const SkMatrix& coverLocalMatrix = SkMatrix::I()) {
         return Helper::FactoryHelper<DefaultPathOp>(context, std::move(paint), path, tolerance,
                                                     coverage, viewMatrix, isHairline, aaType,
-                                                    devBounds, stencilSettings);
+                                                    devBounds, stencilSettings, stencilPassSettings,
+                                                    coverLocalMatrix);
     }
 
     const char* name() const override { return "DefaultPathOp"; }
@@ -457,13 +467,21 @@ public:
     DefaultPathOp(GrProcessorSet* processorSet, const SkPMColor4f& color, const SkPath& path,
                   SkScalar tolerance, uint8_t coverage, const SkMatrix& viewMatrix, bool isHairline,
                   GrAAType aaType, const SkRect& devBounds,
-                  const GrUserStencilSettings* stencilSettings)
+                  const GrUserStencilSettings* stencilSettings,
+                  const GrUserStencilSettings* stencilPassSettings,
+                  const SkMatrix& coverLocalMatrix)
             : INHERITED(ClassID())
             , fHelper(processorSet, aaType, stencilSettings)
+            , fStencilPassSettings(stencilPassSettings)
+            , fViewMatrix(viewMatrix)
+            , fCoverLocalMatrix(coverLocalMatrix)
+            , fCoverRect(path.isInverseFillType() ? devBounds : SkRect::MakeEmpty())
             , fColor(color)
             , fCoverage(coverage)
-            , fViewMatrix(viewMatrix)
             , fIsHairline(isHairline) {
+        SkASSERT(!stencilPassSettings ||
+                 (!isHairline && coverage == 0xff && !stencilPassSettings->isUnused() &&
+                  stencilSettings && !stencilSettings->isUnused()));
         fPaths.emplace_back(PathData{path, tolerance});
 
         HasAABloat aaBloat = (aaType == GrAAType::kNone) ? HasAABloat ::kNo : HasAABloat::kYes;
@@ -483,6 +501,9 @@ public:
     }
 
 private:
+    bool isTwoPass() const { return fStencilPassSettings != nullptr; }
+    bool isInverseFill() const { return fPaths[0].fPath.isInverseFillType(); }
+
     GrPrimitiveType primType() const {
         if (this->isHairline()) {
             int instanceCount = fPaths.size();
@@ -499,6 +520,19 @@ private:
 
     GrProgramInfo* programInfo() override { return fProgramInfo; }
 
+    void onPrePrepareDraws(GrRecordingContext* context,
+                           const GrSurfaceProxyView& writeView,
+                           GrAppliedClip* clip,
+                           const GrDstProxyView& dstProxyView,
+                           GrXferBarrierFlags renderPassXferBarriers,
+                           GrLoadOp colorLoadOp) override {
+        GrMeshDrawOp::onPrePrepareDraws(context, writeView, clip, dstProxyView,
+                                        renderPassXferBarriers, colorLoadOp);
+        if (fStencilProgramInfo) {
+            context->priv().recordProgramInfo(fStencilProgramInfo);
+        }
+    }
+
     void onCreateProgramInfo(const GrCaps* caps,
                              SkArenaAlloc* arena,
                              const GrSurfaceProxyView& writeView,
@@ -507,43 +541,82 @@ private:
                              const GrDstProxyView& dstProxyView,
                              GrXferBarrierFlags renderPassXferBarriers,
                              GrLoadOp colorLoadOp) override {
-        GrGeometryProcessor* gp;
-        {
-            using namespace GrDefaultGeoProcFactory;
-            Color color(this->color());
-            Coverage coverage(this->coverage());
-            LocalCoords localCoords(fHelper.usesLocalCoords() ? LocalCoords::kUsePosition_Type
-                                                              : LocalCoords::kUnused_Type);
-            gp = GrDefaultGeoProcFactory::Make(arena,
-                                               color,
-                                               coverage,
-                                               localCoords,
-                                               this->viewMatrix());
+        using namespace GrDefaultGeoProcFactory;
+        if (this->isTwoPass()) {
+            GrGeometryProcessor* stencilGP = GrDefaultGeoProcFactory::Make(
+                    arena, Color(SK_PMColor4fTRANSPARENT), Coverage(Coverage::kSolid_Type),
+                    LocalCoords(LocalCoords::kUnused_Type), this->viewMatrix());
+            SkASSERT(stencilGP->vertexStride() == sizeof(SkPoint));
+
+            GrPipeline::InitArgs stencilPipelineArgs;
+            stencilPipelineArgs.fInputFlags = fHelper.pipelineFlags();
+            stencilPipelineArgs.fCaps = caps;
+            const GrPipeline* stencilPipeline = arena->make<GrPipeline>(
+                    stencilPipelineArgs, GrDisableColorXPFactory::MakeXferProcessor(),
+                    appliedClip.hardClip());
+            fStencilProgramInfo = GrSimpleMeshDrawOpHelper::CreateProgramInfo(
+                    caps, arena, stencilPipeline, writeView, usesMSAASurface, stencilGP,
+                    GrPrimitiveType::kTriangles, renderPassXferBarriers, colorLoadOp,
+                    fStencilPassSettings);
         }
 
+        const bool coverInDevSpace = this->isTwoPass() && this->isInverseFill();
+        LocalCoords localCoords = LocalCoords::kUnused_Type;
+        if (fHelper.usesLocalCoords()) {
+            localCoords = coverInDevSpace
+                                  ? LocalCoords(LocalCoords::kUsePosition_Type, &fCoverLocalMatrix)
+                                  : LocalCoords(LocalCoords::kUsePosition_Type);
+        }
+        const SkMatrix& gpViewMatrix = coverInDevSpace ? SkMatrix::I() : this->viewMatrix();
+        GrGeometryProcessor* gp = GrDefaultGeoProcFactory::Make(
+                arena, Color(this->color()), Coverage(this->coverage()), localCoords, gpViewMatrix);
         SkASSERT(gp->vertexStride() == sizeof(SkPoint));
 
-        fProgramInfo =  fHelper.createProgramInfoWithStencil(caps, arena, writeView,
-                                                             usesMSAASurface,
-                                                             std::move(appliedClip), dstProxyView,
-                                                             gp, this->primType(),
-                                                             renderPassXferBarriers, colorLoadOp);
-
+        const GrPrimitiveType primType =
+                this->isTwoPass() ? GrPrimitiveType::kTriangles : this->primType();
+        fProgramInfo = fHelper.createProgramInfoWithStencil(
+                caps, arena, writeView, usesMSAASurface, std::move(appliedClip), dstProxyView,
+                gp, primType, renderPassXferBarriers, colorLoadOp);
     }
 
     bool onPrepareDraws(GrMeshDrawTarget* target) override {
-        PathGeoBuilder pathGeoBuilder(this->primType(), target, &fMeshes);
-
-        // fill buffers
-        for (int i = 0; i < fPaths.size(); i++) {
-            const PathData& args = fPaths[i];
-            pathGeoBuilder.addPath(args.fPath, args.fTolerance);
+        // Scope PathGeoBuilder so its destructor emits the final mesh and puts back unused buffer
+        // space before we inspect fMeshes or allocate the cover quad vertices.
+        {
+            PathGeoBuilder pathGeoBuilder(this->primType(), target, &fMeshes);
+            for (int i = 0; i < fPaths.size(); i++) {
+                const PathData& args = fPaths[i];
+                pathGeoBuilder.addPath(args.fPath, args.fTolerance);
+            }
+            if (!pathGeoBuilder.isValid()) {
+                return false;
+            }
         }
-        return pathGeoBuilder.isValid();
+
+        if (this->isTwoPass() && (this->isInverseFill() || !fMeshes.empty())) {
+            SkASSERT(!this->isInverseFill() || fPaths.size() == 1);
+            QuadHelper helper(target, sizeof(SkPoint), fPaths.size());
+            SkPoint* verts = static_cast<SkPoint*>(helper.vertices());
+            if (!verts) {
+                SKIA_LOG_E("Failed to allocate cover vertex buffer for DefaultPathRenderer");
+                return false;
+            }
+            for (int i = 0; i < fPaths.size(); ++i) {
+                const SkRect& rect =
+                        this->isInverseFill() ? fCoverRect : fPaths[i].fPath.getBounds();
+                verts[0] = {rect.fLeft, rect.fTop};
+                verts[1] = {rect.fLeft, rect.fBottom};
+                verts[2] = {rect.fRight, rect.fTop};
+                verts[3] = {rect.fRight, rect.fBottom};
+                verts += 4;
+            }
+            fCoverMesh = helper.mesh();
+        }
+        return true;
     }
 
     bool onExecute(GrOpFlushState* flushState, const SkRect& chainBounds) override {
-        if (fMeshes.empty()) {
+        if (this->isTwoPass() ? !fCoverMesh : fMeshes.empty()) {
             return true;
         }
         if (!fProgramInfo) {
@@ -551,6 +624,21 @@ private:
             if (!fProgramInfo) {
                 return false;
             }
+        }
+
+        if (this->isTwoPass()) {
+            if (!fMeshes.empty()) {
+                SkASSERT(fStencilProgramInfo);
+                flushState->bindPipelineAndScissorClip(*fStencilProgramInfo, chainBounds);
+                for (int i = 0; i < fMeshes.size(); ++i) {
+                    if (!flushState->drawMesh(*fMeshes[i])) {
+                        return false;
+                    }
+                }
+            }
+            flushState->bindPipelineAndScissorClip(*fProgramInfo, chainBounds);
+            flushState->bindTextures(fProgramInfo->geomProc(), nullptr, fProgramInfo->pipeline());
+            return flushState->drawMesh(*fCoverMesh);
         }
 
         flushState->bindPipelineAndScissorClip(*fProgramInfo, chainBounds);
@@ -565,6 +653,33 @@ private:
 
     CombineResult onCombineIfPossible(GrOp* t, SkArenaAlloc*, const GrCaps& caps) override {
         DefaultPathOp* that = t->cast<DefaultPathOp>();
+        if (this->isTwoPass() != that->isTwoPass()) {
+            return CombineResult::kCannotCombine;
+        }
+        if (this->isTwoPass()) {
+            if (this->isInverseFill() || that->isInverseFill()) {
+                return CombineResult::kCannotCombine;
+            }
+            if (fStencilPassSettings != that->fStencilPassSettings) {
+                return CombineResult::kCannotCombine;
+            }
+            // Round out to pixel boundaries so paths separated by a subpixel gap cannot
+            // conflate stencil bits within a shared pixel.
+            if (!this->bounds().isFinite() || !that->bounds().isFinite()) {
+                return CombineResult::kCannotCombine;
+            }
+            SkRect thisBounds, thatBounds;
+            this->bounds().roundOut(&thisBounds);
+            that->bounds().roundOut(&thatBounds);
+            if (GrRectsTouchOrOverlap(thisBounds, thatBounds)) {
+                return CombineResult::kCannotCombine;
+            }
+            if (CombinedQuadCountWillOverflow(fHelper.aaType(),
+                                              /*willBeUpgradedToAA=*/false,
+                                              fPaths.size() + that->fPaths.size())) {
+                return CombineResult::kCannotCombine;
+            }
+        }
         if (!fHelper.isCompatible(that->fHelper, caps, this->bounds(), that->bounds())) {
             return CombineResult::kCannotCombine;
         }
@@ -612,17 +727,45 @@ private:
     };
 
     STArray<1, PathData, true> fPaths;
-    Helper fHelper;
-    SkPMColor4f fColor;
-    uint8_t fCoverage;
-    SkMatrix fViewMatrix;
-    bool fIsHairline;
-
     SkTDArray<GrSimpleMesh*> fMeshes;
+    Helper fHelper;
+    const GrUserStencilSettings* const fStencilPassSettings;
+    GrSimpleMesh* fCoverMesh = nullptr;
     GrProgramInfo* fProgramInfo = nullptr;
+    const GrProgramInfo* fStencilProgramInfo = nullptr;
+
+    SkMatrix fViewMatrix;
+    // Used only for inverse fills: fCoverRect holds device-space bounds (devBounds) and
+    // fCoverLocalMatrix maps those device-space cover vertices back to local coordinates.
+    // Non-inverse two-pass fills use each path's own local bounds from fPaths instead.
+    const SkMatrix fCoverLocalMatrix;
+    const SkRect fCoverRect;
+    SkPMColor4f fColor;
+
+    uint8_t fCoverage;
+    bool fIsHairline;
 
     using INHERITED = GrMeshDrawOp;
 };
+
+struct StencilCoverPasses {
+    const GrUserStencilSettings* fStencil;
+    const GrUserStencilSettings* fCover;
+};
+
+StencilCoverPasses get_stencil_cover_passes(SkPathFillType fillType) {
+    switch (fillType) {
+        case SkPathFillType::kInverseEvenOdd:
+            return {.fStencil = &gEOStencilPass, .fCover = &gInvEOColorPass};
+        case SkPathFillType::kEvenOdd:
+            return {.fStencil = &gEOStencilPass, .fCover = &gEOColorPass};
+        case SkPathFillType::kInverseWinding:
+            return {.fStencil = &gWindStencilPass, .fCover = &gInvWindColorPass};
+        case SkPathFillType::kWinding:
+            return {.fStencil = &gWindStencilPass, .fCover = &gWindColorPass};
+    }
+    SkUNREACHABLE;
+}
 
 }  // anonymous namespace
 
@@ -633,9 +776,6 @@ private:
 GR_DRAW_OP_TEST_DEFINE(DefaultPathOp) {
     SkMatrix viewMatrix = GrTest::TestMatrix(random);
 
-    // For now just hairlines because the other types of draws require two ops.
-    // TODO we should figure out a way to combine the stencil and cover steps into one op.
-    GrStyle style(SkStrokeRec::kHairline_InitStyle);
     const SkPath& path = GrTest::TestPath(random);
 
     // Compute srcSpaceTol
@@ -643,14 +783,46 @@ GR_DRAW_OP_TEST_DEFINE(DefaultPathOp) {
     SkScalar tol = GrPathUtils::kDefaultTolerance;
     SkScalar srcSpaceTol = GrPathUtils::scaleToleranceToSrc(tol, viewMatrix, bounds);
 
-    viewMatrix.mapRect(&bounds);
-    uint8_t coverage = GrTest::RandomCoverage(random);
     GrAAType aaType = GrAAType::kNone;
     if (numSamples > 1 && random->nextBool()) {
         aaType = GrAAType::kMSAA;
     }
+
+    if (sdc->asRenderTargetProxy()->canUseStencil(*context->priv().caps()) && random->nextBool()) {
+        static constexpr std::array<SkPathFillType, 4> kFillTypes = {
+                SkPathFillType::kWinding,
+                SkPathFillType::kEvenOdd,
+                SkPathFillType::kInverseWinding,
+                SkPathFillType::kInverseEvenOdd,
+        };
+        const SkPath fillPath =
+                path.makeFillType(kFillTypes[random->nextULessThan(SkToU32(kFillTypes.size()))]);
+        SkMatrix coverLocalMatrix = SkMatrix::I();
+        bool validMatrix = true;
+        if (fillPath.isInverseFillType()) {
+            if (const std::optional<SkMatrix> inv = viewMatrix.invert()) {
+                coverLocalMatrix = *inv;
+            } else {
+                validMatrix = false;
+            }
+        }
+        if (validMatrix) {
+            const StencilCoverPasses passes = get_stencil_cover_passes(fillPath.getFillType());
+            const SkRect devBounds =
+                    fillPath.isInverseFillType()
+                            ? SkRect::Make(sdc->asRenderTargetProxy()->backingStoreDimensions())
+                            : viewMatrix.mapRect(bounds);
+            return DefaultPathOp::Make(context, std::move(paint), fillPath, srcSpaceTol, 0xff,
+                                       viewMatrix, /*isHairline=*/false, aaType, devBounds,
+                                       passes.fCover, passes.fStencil, coverLocalMatrix);
+        }
+    }
+
+    viewMatrix.mapRect(&bounds);
+    uint8_t coverage = GrTest::RandomCoverage(random);
     return DefaultPathOp::Make(context, std::move(paint), path, srcSpaceTol, coverage, viewMatrix,
-                               true, aaType, bounds, GrGetRandomStencil(random, context));
+                               /*isHairline=*/true, aaType, bounds,
+                               GrGetRandomStencil(random, context));
 }
 
 #endif
@@ -682,74 +854,6 @@ bool DefaultPathRenderer::internalDrawPath(skgpu::ganesh::SurfaceDrawContext* sd
         SkASSERT(shape.style().isSimpleFill());
     }
 
-    int                          passCount = 0;
-    std::array<const GrUserStencilSettings*, 2> passes = {};
-    bool                         reverse = false;
-    bool                         lastPassIsBounds;
-
-    if (isHairline) {
-        passCount = 1;
-        if (stencilOnly) {
-            passes[0] = &gDirectToStencil;
-        } else {
-            passes[0] = &userStencilSettings;
-        }
-        lastPassIsBounds = false;
-    } else {
-        if (single_pass_shape(shape)) {
-            passCount = 1;
-            if (stencilOnly) {
-                passes[0] = &gDirectToStencil;
-            } else {
-                passes[0] = &userStencilSettings;
-            }
-            lastPassIsBounds = false;
-        } else {
-            switch (path.getFillType()) {
-                case SkPathFillType::kInverseEvenOdd:
-                    reverse = true;
-                    [[fallthrough]];
-                case SkPathFillType::kEvenOdd:
-                    passes[0] = &gEOStencilPass;
-                    if (stencilOnly) {
-                        passCount = 1;
-                        lastPassIsBounds = false;
-                    } else {
-                        passCount = 2;
-                        lastPassIsBounds = true;
-                        if (reverse) {
-                            passes[1] = &gInvEOColorPass;
-                        } else {
-                            passes[1] = &gEOColorPass;
-                        }
-                    }
-                    break;
-
-                case SkPathFillType::kInverseWinding:
-                    reverse = true;
-                    [[fallthrough]];
-                case SkPathFillType::kWinding:
-                    passes[0] = &gWindStencilPass;
-                    passCount = 2;
-                    if (stencilOnly) {
-                        lastPassIsBounds = false;
-                        --passCount;
-                    } else {
-                        lastPassIsBounds = true;
-                        if (reverse) {
-                            passes[passCount-1] = &gInvWindColorPass;
-                        } else {
-                            passes[passCount-1] = &gWindColorPass;
-                        }
-                    }
-                    break;
-                default:
-                    SkDEBUGFAIL("Unknown path fFill!");
-                    return false;
-            }
-        }
-    }
-
     SkScalar tol = GrPathUtils::kDefaultTolerance;
     SkScalar srcSpaceTol = GrPathUtils::scaleToleranceToSrc(tol, viewMatrix, path.getBounds());
 
@@ -757,50 +861,49 @@ bool DefaultPathRenderer::internalDrawPath(skgpu::ganesh::SurfaceDrawContext* sd
     GetPathDevBounds(path, sdc->asRenderTargetProxy()->backingStoreDimensions(),
                      viewMatrix, &devBounds);
 
-    SkRect coverBounds = SkRect::MakeEmpty();
-    SkMatrix coverLocalMatrix = SkMatrix::I();
-    if (lastPassIsBounds) {
-        if (reverse) {
-            // draw over the dev bounds (which will be the whole dst surface for inv fill).
-            coverBounds = devBounds;
-            SkMatrix vmi;
-            // mapRect through persp matrix may not be correct
-            if (!viewMatrix.hasPerspective() && viewMatrix.invert(&vmi)) {
-                vmi.mapRect(&coverBounds);
-            } else if (!viewMatrix.invert(&coverLocalMatrix)) {
-                return false;
-            }
+    if (isHairline || single_pass_shape(shape)) {
+        const GrUserStencilSettings* pass = stencilOnly ? &gDirectToStencil : &userStencilSettings;
+        GrOp::Owner op;
+        if (stencilOnly) {
+            GrPaint stencilPaint;
+            stencilPaint.setXPFactory(GrDisableColorXPFactory::Get());
+            op = DefaultPathOp::Make(context, std::move(stencilPaint), path, srcSpaceTol,
+                                     newCoverage, viewMatrix, isHairline, aaType, devBounds, pass);
         } else {
-            coverBounds = path.getBounds();
+            assert_alive(paint);
+            op = DefaultPathOp::Make(context, std::move(paint), path, srcSpaceTol, newCoverage,
+                                     viewMatrix, isHairline, aaType, devBounds, pass);
         }
+        sdc->addDrawOp(clip, std::move(op));
+        return true;
     }
 
-    for (int p = 0; p < passCount; ++p) {
-        if (lastPassIsBounds && (p == passCount-1)) {
-            const SkMatrix& viewM = (reverse && viewMatrix.hasPerspective()) ? SkMatrix::I() :
-                                                                               viewMatrix;
-            // This is a non-coverage aa rect op since we assert aaType != kCoverage at the start
-            assert_alive(paint);
-            sdc->stencilRect(clip, passes[p], std::move(paint),
-                             GrAA(aaType == GrAAType::kMSAA), viewM, coverBounds,
-                             &coverLocalMatrix);
-        } else {
-            bool stencilPass = stencilOnly || passCount > 1;
-            GrOp::Owner op;
-            if (stencilPass) {
-                GrPaint stencilPaint;
-                stencilPaint.setXPFactory(GrDisableColorXPFactory::Get());
-                op = DefaultPathOp::Make(context, std::move(stencilPaint), path, srcSpaceTol,
-                                         newCoverage, viewMatrix, isHairline, aaType, devBounds,
-                                         passes[p]);
-            } else {
-                assert_alive(paint);
-                op = DefaultPathOp::Make(context, std::move(paint), path, srcSpaceTol, newCoverage,
-                                         viewMatrix, isHairline, aaType, devBounds, passes[p]);
-            }
-            sdc->addDrawOp(clip, std::move(op));
-        }
+    const StencilCoverPasses passes = get_stencil_cover_passes(path.getFillType());
+
+    if (stencilOnly) {
+        GrPaint stencilPaint;
+        stencilPaint.setXPFactory(GrDisableColorXPFactory::Get());
+        auto op = DefaultPathOp::Make(context, std::move(stencilPaint), path, srcSpaceTol,
+                                      newCoverage, viewMatrix, /*isHairline=*/false, aaType,
+                                      devBounds, passes.fStencil);
+        sdc->addDrawOp(clip, std::move(op));
+        return true;
     }
+
+    SkASSERT(userStencilSettings.isUnused());
+    SkMatrix coverLocalMatrix = SkMatrix::I();
+    if (path.isInverseFillType()) {
+        const std::optional<SkMatrix> inv = viewMatrix.invert();
+        if (!inv) {
+            return false;
+        }
+        coverLocalMatrix = *inv;
+    }
+    assert_alive(paint);
+    auto op = DefaultPathOp::Make(context, std::move(paint), path, srcSpaceTol, newCoverage,
+                                  viewMatrix, /*isHairline=*/false, aaType, devBounds,
+                                  passes.fCover, passes.fStencil, coverLocalMatrix);
+    sdc->addDrawOp(clip, std::move(op));
     return true;
 }
 

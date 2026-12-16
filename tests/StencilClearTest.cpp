@@ -20,6 +20,7 @@
 #include "include/core/SkRRect.h"
 #include "include/core/SkRect.h"
 #include "include/core/SkRefCnt.h"
+#include "include/core/SkString.h"
 #include "include/core/SkSurface.h"
 #include "include/core/SkSurfaceProps.h"
 #include "include/gpu/GpuTypes.h"
@@ -27,8 +28,7 @@
 #include "include/gpu/ganesh/GrDirectContext.h"
 #include "include/gpu/ganesh/GrTypes.h"
 #include "include/gpu/ganesh/SkSurfaceGanesh.h"
-#include "src/gpu/ganesh/GrDirectContextPriv.h"
-#include "src/gpu/ganesh/ops/TessellationPathRenderer.h"
+#include "include/private/gpu/ganesh/GrTypesPriv.h"
 #include "tests/CtsEnforcement.h"
 #include "tests/Test.h"
 #include "tools/gpu/ContextType.h"
@@ -218,26 +218,13 @@ static void require_dst_reads(GrContextOptions* options) {
     options->fSuppressFramebufferFetch = true;
 }
 
-// Verifies that a stencil-then-cover path fill using a dst-read blend mode (via dst-copy texture
-// or input attachment) under an analytic coverage clip still zeroes the user stencil bits it
-// modified outside the analytic clip, where coverage is zero.
-DEF_GANESH_TEST_FOR_CONTEXTS(StencilClearTest_DstReadDiscard,
-                             skgpu::IsRenderingContext,
-                             reporter,
-                             ctxInfo,
-                             require_dst_reads,
-                             CtsEnforcement::kNextRelease) {
-    GrDirectContext* dContext = ctxInfo.directContext();
+static void require_dst_reads_default_path_renderer(GrContextOptions* options) {
+    require_dst_reads(options);
+    options->fGpuPathRenderers = GpuPathRenderers::kNone;
+}
 
+static void run_dst_read_discard_test(GrDirectContext* dContext, skiatest::Reporter* reporter) {
     if (dContext->supportsProtectedContent()) {
-        return;
-    }
-
-    // TODO: Remove once DefaultPathRenderer / OpsTask::onExecute() preserves stencil across
-    // dst-copy OpsTask splits. Without TessellationPathRenderer, DefaultPathRenderer submits
-    // stencil and cover as separate ops, so a kMultiply dst-copy splits them across OpsTasks and
-    // the second task's kPreserved clear wipes the stencil before the cover pass runs on tilers.
-    if (!skgpu::ganesh::TessellationPathRenderer::IsSupported(*dContext->priv().caps())) {
         return;
     }
 
@@ -264,23 +251,43 @@ DEF_GANESH_TEST_FOR_CONTEXTS(StencilClearTest_DstReadDiscard,
                                 .close()
                                 .detach();
 
-    SkSurfaceProps props(SkSurfaceProps::kDynamicMSAA_Flag, kUnknown_SkPixelGeometry);
-    SkImageInfo ii = SkImageInfo::Make(256, 256, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
+    const SkSurfaceProps dmsaaProps(SkSurfaceProps::kDynamicMSAA_Flag, kUnknown_SkPixelGeometry);
+    const SkSurfaceProps noDmsaaProps;
+    const SkImageInfo ii =
+            SkImageInfo::Make(256, 256, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
 
-    for (int sampleCount : {1, 4}) {
+    struct SurfaceCase {
+        const char* fName;
+        int fSampleCount;
+        SkSurfaceProps fProps;
+        bool fPathAA;
+    };
+    // Include a single-sample non-DMSAA non-AA case: kDynamicMSAA_Flag forces alwaysAntialias(),
+    // which makes non-DMSAA backends resolve AA path draws to kCoverage and skip DefaultPathOp.
+    const SurfaceCase surfaceCases[] = {
+            {"1x_noAA", 1, noDmsaaProps, /*fPathAA=*/false},
+            {"1x_dmsaa", 1, dmsaaProps, /*fPathAA=*/true},
+            {"4x_msaa", 4, dmsaaProps, /*fPathAA=*/true},
+    };
+
+    for (const SurfaceCase& surfaceCase : surfaceCases) {
+        skiatest::ReporterContext caseCtx(reporter, SkString(surfaceCase.fName));
         sk_sp<SkSurface> surface = SkSurfaces::RenderTarget(dContext,
                                                             skgpu::Budgeted::kYes,
                                                             ii,
-                                                            sampleCount,
+                                                            surfaceCase.fSampleCount,
                                                             kTopLeft_GrSurfaceOrigin,
-                                                            &props);
+                                                            &surfaceCase.fProps);
         if (!surface) {
             continue;
         }
 
         // Test both kSrcOver (stays in the same OpsTask as the polluter) and kMultiply (forces a
         // dst-copy OpsTask split so non-tilers exercise stencil preservation across render passes).
-        for (SkBlendMode canaryBlend : {SkBlendMode::kSrcOver, SkBlendMode::kMultiply}) {
+        for (const SkBlendMode canaryBlend : {SkBlendMode::kSrcOver, SkBlendMode::kMultiply}) {
+            skiatest::ReporterContext blendCtx(
+                    reporter,
+                    SkString(canaryBlend == SkBlendMode::kSrcOver ? "kSrcOver" : "kMultiply"));
             SkCanvas* canvas = surface->getCanvas();
             canvas->clear(SK_ColorWHITE);
 
@@ -293,7 +300,7 @@ DEF_GANESH_TEST_FOR_CONTEXTS(StencilClearTest_DstReadDiscard,
                               /*doAntiAlias=*/true);
             SkPaint polluterPaint;
             polluterPaint.setColor(SK_ColorGREEN);
-            polluterPaint.setAntiAlias(true);
+            polluterPaint.setAntiAlias(surfaceCase.fPathAA);
             polluterPaint.setBlendMode(SkBlendMode::kMultiply);
             canvas->drawPath(polluterPath, polluterPaint);
             canvas->restore();
@@ -303,7 +310,7 @@ DEF_GANESH_TEST_FOR_CONTEXTS(StencilClearTest_DstReadDiscard,
             // paint RED at (85, 85).
             SkPaint canaryPaint;
             canaryPaint.setColor(SK_ColorRED);
-            canaryPaint.setAntiAlias(true);
+            canaryPaint.setAntiAlias(surfaceCase.fPathAA);
             canaryPaint.setBlendMode(canaryBlend);
             canvas->drawPath(canaryPath, canaryPaint);
 
@@ -315,4 +322,27 @@ DEF_GANESH_TEST_FOR_CONTEXTS(StencilClearTest_DstReadDiscard,
             REPORTER_ASSERT(reporter, bm.getColor(175, 175) == SK_ColorRED);
         }
     }
+}
+
+// Verifies that a stencil-then-cover path fill using a dst-read blend mode (via dst-copy texture
+// or input attachment) under an analytic coverage clip still zeroes the user stencil bits it
+// modified outside the analytic clip, where coverage is zero.
+DEF_GANESH_TEST_FOR_CONTEXTS(StencilClearTest_DstReadDiscard,
+                             skgpu::IsRenderingContext,
+                             reporter,
+                             ctxInfo,
+                             require_dst_reads,
+                             CtsEnforcement::kNextRelease) {
+    run_dst_read_discard_test(ctxInfo.directContext(), reporter);
+}
+
+// Same as above, forcing DefaultPathRenderer so bots with TessellationPathRenderer enabled also
+// verify DefaultPathRenderer's merged stencil-and-cover op under dst-read OpsTask splits.
+DEF_GANESH_TEST_FOR_CONTEXTS(StencilClearTest_DstReadDiscard_DefaultPathRenderer,
+                             skgpu::IsRenderingContext,
+                             reporter,
+                             ctxInfo,
+                             require_dst_reads_default_path_renderer,
+                             CtsEnforcement::kNextRelease) {
+    run_dst_read_discard_test(ctxInfo.directContext(), reporter);
 }
