@@ -78,15 +78,13 @@ private:
         fAtlasDimensionsInvUniform = uniformHandler->addUniform(nullptr, kVertex_GrShaderFlag,
                 SkSLType::kFloat2, "AtlasSizeInv", &atlasDimensionsInvName);
 
-        GrGLSLVarying uv, texIdx, texBounds;
+        GrGLSLVarying uv, texIdx;
         append_index_uv_varyings(args,
                                  btgp.numTextureSamplers(),
                                  btgp.fInTextureCoords.name(),
-                                 btgp.fInTextureBounds.name(),
                                  atlasDimensionsInvName,
                                  &uv,
                                  &texIdx,
-                                 &texBounds,
                                  nullptr);
 
         GrGLSLFPFragmentBuilder* fragBuilder = args.fFragBuilder;
@@ -111,7 +109,7 @@ private:
 
         fragBuilder->codeAppend("half4 texColor;");
         append_multitexture_lookup(args, btgp.numTextureSamplers(),
-                                   texIdx, texBounds, uv.fsIn(), "texColor");
+                                   texIdx, uv.fsIn(), "texColor");
         if (!fColorSpaceXformHelper.isNoop()) {
             fragBuilder->codeAppend("texColor = ");
             fragBuilder->appendColorGamutXform("texColor", &fColorSpaceXformHelper);
@@ -172,9 +170,7 @@ GrBitmapTextGeoProc::GrBitmapTextGeoProc(const GrShaderCaps& caps,
 
     fInTextureCoords = {"inTextureCoords", kUShort2_GrVertexAttribType,
                         caps.fIntegerSupport ? SkSLType::kUShort2 : SkSLType::kFloat2};
-    fInTextureBounds = {"inTextureBounds", kShort4_GrVertexAttribType,
-                        caps.fIntegerSupport ? SkSLType::kShort4 : SkSLType::kFloat4};
-    this->setVertexAttributesWithImplicitOffsets(&fInPosition, 4);
+    this->setVertexAttributesWithImplicitOffsets(&fInPosition, 3);
 
     if (numActiveViews) {
         fAtlasDimensions = views[0].proxy()->dimensions();

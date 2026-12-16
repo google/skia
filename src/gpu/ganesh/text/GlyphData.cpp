@@ -33,16 +33,13 @@ struct Mask2DVertex {
     SkPoint devicePos;
     GrColor color;
     AtlasPt atlasPos;
-    GrIRect16 atlasBounds;
 };
 
 struct ARGB2DVertex {
-    ARGB2DVertex(SkPoint d, GrColor, AtlasPt a, GrIRect16 b)
-            : devicePos{d}, atlasPos{a}, atlasBounds{b} {}
+    ARGB2DVertex(SkPoint d, GrColor, AtlasPt a) : devicePos{d}, atlasPos{a} {}
 
     SkPoint devicePos;
     AtlasPt atlasPos;
-    GrIRect16 atlasBounds;
 };
 
 // Perspective SDFT or SDFT forced to 3D or perspective color.
@@ -50,36 +47,30 @@ struct Mask3DVertex {
     SkPoint3 devicePos;
     GrColor color;
     AtlasPt atlasPos;
-    GrIRect16 atlasBounds;
 };
 
 struct ARGB3DVertex {
-    ARGB3DVertex(SkPoint3 d, GrColor, AtlasPt a, GrIRect16 b)
-            : devicePos{d}, atlasPos{a}, atlasBounds{b} {}
+    ARGB3DVertex(SkPoint3 d, GrColor, AtlasPt a) : devicePos{d}, atlasPos{a} {}
 
     SkPoint3 devicePos;
     AtlasPt atlasPos;
-    GrIRect16 atlasBounds;
 };
 
 // The 99% case. Direct Mask, No clip, No RGB.
 void fillDirectNoClipping(SkZip<Mask2DVertex[4], const Glyph, const SkPoint> quadData,
                           GrColor color,
-                          SkPoint originOffset,
-                          int srcPadding) {
+                          SkPoint originOffset) {
     for (auto [quad, glyph, leftTop] : quadData) {
-        const GrAtlasLocator& locator = glyph.entry().fAtlasLocator;
-        auto [al, at, ar, ab] = locator.getUVs();
-        GrIRect16 bounds = locator.getPaddedBounds(srcPadding);
+        auto [al, at, ar, ab] = glyph.entry().fAtlasLocator.getUVs();
         SkScalar dl = leftTop.x() + originOffset.x(),
                  dt = leftTop.y() + originOffset.y(),
                  dr = dl + (ar - al),
                  db = dt + (ab - at);
 
-        quad[0] = {{dl, dt}, color, {al, at}, bounds};  // L,T
-        quad[1] = {{dl, db}, color, {al, ab}, bounds};  // L,B
-        quad[2] = {{dr, dt}, color, {ar, at}, bounds};  // R,T
-        quad[3] = {{dr, db}, color, {ar, ab}, bounds};  // R,B
+        quad[0] = {{dl, dt}, color, {al, at}};  // L,T
+        quad[1] = {{dl, db}, color, {al, ab}};  // L,B
+        quad[2] = {{dr, dt}, color, {ar, at}};  // R,T
+        quad[3] = {{dr, db}, color, {ar, ab}};  // R,B
     }
 }
 
@@ -93,22 +84,19 @@ template <typename Quad, typename VertexData>
 void fillDirectClipped(SkZip<Quad, const Glyph, const VertexData> quadData,
                        GrColor color,
                        SkPoint originOffset,
-                       int srcPadding,
                        SkIRect* clip = nullptr) {
     for (auto [quad, glyph, leftTop] : quadData) {
-        const GrAtlasLocator& locator = glyph.entry().fAtlasLocator;
-        auto [al, at, ar, ab] = locator.getUVs();
-        GrIRect16 bounds = locator.getPaddedBounds(srcPadding);
+        auto [al, at, ar, ab] = glyph.entry().fAtlasLocator.getUVs();
         uint16_t w = ar - al,
                  h = ab - at;
         SkScalar l = leftTop.x() + originOffset.x(),
                  t = leftTop.y() + originOffset.y();
         if (clip == nullptr) {
             auto [dl, dt, dr, db] = SkRect::MakeLTRB(l, t, l + w, t + h);
-            quad[0] = {{dl, dt}, color, {al, at}, bounds};  // L,T
-            quad[1] = {{dl, db}, color, {al, ab}, bounds};  // L,B
-            quad[2] = {{dr, dt}, color, {ar, at}, bounds};  // R,T
-            quad[3] = {{dr, db}, color, {ar, ab}, bounds};  // R,B
+            quad[0] = {{dl, dt}, color, {al, at}};  // L,T
+            quad[1] = {{dl, db}, color, {al, ab}};  // L,B
+            quad[2] = {{dr, dt}, color, {ar, at}};  // R,T
+            quad[3] = {{dr, db}, color, {ar, ab}};  // R,B
         } else {
             SkIRect devIRect = SkIRect::MakeLTRB(l, t, l + w, t + h);
             SkScalar dl, dt, dr, db;
@@ -123,15 +111,14 @@ void fillDirectClipped(SkZip<Quad, const Glyph, const VertexData> quadData,
                     // TODO: omit generating any vertex data for fully clipped glyphs ?
                     std::tie(dl, dt, dr, db) = std::make_tuple(0, 0, 0, 0);
                     std::tie(al, at, ar, ab) = std::make_tuple(0, 0, 0, 0);
-                    bounds = GrIRect16::MakeEmpty();
                 }
             } else {
                 std::tie(dl, dt, dr, db) = LTBR(devIRect);
             }
-            quad[0] = {{dl, dt}, color, {al, at}, bounds};  // L,T
-            quad[1] = {{dl, db}, color, {al, ab}, bounds};  // L,B
-            quad[2] = {{dr, dt}, color, {ar, at}, bounds};  // R,T
-            quad[3] = {{dr, db}, color, {ar, ab}, bounds};  // R,B
+            quad[0] = {{dl, dt}, color, {al, at}};  // L,T
+            quad[1] = {{dl, db}, color, {al, ab}};  // L,B
+            quad[2] = {{dr, dt}, color, {ar, at}};  // R,T
+            quad[3] = {{dr, db}, color, {ar, ab}};  // R,B
         }
     }
 }
@@ -139,47 +126,41 @@ void fillDirectClipped(SkZip<Quad, const Glyph, const VertexData> quadData,
 template <typename Quad, typename VertexData>
 void fill2D(SkZip<Quad, const Glyph, const VertexData> quadData,
             GrColor color,
-            const SkMatrix& viewDifference,
-            int srcPadding) {
+            const SkMatrix& viewDifference) {
     for (auto [quad, glyph, leftTop] : quadData) {
-        const GrAtlasLocator& locator = glyph.entry().fAtlasLocator;
         auto [l, t] = leftTop;
-        auto [r, b] = leftTop + locator.widthHeight();
+        auto [r, b] = leftTop + glyph.entry().fAtlasLocator.widthHeight();
         SkPoint lt = viewDifference.mapPoint({l, t}),
                 lb = viewDifference.mapPoint({l, b}),
                 rt = viewDifference.mapPoint({r, t}),
                 rb = viewDifference.mapPoint({r, b});
-        auto [al, at, ar, ab] = locator.getUVs();
-        GrIRect16 bounds = locator.getPaddedBounds(srcPadding);
-        quad[0] = {lt, color, {al, at}, bounds};  // L,T
-        quad[1] = {lb, color, {al, ab}, bounds};  // L,B
-        quad[2] = {rt, color, {ar, at}, bounds};  // R,T
-        quad[3] = {rb, color, {ar, ab}, bounds};  // R,B
+        auto [al, at, ar, ab] = glyph.entry().fAtlasLocator.getUVs();
+        quad[0] = {lt, color, {al, at}};  // L,T
+        quad[1] = {lb, color, {al, ab}};  // L,B
+        quad[2] = {rt, color, {ar, at}};  // R,T
+        quad[3] = {rb, color, {ar, ab}};  // R,B
     }
 }
 
 template <typename Quad, typename VertexData>
 void fill3D(SkZip<Quad, const Glyph, const VertexData> quadData,
             GrColor color,
-            const SkMatrix& viewDifference,
-            int srcPadding) {
+            const SkMatrix& viewDifference) {
     auto mapXYZ = [&](SkScalar x, SkScalar y) {
         return viewDifference.mapPointToHomogeneous({x, y});
     };
     for (auto [quad, glyph, leftTop] : quadData) {
-        const GrAtlasLocator& locator = glyph.entry().fAtlasLocator;
         auto [l, t] = leftTop;
-        auto [r, b] = leftTop + locator.widthHeight();
+        auto [r, b] = leftTop + glyph.entry().fAtlasLocator.widthHeight();
         SkPoint3 lt = mapXYZ(l, t),
                 lb = mapXYZ(l, b),
                 rt = mapXYZ(r, t),
                 rb = mapXYZ(r, b);
-        auto [al, at, ar, ab] = locator.getUVs();
-        GrIRect16 bounds = locator.getPaddedBounds(srcPadding);
-        quad[0] = {lt, color, {al, at}, bounds};  // L,T
-        quad[1] = {lb, color, {al, ab}, bounds};  // L,B
-        quad[2] = {rt, color, {ar, at}, bounds};  // R,T
-        quad[3] = {rb, color, {ar, ab}, bounds};  // R,B
+        auto [al, at, ar, ab] = glyph.entry().fAtlasLocator.getUVs();
+        quad[0] = {lt, color, {al, at}};  // L,T
+        quad[1] = {lb, color, {al, ab}};  // L,B
+        quad[2] = {rt, color, {ar, at}};  // R,T
+        quad[3] = {rb, color, {ar, ab}};  // R,B
     }
 }
 }  // anonymous namespace
@@ -310,28 +291,24 @@ void GlyphData::fillVertexData(const sktext::gpu::VertexFiller& vf,
                     using Quad = Mask2DVertex[4];
                     SkASSERT(sizeof(Mask2DVertex) ==
                              this->vertexStride(vf.maskFormat(), SkMatrix::I()));
-                    fillDirectNoClipping(
-                            quadData((Quad*)vertexBuffer), color, originOffset, fSrcPadding);
+                    fillDirectNoClipping(quadData((Quad*)vertexBuffer), color, originOffset);
                 } else {
                     using Quad = ARGB2DVertex[4];
                     SkASSERT(sizeof(ARGB2DVertex) ==
                              this->vertexStride(vf.maskFormat(), SkMatrix::I()));
-                    fillDirectClipped(
-                            quadData((Quad*)vertexBuffer), color, originOffset, fSrcPadding);
+                    fillDirectClipped(quadData((Quad*)vertexBuffer), color, originOffset);
                 }
             } else {
                 if (vf.maskFormat() != MaskFormat::kARGB) {
                     using Quad = Mask2DVertex[4];
                     SkASSERT(sizeof(Mask2DVertex) ==
                              this->vertexStride(vf.maskFormat(), SkMatrix::I()));
-                    fillDirectClipped(
-                            quadData((Quad*)vertexBuffer), color, originOffset, fSrcPadding, &clip);
+                    fillDirectClipped(quadData((Quad*)vertexBuffer), color, originOffset, &clip);
                 } else {
                     using Quad = ARGB2DVertex[4];
                     SkASSERT(sizeof(ARGB2DVertex) ==
                              this->vertexStride(vf.maskFormat(), SkMatrix::I()));
-                    fillDirectClipped(
-                            quadData((Quad*)vertexBuffer), color, originOffset, fSrcPadding, &clip);
+                    fillDirectClipped(quadData((Quad*)vertexBuffer), color, originOffset, &clip);
                 }
             }
             return;
@@ -344,21 +321,21 @@ void GlyphData::fillVertexData(const sktext::gpu::VertexFiller& vf,
         if (vf.maskFormat() == MaskFormat::kARGB) {
             using Quad = ARGB2DVertex[4];
             SkASSERT(sizeof(ARGB2DVertex) == this->vertexStride(vf.maskFormat(), positionMatrix));
-            fill2D(quadData((Quad*)vertexBuffer), color, viewDifference, fSrcPadding);
+            fill2D(quadData((Quad*)vertexBuffer), color, viewDifference);
         } else {
             using Quad = Mask2DVertex[4];
             SkASSERT(sizeof(Mask2DVertex) == this->vertexStride(vf.maskFormat(), positionMatrix));
-            fill2D(quadData((Quad*)vertexBuffer), color, viewDifference, fSrcPadding);
+            fill2D(quadData((Quad*)vertexBuffer), color, viewDifference);
         }
     } else {
         if (vf.maskFormat() == MaskFormat::kARGB) {
             using Quad = ARGB3DVertex[4];
             SkASSERT(sizeof(ARGB3DVertex) == this->vertexStride(vf.maskFormat(), positionMatrix));
-            fill3D(quadData((Quad*)vertexBuffer), color, viewDifference, fSrcPadding);
+            fill3D(quadData((Quad*)vertexBuffer), color, viewDifference);
         } else {
             using Quad = Mask3DVertex[4];
             SkASSERT(sizeof(Mask3DVertex) == this->vertexStride(vf.maskFormat(), positionMatrix));
-            fill3D(quadData((Quad*)vertexBuffer), color, viewDifference, fSrcPadding);
+            fill3D(quadData((Quad*)vertexBuffer), color, viewDifference);
         }
     }
 }
