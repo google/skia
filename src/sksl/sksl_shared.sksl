@@ -388,98 +388,69 @@ $export $pure half3 $css_okhcl_to_linear_srgb(half3 okhcl) {
 }
 
 $export $pure half3 $css_oklab_gamut_map_to_linear_srgb(half3 oklab) {
-    // Constants for the normal vector of the plane formed by white, black, and
-    // the specified vertex of the gamut.
-    const half2 normal_R = half2(0.409702, -0.912219);
-    const half2 normal_M = half2(-0.397919, -0.917421);
-    const half2 normal_B = half2(-0.906800, 0.421562);
-    const half2 normal_C = half2(-0.171122, 0.985250);
-    const half2 normal_G = half2(0.460276, 0.887776);
-    const half2 normal_Y = half2(0.947925, 0.318495);
-
-    // For the triangles formed by white (W) or black (K) with the vertices
-    // of Yellow and Red (YR), Red and Magenta (RM), etc, the constants to be
-    // used to compute the intersection of a line of constant hue and luminance
-    // with that plane.
-    const half  c0_YR = 0.091132;
-    const half2 cW_YR = half2(0.070370, 0.034139);
-    const half2 cK_YR = half2(0.018170, 0.378550);
-    const half  c0_RM = 0.113902;
-    const half2 cW_RM = half2(0.090836, 0.036251);
-    const half2 cK_RM = half2(0.226781, 0.018764);
-    const half  c0_MB = 0.161739;
-    const half2 cW_MB = half2(-0.008202, -0.264819);
-    const half2 cK_MB = half2( 0.187156, -0.284304);
-    const half  c0_BC = 0.102047;
-    const half2 cW_BC = half2(-0.014804, -0.162608);
-    const half2 cK_BC = half2(-0.276786,  0.004193);
-    const half  c0_CG = 0.092029;
-    const half2 cW_CG = half2(-0.038533, -0.001650);
-    const half2 cK_CG = half2(-0.232572, -0.094331);
-    const half  c0_GY = 0.081709;
-    const half2 cW_GY = half2(-0.034601, -0.002215);
-    const half2 cK_GY = half2( 0.012185,  0.338031);
+    // Clamp colors outside L in (0, 1) directly to black or white, since the double-cone tapers
+    // to (0, 0, 0) at L = 0 and (1, 0, 0) at L = 1.
+    half L = oklab.x;
+    if (L <= 0.0) {
+        return half3(0.0);
+    }
+    if (L >= 1.0) {
+        return half3(1.0);
+    }
 
     half2 ab = oklab.yz;
 
-    // Find the planes to intersect with and set the constants based on those
-    // planes.
-    half c0;
-    half2 cW;
-    half2 cK;
-    if (dot(ab, normal_R) < 0.0) {
-        if (dot(ab, normal_G) < 0.0) {
-            if (dot(ab, normal_C) < 0.0) {
-                c0 = c0_BC; cW = cW_BC; cK = cK_BC;
-            } else {
-                c0 = c0_CG; cW = cW_CG; cK = cK_CG;
-            }
-        } else {
-            if (dot(ab, normal_Y) < 0.0) {
-                c0 = c0_GY; cW = cW_GY; cK = cK_GY;
-            } else {
-                c0 = c0_YR; cW = cW_YR; cK = cK_YR;
-            }
-        }
-    } else {
-        if (dot(ab, normal_B) < 0.0) {
-            if (dot(ab, normal_M) < 0.0) {
-                c0 = c0_RM; cW = cW_RM; cK = cK_RM;
-            } else {
-                c0 = c0_MB; cW = cW_MB; cK = cK_MB;
-            }
-        } else {
-            c0 = c0_BC; cW = cW_BC; cK = cK_BC;
-        }
-    }
+    // The target volume in Oklab is the intersection of two 8-sided cones: a lower cone with apex
+    // at black (0, 0, 0) and an upper cone with apex at D65 white (1, 0, 0). Together they
+    // circumscribe the CIE 1931 2-degree (360-780 nm) SDR maximum additive color volume (the
+    // theoretical limit of SDR additive color spaces whose physically realizable primaries sum to
+    // D65 white), including sRGB, Display P3, and Rec.2020.
+    //
+    // The 8 plane vectors b_i for the lower cone (stored in bx0/by0 for i = 0..3 and bx1/by1 for
+    // i = 4..7) define dot(b_i, ab) <= L.
+    const half4 bx0 = half4( 1.50671432,  0.24775410, -0.36275295, -1.19178219);
+    const half4 by0 = half4( 0.53383772,  3.99751142,  3.14867461,  0.88080151);
+    const half4 bx1 = half4(-1.26916896, -0.89765026, -0.31954772,  1.10310833);
+    const half4 by1 = half4( 0.21279442, -0.61513399, -1.04975289, -0.18416736);
 
-    // Perform the intersection.
+    // The 8 plane vectors t_i for the upper cone (stored in tx0/ty0 for i = 0..3 and tx1/ty1 for
+    // i = 4..7) define dot(t_i, ab) <= 1 - L.
+    const half4 tx0 = half4( 0.51590791,  0.51328124,  0.47984972, -0.29551781);
+    const half4 ty0 = half4( 0.12026696,  0.23514515,  0.26037812, -0.09795548);
+    const half4 tx1 = half4(-0.12617839, -0.03008193,  0.11143582,  0.43469095);
+    const half4 ty1 = half4(-1.57852088, -1.52621772, -1.20619335, -0.24867798);
+
+    // Evaluate dot(b_i, ab) and dot(t_i, ab) across all 8 planes of each cone, and let k_denom and
+    // w_denom be their respective maximum values.
+    half4 kb = max(bx0 * ab.x + by0 * ab.y, bx1 * ab.x + by1 * ab.y);
+    half2 kb2 = max(kb.xy, kb.zw);
+    half k_denom = max(kb2.x, kb2.y);
+
+    half4 kt = max(tx0 * ab.x + ty0 * ab.y, tx1 * ab.x + ty1 * ab.y);
+    half2 kt2 = max(kt.xy, kt.zw);
+    half w_denom = max(kt2.x, kt2.y);
+
+    // Cast a ray p(alpha) = half3(L, alpha * ab) at constant lightness and hue from the gray axis
+    // through oklab, and find the largest alpha <= 1 such that:
+    //   dot(b_i, alpha * ab) <= L     and
+    //   dot(t_i, alpha * ab) <= 1 - L
+    // for all i. Because 0 < L < 1, the comparisons below ensure positive denominators, and
+    // in-volume colors keep alpha = 1.
     half alpha = 1.0;
 
-    // Intersect with the plane with white.
-    half w_denom = dot(cW, ab);
-    if (w_denom > 0.0) {
-        half one_minus_L = 1.0 - oklab.r;
-        half w_num = c0*one_minus_L;
-        if (w_num < w_denom) {
-            alpha = min(alpha, w_num / w_denom);
-        }
+    // Intersect with the lower cone (black).
+    if (k_denom > L) {
+        alpha = L / k_denom;
     }
 
-    // Intersect with the plane with black.
-    half k_denom = dot(cK, ab);
-    if (k_denom > 0.0) {
-        half L = oklab.r;
-        half k_num = c0*L;
-        if (k_num < k_denom) {
-            alpha = min(alpha,  k_num / k_denom);
-        }
+    // Intersect with the upper cone (white).
+    half one_minus_L = 1.0 - L;
+    if (w_denom > one_minus_L) {
+        alpha = min(alpha, one_minus_L / w_denom);
     }
 
     // Attenuate the ab coordinate by alpha.
-    oklab.yz *= alpha;
-
-    return $css_oklab_to_linear_srgb(oklab);
+    return $css_oklab_to_linear_srgb(half3(L, ab * alpha));
 }
 
 $export $pure half3 $css_okhcl_gamut_map_to_linear_srgb(half3 okhcl) {

@@ -2889,34 +2889,73 @@ HIGHP_STAGE(css_lab_to_xyz, NoCtx) {
     b = xyz[2]*D50[2];
 }
 
-HIGHP_STAGE(css_oklab_to_linear_srgb, NoCtx) {
-    F l_ = r + 0.3963377774f * g + 0.2158037573f * b,
-      m_ = r - 0.1055613458f * g - 0.0638541728f * b,
-      s_ = r - 0.0894841775f * g - 1.2914855480f * b;
+SI void oklab_to_linear_srgb(F* r, F* g, F* b) {
+    F l_ = *r + 0.3963377774f * *g + 0.2158037573f * *b,
+      m_ = *r - 0.1055613458f * *g - 0.0638541728f * *b,
+      s_ = *r - 0.0894841775f * *g - 1.2914855480f * *b;
 
     F l = l_*l_*l_,
       m = m_*m_*m_,
       s = s_*s_*s_;
 
-    r = +4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s;
-    g = -1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s;
-    b = -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s;
+    *r = +4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s;
+    *g = -1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s;
+    *b = -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s;
+}
+
+HIGHP_STAGE(css_oklab_to_linear_srgb, NoCtx) {
+    oklab_to_linear_srgb(&r, &g, &b);
 }
 
 HIGHP_STAGE(css_oklab_gamut_map_to_linear_srgb, NoCtx) {
-    // TODO(https://crbug.com/1508329): Add support for gamut mapping.
-    // Return a greyscale value, so that accidental use is obvious.
-    F l_ = r,
-      m_ = r,
-      s_ = r;
+    // Match $css_oklab_gamut_map_to_linear_srgb in sksl_shared.sksl.
+    constexpr float kBx[8] = {
+         1.50671432f,  0.24775410f, -0.36275295f, -1.19178219f,
+        -1.26916896f, -0.89765026f, -0.31954772f,  1.10310833f,
+    };
+    constexpr float kBy[8] = {
+         0.53383772f,  3.99751142f,  3.14867461f,  0.88080151f,
+         0.21279442f, -0.61513399f, -1.04975289f, -0.18416736f,
+    };
+    constexpr float kTx[8] = {
+         0.51590791f,  0.51328124f,  0.47984972f, -0.29551781f,
+        -0.12617839f, -0.03008193f,  0.11143582f,  0.43469095f,
+    };
+    constexpr float kTy[8] = {
+         0.12026696f,  0.23514515f,  0.26037812f, -0.09795548f,
+        -1.57852088f, -1.52621772f, -1.20619335f, -0.24867798f,
+    };
 
-    F l = l_*l_*l_,
-      m = m_*m_*m_,
-      s = s_*s_*s_;
+    // Keep safe_L in (0, 1) and guard denominators so inactive SIMD lanes do not divide by zero.
+    F L = r, ca = g, cb = b;
+    I32 in_range = (L > 0.0f) & (L < 1.0f);
+    F safe_L = if_then_else(in_range, L, 0.5f);
 
-    r = +4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s;
-    g = -1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s;
-    b = -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s;
+    F k_denom = kBx[0] * ca + kBy[0] * cb;
+    F w_denom = kTx[0] * ca + kTy[0] * cb;
+    for (int i = 1; i < 8; ++i) {
+        k_denom = max(k_denom, kBx[i] * ca + kBy[i] * cb);
+        w_denom = max(w_denom, kTx[i] * ca + kTy[i] * cb);
+    }
+
+    F alpha = F_(1.0f);
+    I32 hit_k = k_denom > safe_L;
+    alpha = if_then_else(hit_k, safe_L / if_then_else(hit_k, k_denom, 1.0f), alpha);
+    F one_minus_L = 1.0f - safe_L;
+    I32 hit_w = w_denom > one_minus_L;
+    alpha = if_then_else(hit_w,
+                         min(alpha, one_minus_L / if_then_else(hit_w, w_denom, 1.0f)),
+                         alpha);
+
+    r = safe_L;
+    g = ca * alpha;
+    b = cb * alpha;
+    oklab_to_linear_srgb(&r, &g, &b);
+
+    F clamped = if_then_else(L >= 1.0f, 1.0f, 0.0f);
+    r = if_then_else(in_range, r, clamped);
+    g = if_then_else(in_range, g, clamped);
+    b = if_then_else(in_range, b, clamped);
 }
 
 // Skia stores all polar colors with hue in the first component, so this "LCH -> Lab" transform
