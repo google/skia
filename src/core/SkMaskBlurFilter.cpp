@@ -781,6 +781,7 @@ static void blur_column(
         const fp88& g0, const fp88& g1, const fp88& g2, const fp88& g3, const fp88& g4,
         const uint8_t* src, size_t srcRB, int srcH,
         uint8_t* dst, size_t dstRB) {
+    SkASSERT_RELEASE(0 < width && width <= 8);
     fp88 d01(kHalf), d12(kHalf), d23(kHalf), d34(kHalf),
          d45(kHalf), d56(kHalf), d67(kHalf), d78(kHalf);
 

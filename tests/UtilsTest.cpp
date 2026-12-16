@@ -41,24 +41,25 @@ private:
 };
 
 static void test_autounref(skiatest::Reporter* reporter) {
-    RefClass obj(0);
-    REPORTER_ASSERT(reporter, obj.unique());
+    RefClass* obj = new RefClass(0);
+    REPORTER_ASSERT(reporter, obj->unique());
 
-    sk_sp<RefClass> tmp(&obj);
-    REPORTER_ASSERT(reporter, &obj == tmp.get());
-    REPORTER_ASSERT(reporter, obj.unique());
+    sk_sp<RefClass> tmp(obj);
+    REPORTER_ASSERT(reporter, obj == tmp.get());
+    REPORTER_ASSERT(reporter, obj->unique());
 
-    REPORTER_ASSERT(reporter, &obj == tmp.release());
-    REPORTER_ASSERT(reporter, obj.unique());
+    REPORTER_ASSERT(reporter, obj == tmp.release());
+    REPORTER_ASSERT(reporter, obj->unique());
     REPORTER_ASSERT(reporter, nullptr == tmp.release());
     REPORTER_ASSERT(reporter, nullptr == tmp.get());
 
-    obj.ref();
-    REPORTER_ASSERT(reporter, !obj.unique());
+    obj->ref();
+    REPORTER_ASSERT(reporter, !obj->unique());
     {
-        sk_sp<RefClass> tmp2(&obj);
+        sk_sp<RefClass> tmp2(obj);
     }
-    REPORTER_ASSERT(reporter, obj.unique());
+    REPORTER_ASSERT(reporter, obj->unique());
+    obj->unref();
 }
 
 static void test_autostarray(skiatest::Reporter* reporter) {

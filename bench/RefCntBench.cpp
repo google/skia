@@ -25,6 +25,11 @@ protected:
         return "ref_cnt_stack";
     }
 
+#if defined(__GNUC__) && !defined(__clang__)
+    #pragma GCC diagnostic push
+    // GCC flags the unreachable `delete this` path inside SkRefCnt::unref() on stack objects.
+    #pragma GCC diagnostic ignored "-Wfree-nonheap-object"
+#endif
     void onDraw(int loops, SkCanvas*) override {
         for (int i = 0; i < loops; ++i) {
             SkRefCnt ref;
@@ -34,6 +39,9 @@ protected:
             }
         }
     }
+#if defined(__GNUC__) && !defined(__clang__)
+    #pragma GCC diagnostic pop
+#endif
 
 private:
     using INHERITED = Benchmark;
@@ -114,6 +122,11 @@ protected:
         return "ref_cnt_stack_weak";
     }
 
+#if defined(__GNUC__) && !defined(__clang__)
+    #pragma GCC diagnostic push
+    // GCC flags the unreachable `delete this` path inside SkWeakRefCnt::unref() on stack objects.
+    #pragma GCC diagnostic ignored "-Wfree-nonheap-object"
+#endif
     void onDraw(int loops, SkCanvas*) override {
         for (int i = 0; i < loops; ++i) {
             SkWeakRefCnt ref;
@@ -123,6 +136,9 @@ protected:
             }
         }
     }
+#if defined(__GNUC__) && !defined(__clang__)
+    #pragma GCC diagnostic pop
+#endif
 
 private:
     using INHERITED = Benchmark;

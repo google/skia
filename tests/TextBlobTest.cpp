@@ -347,6 +347,11 @@ DEF_TEST(TextBlob_extended, reporter) {
     const char text2[] = "Bar";
 
     size_t glyphCount = font.countText(text1, strlen(text1), SkTextEncoding::kUTF8);
+    // Bound glyphCount so GCC -O3 doesn't warn (-Wrestrict) about huge memcpy sizes.
+    if (glyphCount > strlen(text1)) {
+        ERRORF(reporter, "unexpected glyph count %zu", glyphCount);
+        return;
+    }
     AutoTArray<SkGlyphID> glyphs(glyphCount);
     (void)font.textToGlyphs(text1, strlen(text1), SkTextEncoding::kUTF8, glyphs);
 

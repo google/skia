@@ -13,12 +13,12 @@ struct GrContextOptions;
 // This is an example of a normal test. It should not require any GPU backends, that is, it is a
 // CPU test.
 DEF_TEST(TestNormal, reporter) {
-    REPORTER_ASSERT(reporter, reporter);
+    SkASSERT_RELEASE(reporter != nullptr);
 }
 
 // This is an example of a conditional test with a true condition.
 DEF_CONDITIONAL_TEST(TestTrueCondition, reporter, 1 == 1) {
-    REPORTER_ASSERT(reporter, reporter);
+    SkASSERT_RELEASE(reporter != nullptr);
 }
 
 // This is an example of a conditional test with a false condition.
@@ -32,13 +32,13 @@ DEF_CONDITIONAL_TEST(TestFalseCondition, reporter, 1 == 0) {
 // is responsible for making the relevant GrDirectContext (e.g. using
 // sk_gpu_test::GrContextFactory).
 DEF_GANESH_TEST(TestGpuFactory, reporter, factory, CtsEnforcement::kNever) {
-    REPORTER_ASSERT(reporter, reporter);
+    SkASSERT_RELEASE(reporter != nullptr);
 }
 
 // This is an example of a GPU test that tests a property that should work for all Ganesh contexts.
 // Note: Some of the contexts might not produce a rendering output.
 DEF_GANESH_TEST_FOR_ALL_CONTEXTS(TestGpuAllContexts, reporter, ctxInfo, CtsEnforcement::kNever) {
-    REPORTER_ASSERT(reporter, reporter);
+    SkASSERT_RELEASE(reporter != nullptr);
     REPORTER_ASSERT(reporter, ctxInfo.directContext());
 }
 
@@ -48,14 +48,14 @@ DEF_GANESH_TEST_FOR_RENDERING_CONTEXTS(TestGpuRenderingContexts,
                                        reporter,
                                        ctxInfo,
                                        CtsEnforcement::kNever) {
-    REPORTER_ASSERT(reporter, reporter);
+    SkASSERT_RELEASE(reporter != nullptr);
     REPORTER_ASSERT(reporter, ctxInfo.directContext());
 }
 
 // This is an example of a GPU test that tests a property that uses the mock Ganesh context.
 // It should be used if the test tests some behavior that is mocked with the mock context.
 DEF_GANESH_TEST_FOR_MOCK_CONTEXT(TestMockContext, reporter, ctxInfo) {
-    REPORTER_ASSERT(reporter, reporter);
+    SkASSERT_RELEASE(reporter != nullptr);
     REPORTER_ASSERT(reporter, ctxInfo.directContext());
 }
 
@@ -63,7 +63,7 @@ DEF_GANESH_TEST_FOR_MOCK_CONTEXT(TestMockContext, reporter, ctxInfo) {
 // condition parameter is true.
 DEF_CONDITIONAL_GANESH_TEST_FOR_ALL_CONTEXTS(
         TestGpuAllContextsWithTrueCondition, reporter, ctxInfo, true, CtsEnforcement::kNever) {
-    REPORTER_ASSERT(reporter, reporter);
+    SkASSERT_RELEASE(reporter != nullptr);
     REPORTER_ASSERT(reporter, ctxInfo.directContext());
 }
 
@@ -79,7 +79,7 @@ DEF_CONDITIONAL_GANESH_TEST_FOR_RENDERING_CONTEXTS(TestGpuRenderingContextsWithT
                                                    ctxInfo,
                                                    true,
                                                    CtsEnforcement::kNever) {
-    REPORTER_ASSERT(reporter, reporter);
+    SkASSERT_RELEASE(reporter != nullptr);
     REPORTER_ASSERT(reporter, ctxInfo.directContext());
 }
 

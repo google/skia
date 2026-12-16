@@ -1043,7 +1043,9 @@ void SkOpContour::dumpPtsX(const char* prefix) const {
 }
 
 void SkOpContour::dumpSegment(int index) const {
-    debugSegment(index)->dump();
+    if (const SkOpSegment* segment = debugSegment(index)) {
+        segment->dump();
+    }
 }
 
 void SkOpContour::dumpSegments(const char* prefix, SkPathOp op) const {
@@ -1061,7 +1063,9 @@ void SkOpContour::dumpSegments(const char* prefix, SkPathOp op) const {
 }
 
 void SkOpContour::dumpSpan(int index) const {
-    debugSpan(index)->dump();
+    if (const SkOpSpanBase* span = debugSpan(index)) {
+        span->dump();
+    }
 }
 
 void SkOpContour::dumpSpans() const {

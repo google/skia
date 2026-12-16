@@ -562,10 +562,21 @@ SkPath::Verb SkPath::Iter::next(SkPoint ptsParam[4]) {
 }
 
 static inline uint8_t SkPathIterPointsPerVerb(SkPathVerb verb) {
-    static constexpr auto gCounts = std::to_array<uint8_t>({ 1, 2, 3, 3, 4, 0 });
-    unsigned index = static_cast<unsigned>(verb);
-    SkASSERT(index < std::size(gCounts));
-    return gCounts[index];
+    switch (verb) {
+        case SkPathVerb::kMove:
+            return 1;
+        case SkPathVerb::kLine:
+            return 2;
+        case SkPathVerb::kQuad:
+            return 3;
+        case SkPathVerb::kConic:
+            return 3;
+        case SkPathVerb::kCubic:
+            return 4;
+        case SkPathVerb::kClose:
+            return 0;
+    }
+    SkUNREACHABLE;
 }
 
 std::optional<SkPath::IterRec> SkPath::Iter::next() {

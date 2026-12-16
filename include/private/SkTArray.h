@@ -668,7 +668,9 @@ private:
 
     void move(void* dst) {
         if constexpr (MEM_MOVE) {
-            sk_careful_memcpy(dst, fData, Bytes(fSize));
+            if (fSize > 0) {
+                memcpy(dst, static_cast<const void*>(fData), Bytes(fSize));
+            }
         } else {
             for (int i = 0; i < this->size(); ++i) {
                 new (static_cast<char*>(dst) + Bytes(i)) T(std::move(fData[i]));
