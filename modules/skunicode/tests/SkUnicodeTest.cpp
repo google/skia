@@ -1867,7 +1867,9 @@ DEF_TEST(SkUnicode_ICU_DictionaryWordBreaks, reporter) {
             {"lo", "ພາສາລາວ", true},
             {"km", "កម្ពុជាជាប្រទេសមួយ", true},
             {"my", "မြန်မာစာ", true},
-            {"ja", "日本語を話す", kHasCJDict},
+            // All kanji: the Android/iOS/WASM data break ja with word_ja.brk, which splits at
+            // kanji/kana changes even without a dictionary
+            {"ja", "日本語能力試験", kHasCJDict},
     };
     for (const auto& [bcp47, text, hasDictionary] : kCases) {
         skiatest::ReporterContext context(reporter, SkStringPrintf("%s", bcp47));

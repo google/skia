@@ -280,12 +280,13 @@ if (skia_use_icu || skia_use_client_icu || skia_use_libgrapheme ||
         if (skia_use_icu && runtime_icu) {
           defines += [ "SK_UNICODE_RUNTIME_ICU_AVAILABLE" ]
         }
-        bundled_icu_data =
-            !skia_use_system_icu && target_cpu != "wasm" && !runtime_icu
+        bundled_icu_data = !skia_use_system_icu && !runtime_icu
 
-        # The stock iOS data has no CJ dictionary either (icu/filters/ios.json)
-        if (bundled_icu_data && (is_ios || (skia_icu_filter_data &&
-                                            !skia_icu_filter_keep_cjdict))) {
+        # Stock Android, iOS, and WASM data (icu/cast/patch_locale.sh) break CJ
+        # text by rules only, as does filtering without the CJ dictionary
+        if (bundled_icu_data &&
+            (is_android || is_ios || target_cpu == "wasm" ||
+             (skia_icu_filter_data && !skia_icu_filter_keep_cjdict))) {
           defines += [ "SK_ICU_DATA_WITHOUT_CJDICT" ]
         }
       } else {
