@@ -88,7 +88,7 @@ void GlobalCache::invokePipelineCallback(ContextOptions::PipelineCacheOp op,
     if (fPipelineCallback) {
         (*fPipelineCallback)(fPipelineCallbackContext,
                              op,
-                             pipeline->getLabel().c_str(),
+                             pipeline->getLabel(),
                              pipeline->getPipelineInfo().fUniqueKeyHash,
                              pipeline->fromPrecompile(),
                              std::move(serializedKey));
