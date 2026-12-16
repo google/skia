@@ -41,7 +41,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cstring>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -2111,6 +2110,15 @@ void SkUnicode_BreakIterator_Navigation(skiatest::Reporter* reporter, sk_sp<SkUn
         for (bool defaults : {false, true}) {
             // One iterator per type goes through every text, so setText must reset it
             std::unique_ptr<SkBreakIterator> iter = unicode->makeBreakIterator(type);
+            if (!iter) {
+                // WASM's stripped flutter/icudtl.dat omits sentence break rules
+#if defined(SK_BUILD_FOR_WASM)
+                REPORTER_ASSERT(reporter, type == SkUnicode::BreakType::kSentences, "%s", typeName);
+#else
+                ERRORF(reporter, "%s: makeBreakIterator returned nullptr", typeName);
+#endif
+                break;
+            }
             if (defaults) {
                 iter = std::make_unique<ForwardOnlyBreakIterator>(std::move(iter));
             }
@@ -2506,12 +2514,8 @@ DEF_TEST(SkUnicode_Libgrapheme_LineBreakStatus, reporter) {
             {"a\u0085b", {{0, B::kLineSoft}, {3, B::kLineHard}, {4, B::kLineSoft}}},
     }};
     for (size_t i = 0; i < cases.size(); ++i) {
-        const size_t len = cases[i].text.size();
-        std::unique_ptr<char[]> buf = len > 0 ? std::make_unique<char[]>(len) : nullptr;
-        if (len > 0) {
-            std::memcpy(buf.get(), cases[i].text.data(), len);
-        }
-        Expected actual = collect(iter.get(), buf.get(), SkToInt(len));
+        std::vector<char> buf(cases[i].text.begin(), cases[i].text.end());
+        Expected actual = collect(iter.get(), buf.data(), SkToInt(buf.size()));
         REPORTER_ASSERT(reporter,
                         actual == cases[i].expected,
                         "case %zu:%s, expected%s",
@@ -2541,9 +2545,8 @@ DEF_TEST(SkUnicode_Libgrapheme_LineBreakStatus, reporter) {
 
     // Ill-formed UTF-8 in an exact-size buffer must not read OOB or mark pos 0 hard
     const std::array<char, 2> badUtf8 = {static_cast<char>(0x80), static_cast<char>(0xFF)};
-    auto badBuf = std::make_unique<char[]>(badUtf8.size());
-    std::memcpy(badBuf.get(), badUtf8.data(), badUtf8.size());
-    Expected badActual = collect(iter.get(), badBuf.get(), SkToInt(badUtf8.size()));
+    std::vector<char> badBuf(badUtf8.begin(), badUtf8.end());
+    Expected badActual = collect(iter.get(), badBuf.data(), SkToInt(badBuf.size()));
     const std::pair<B::Position, B::Status> expectedBadStart{0, B::kLineSoft};
     REPORTER_ASSERT(reporter, !badActual.empty() && badActual.front() == expectedBadStart);
 
@@ -2553,11 +2556,9 @@ DEF_TEST(SkUnicode_Libgrapheme_LineBreakStatus, reporter) {
             std::string("a\xE2\x80", 3),
     };
     for (size_t i = 0; i < truncatedUtf8.size(); ++i) {
-        const size_t len = truncatedUtf8[i].size();
-        auto truncBuf = std::make_unique<char[]>(len);
-        std::memcpy(truncBuf.get(), truncatedUtf8[i].data(), len);
-        Expected truncActual = collect(iter.get(), truncBuf.get(), SkToInt(len));
-        const std::pair<B::Position, B::Status> expectedEnd{SkToInt(len), B::kLineSoft};
+        std::vector<char> truncBuf(truncatedUtf8[i].begin(), truncatedUtf8[i].end());
+        Expected truncActual = collect(iter.get(), truncBuf.data(), SkToInt(truncBuf.size()));
+        const std::pair<B::Position, B::Status> expectedEnd{SkToInt(truncBuf.size()), B::kLineSoft};
         REPORTER_ASSERT(reporter,
                         truncActual.size() >= 2 && truncActual.front() == expectedBadStart &&
                                 truncActual.back() == expectedEnd,
