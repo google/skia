@@ -1,4 +1,4 @@
-load("//bazel:skia_rules.bzl", "split_srcs_and_hdrs")
+load("//bazel:skia_rules.bzl", "skia_cc_library", "split_srcs_and_hdrs")
 
 package(
     default_applicable_licenses = ["//:license"],
@@ -38,8 +38,23 @@ GPU_FILES = [
 split_srcs_and_hdrs(
     name = "gpu",
     files = GPU_FILES,
+)
+
+skia_cc_library(
+    name = "gpu",
+    srcs = [":gpu_srcs"],
+    hdrs = [":gpu_hdrs"],
+    features = ["layering_check"],
     visibility = [
         "//src/gpu/ganesh:__pkg__",
         "//src/gpu/graphite:__pkg__",
+        "//tools/ganesh:__pkg__",
+        "//tools/text/gpu:__pkg__",
+    ],
+    deps = [
+        "//:core",
+        "//src/core:core_priv",
+        "//src/gpu",
+        "//src/partition_alloc:raw_ptr",
     ],
 )

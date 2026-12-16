@@ -36,6 +36,7 @@ skia_cc_library(
     deps = [
         "//:png_encode_codec",
         "//src/gpu/ganesh:ganesh_TEST_UTIL",
+        "//src/text/gpu",
         "//tools/gpu:shared_utils",
         "//tools/text/gpu:gpu_text_utils",
     ],

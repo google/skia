@@ -71,6 +71,7 @@ skia_cc_library(
     visibility = [
         "//src/gpu:__subpackages__",
         "//src/sksl/codegen:__pkg__",
+        "//src/text/gpu:__pkg__",
     ],
     deps = [
         "//:core",
