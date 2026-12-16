@@ -434,6 +434,10 @@ DEF_GANESH_TEST(GaneshDrawFailure_PathInnerTriangulateFailure,
                 reporter,
                 options,
                 CtsEnforcement::kNever) {
+    if (!(options.fGpuPathRenderers & GpuPathRenderers::kTessellation)) {
+        return;
+    }
+
     constexpr int kDim = 1024;
     SkPath star = make_175_star_path(kDim);
     // Mark volatile so TriangulatingPathRenderer declines the non-AA path and
@@ -532,6 +536,10 @@ DEF_GANESH_TEST(GaneshDrawFailure_Bug594831903AAPathFlushes,
                 reporter,
                 options,
                 CtsEnforcement::kNever) {
+    if (!(options.fGpuPathRenderers & GpuPathRenderers::kTriangulating)) {
+        return;
+    }
+
     GrMockOptions mockOptions;
     mockOptions.fDrawInstancedSupport = true;
     sk_sp<GrDirectContext> dContext = GrDirectContext::MakeMock(&mockOptions, options);
@@ -593,6 +601,11 @@ DEF_GANESH_TEST(GaneshDrawFailure_TriangulatingPathRendererFallback,
                 reporter,
                 options,
                 CtsEnforcement::kNever) {
+    if (!(options.fGpuPathRenderers & GpuPathRenderers::kTriangulating) ||
+        options.fAllPathsVolatile) {
+        return;
+    }
+
     GrMockOptions mockOptions;
     mockOptions.fDrawInstancedSupport = true;
     mockOptions.fConfigOptions[(int)GrColorType::kRGBA_8888].fRenderability =
@@ -725,6 +738,11 @@ DEF_GANESH_TEST_FOR_RENDERING_CONTEXTS(GaneshDrawFailure_TriangulatingPathRender
                                        reporter,
                                        ctxInfo,
                                        CtsEnforcement::kNever) {
+    if (!(ctxInfo.options().fGpuPathRenderers & GpuPathRenderers::kTriangulating) ||
+        ctxInfo.options().fAllPathsVolatile) {
+        return;
+    }
+
     GrDirectContext* dContext = ctxInfo.directContext();
     if (dContext->supportsProtectedContent()) {
         // Readback is not supported on protected contexts.
