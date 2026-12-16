@@ -174,12 +174,12 @@
       "remote": "https://chromium.googlesource.com/external/github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator"
     },
     {
-      "commit": "7944ae8122329d77f6618b5984bd95335828eb1a",
+      "commit": "ce4f29cd5a7b810166292fcf2bb0f7fb9918c60e",
       "name": "spirv_headers",
       "remote": "https://chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Headers"
     },
     {
-      "commit": "45f2b8cea92c76604e009a74691aba16ba9035f2",
+      "commit": "3c0b4c87968853d17ed98f4d84ae1980177f769d",
       "name": "spirv_tools",
       "remote": "https://chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Tools"
     },
