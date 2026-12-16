@@ -40,20 +40,24 @@ void GrEagerDynamicVertexAllocator::unlock(int actualCount) {
 
 //-------------------------------------------------------------------------------------------------
 void* GrCpuVertexAllocator::lock(size_t stride, int eagerCount) {
-    SkASSERT(!fLockStride && !fVertices && !fVertexData);
-    SkASSERT(stride && eagerCount);
+    SkASSERT(!fLockStride && !fLockCount && !fVertices && !fVertexData);
+    SkASSERT(stride && eagerCount > 0);
 
     fVertices.reset(sk_malloc_throw(stride, eagerCount));
     fLockStride = stride;
+    fLockCount = eagerCount;
 
     return fVertices.get();
 }
 
 void GrCpuVertexAllocator::unlock(int actualCount) {
-    SkASSERT(fLockStride && fVertices && !fVertexData);
+    SkASSERT(fLockStride && fLockCount && fVertices && !fVertexData);
+    SkASSERT(actualCount <= fLockCount);
 
     if (actualCount > 0) {
-        fVertices.reset(sk_realloc_throw(fVertices.release(), actualCount * fLockStride));
+        if (actualCount < fLockCount) {
+            fVertices.reset(sk_realloc_throw(fVertices.release(), actualCount * fLockStride));
+        }
         fVertexData =
                 GrThreadSafeCache::MakeVertexData(fVertices.release(), actualCount, fLockStride);
     } else {
@@ -61,6 +65,7 @@ void GrCpuVertexAllocator::unlock(int actualCount) {
     }
 
     fLockStride = 0;
+    fLockCount = 0;
 }
 
 sk_sp<GrThreadSafeCache::VertexData> GrCpuVertexAllocator::detachVertexData() {

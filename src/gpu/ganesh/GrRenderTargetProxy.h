@@ -138,6 +138,8 @@ public:
         fArenas = nullptr;
     }
 
+    SkDEBUGCODE(GrArenas* peekArenas() const { return fArenas.get(); })
+
 protected:
     friend class GrProxyProvider;  // for ctors
     friend class GrVkSecondaryCBDrawContext;  // for ctors
