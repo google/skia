@@ -9,16 +9,24 @@
 
 #include "include/core/SkBlendMode.h"
 #include "src/core/SkArenaAlloc.h"
+#include "src/core/SkSLTypeShared.h"
+#include "src/gpu/MaskFormat.h"
 #include "src/gpu/Swizzle.h"
+#include "src/gpu/graphite/BuiltInCodeSnippetID.h"
+#include "src/gpu/graphite/Caps.h"
 #include "src/gpu/graphite/ContextPriv.h"
 #include "src/gpu/graphite/ContextUtils.h"
 #include "src/gpu/graphite/PaintParamsKey.h"
 #include "src/gpu/graphite/RenderPassDesc.h"
+#include "src/gpu/graphite/Renderer.h"
 #include "src/gpu/graphite/RendererProvider.h"
 #include "src/gpu/graphite/RuntimeEffectDictionary.h"
 #include "src/gpu/graphite/ShaderCodeDictionary.h"
 #include "src/gpu/graphite/ShaderInfo.h"
 #include "src/gpu/graphite/TextureFormat.h"
+#include "src/gpu/graphite/layout/Attribute.h"
+
+#include <string_view>
 
 using namespace skgpu::graphite;
 
@@ -168,6 +176,109 @@ DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(ShaderInfoDetectsFixedFunctionBlend, reporter
                                                    shaderInfo->blendInfo().fSrcBlend,
                                                    shaderInfo->blendInfo().fDstBlend);
         REPORTER_ASSERT(reporter, shaderInfo->blendInfo().fWritesColor == expectedWriteColor);
+    }
+}
+
+// Verify that all Graphite text RenderSteps pass the glyph atlas page index (and maskFormat for
+// BitmapText) as flat integer varyings so perspective interpolation cannot introduce O(1) error
+// under extreme clip-space w ratios (b/584277338).
+DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(TextRenderStepAtlasIndexInterpolation,
+                                   reporter,
+                                   context,
+                                   CtsEnforcement::kNextRelease) {
+    const Caps* caps = context->priv().caps();
+    ShaderCodeDictionary* dict = context->priv().shaderCodeDictionary();
+    const RendererProvider* rp = context->priv().rendererProvider();
+
+    auto findVarying = [](const RenderStep* step, std::string_view name) -> const Varying* {
+        for (const Varying& v : step->varyings()) {
+            if (name == v.name()) {
+                return &v;
+            }
+        }
+        return nullptr;
+    };
+
+    PaintParamsKeyBuilder solidBuilder{dict};
+    solidBuilder.addRootBlockHeader(RootBlockType::kSrcColor);
+    add_block(&solidBuilder, (int) BuiltInCodeSnippetID::kSolidColorShader);
+    solidBuilder.addRootBlockHeader(RootBlockType::kFinalBlend);
+    add_block(&solidBuilder, (int) SkBlendMode::kSrcOver + kFixedBlendIDOffset);
+    UniquePaintParamsID solidPaintID = dict->findOrCreate(&solidBuilder);
+
+    PaintParamsKeyBuilder primColorBuilder{dict};
+    primColorBuilder.addRootBlockHeader(RootBlockType::kSrcColor);
+    add_block(&primColorBuilder, (int) BuiltInCodeSnippetID::kPrimitiveColor);
+    primColorBuilder.addRootBlockHeader(RootBlockType::kFinalBlend);
+    add_block(&primColorBuilder, (int) SkBlendMode::kSrcOver + kFixedBlendIDOffset);
+    UniquePaintParamsID primColorPaintID = dict->findOrCreate(&primColorBuilder);
+
+    struct TestCase {
+        const RenderStep* fStep;
+        bool fIsBitmapText;
+        UniquePaintParamsID fPaintID;
+    };
+    const TestCase cases[] = {
+        {&rp->bitmapText(/*useLCDText=*/false, skgpu::MaskFormat::kA8)->step(0),
+         true, solidPaintID},
+        {&rp->bitmapText(/*useLCDText=*/true, skgpu::MaskFormat::kA565)->step(0),
+         true, solidPaintID},
+        {&rp->bitmapText(/*useLCDText=*/false, skgpu::MaskFormat::kARGB)->step(0),
+         true, primColorPaintID},
+        {&rp->sdfText(/*useLCDText=*/false)->step(0), false, solidPaintID},
+        {&rp->sdfText(/*useLCDText=*/true)->step(0), false, solidPaintID},
+    };
+
+    for (const TestCase& tc : cases) {
+        skiatest::ReporterContext ctx(reporter, tc.fStep->name());
+
+        const Varying* texIndex = findVarying(tc.fStep, "texIndex");
+        REPORTER_ASSERT(reporter,
+                        texIndex != nullptr &&
+                        texIndex->gpuType() == SkSLType::kInt &&
+                        texIndex->interpolation() == Interpolation::kFlat);
+
+        const Varying* maskFormat = findVarying(tc.fStep, "maskFormat");
+        REPORTER_ASSERT(reporter,
+                        tc.fIsBitmapText
+                                ? (maskFormat != nullptr &&
+                                   maskFormat->gpuType() == SkSLType::kInt &&
+                                   maskFormat->interpolation() == Interpolation::kFlat)
+                                : maskFormat == nullptr);
+
+        RenderPassDesc rpDesc;
+        rpDesc.fColorAttachment.fFormat = TextureFormat::kRGBA8;
+        rpDesc.fWriteSwizzle = skgpu::Swizzle::RGBA();
+        rpDesc.fSampleCount = SampleCount::k1;
+        rpDesc.fDstReadStrategy =
+                CanUseHardwareBlending(caps, TextureFormat::kRGBA8, SkBlendMode::kSrcOver,
+                                       tc.fStep->coverage())
+                        ? DstReadStrategy::kNoneRequired
+                        : caps->getDstReadStrategy();
+
+        std::unique_ptr<ShaderInfo> shaderInfo = ShaderInfo::Make(caps,
+                                                                  dict,
+                                                                  /*rteDict=*/nullptr,
+                                                                  rpDesc,
+                                                                  tc.fStep,
+                                                                  tc.fPaintID);
+        REPORTER_ASSERT(reporter, shaderInfo != nullptr);
+
+        const std::string& vertSkSL = shaderInfo->vertexSkSL();
+        const std::string& fragSkSL = shaderInfo->fragmentSkSL();
+
+        REPORTER_ASSERT(reporter, vertSkSL.find("out flat int texIndex;") != std::string::npos);
+        REPORTER_ASSERT(reporter,
+                        vertSkSL.find("texIndex = int(indexAndFlags.x);") != std::string::npos);
+        REPORTER_ASSERT(reporter, fragSkSL.find("in flat int texIndex;") != std::string::npos);
+        REPORTER_ASSERT(reporter, fragSkSL.find("texIndex + 0.5") == std::string::npos);
+
+        REPORTER_ASSERT(reporter,
+                        (vertSkSL.find("out flat int maskFormat;") != std::string::npos) ==
+                                tc.fIsBitmapText);
+        REPORTER_ASSERT(reporter,
+                        (fragSkSL.find("in flat int maskFormat;") != std::string::npos) ==
+                                tc.fIsBitmapText);
     }
 }
 

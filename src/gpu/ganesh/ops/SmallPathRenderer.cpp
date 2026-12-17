@@ -239,8 +239,9 @@ private:
             flags |= ctm.isSimilarity() ? kSimilarity_DistanceFieldEffectFlag : 0;
             flags |= fGammaCorrect ? kGammaCorrect_DistanceFieldEffectFlag : 0;
             flags |= fWideColor ? kWideColor_DistanceFieldEffectFlag : 0;
-            // We always use Point3 for position
-            flags |= kPerspective_DistanceFieldEffectFlag;
+            // We always use Point3 for position, but only mark perspective when the CTM actually
+            // has perspective so 2D small paths keep kCanBeFlat on TexIndex.
+            flags |= ctm.hasPerspective() ? kPerspective_DistanceFieldEffectFlag : 0;
 
             flushInfo.fGeometryProcessor = GrDistanceFieldPathGeoProc::Make(
                     target->allocator(), *target->caps().shaderCaps(),
@@ -658,6 +659,10 @@ private:
         const SkMatrix& thatCtm = that->fShapes[0].fViewMatrix;
 
         if (this->usesDistanceField()) {
+            if (thisCtm.hasPerspective() != thatCtm.hasPerspective()) {
+                return CombineResult::kCannotCombine;
+            }
+
             // Need to make sure local matrices are identical
             if (fHelper.usesLocalCoords() && !SkMatrixPriv::CheapEqual(thisCtm, thatCtm)) {
                 return CombineResult::kCannotCombine;

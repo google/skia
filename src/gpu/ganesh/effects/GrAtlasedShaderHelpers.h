@@ -16,14 +16,27 @@
 #include "src/gpu/ganesh/glsl/GrGLSLVarying.h"
 #include "src/gpu/ganesh/glsl/GrGLSLVertexGeoBuilder.h"
 
+static inline GrGLSLVaryingHandler::Interpolation atlas_index_interpolation(
+        const GrShaderCaps& shaderCaps, int numTextureSamplers, bool usesPerspective) {
+    using Interpolation = GrGLSLVaryingHandler::Interpolation;
+    // On ANGLE there is a significant cost to using an int or flat varying, so we normally allow
+    // smooth interpolation via kCanBeFlat. However, under perspective interpolation with extreme
+    // clip-space w ratios or nearly collinear triangles, float interpolation can produce O(1) error
+    // in TexIndex that defeats the +0.5 rounding guard and selects a different atlas page. Force
+    // flat interpolation when perspective and multiple atlas pages are in use (if supported).
+    return (usesPerspective && numTextureSamplers > 1 && shaderCaps.fFlatInterpolationSupport)
+                   ? Interpolation::kMustBeFlat
+                   : Interpolation::kCanBeFlat;
+}
+
 static inline void append_index_uv_varyings(GrGeometryProcessor::ProgramImpl::EmitArgs& args,
                                             int numTextureSamplers,
                                             const char* inTexCoordsName,
                                             const char* atlasDimensionsInvName,
                                             GrGLSLVarying* uv,
                                             GrGLSLVarying* texIdx,
-                                            GrGLSLVarying* st) {
-    using Interpolation = GrGLSLVaryingHandler::Interpolation;
+                                            GrGLSLVarying* st,
+                                            bool usesPerspective) {
     // This extracts the texture index and texel coordinates from the same variable
     // Packing structure: texel coordinates have the 2-bit texture page encoded in bits 13 & 14 of
     // the x coordinate. It would be nice to use bits 14 and 15, but iphone6 has problem with those
@@ -67,7 +80,10 @@ static inline void append_index_uv_varyings(GrGeometryProcessor::ProgramImpl::Em
     texIdx->reset(SkSLType::kFloat);
     // If we computed the local var "texIdx" as an int we will need to cast it to float
     const char* cast = args.fShaderCaps->fIntegerSupport ? "float" : "";
-    args.fVaryingHandler->addVarying("TexIndex", texIdx, Interpolation::kCanBeFlat);
+    args.fVaryingHandler->addVarying(
+            "TexIndex",
+            texIdx,
+            atlas_index_interpolation(*args.fShaderCaps, numTextureSamplers, usesPerspective));
     args.fVertBuilder->codeAppendf("%s = %s(texIdx);", texIdx->vsOut(), cast);
 
     if (st) {

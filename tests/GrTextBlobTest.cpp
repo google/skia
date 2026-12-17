@@ -30,6 +30,9 @@
 #include "include/gpu/ganesh/SkSurfaceGanesh.h"
 #include "src/core/SkDevice.h"
 #include "src/core/SkScalerContext.h"
+#include "src/gpu/ganesh/GrShaderCaps.h"
+#include "src/gpu/ganesh/effects/GrAtlasedShaderHelpers.h"
+#include "src/gpu/ganesh/glsl/GrGLSLVarying.h"
 #include "src/text/GlyphRun.h"
 #include "src/text/gpu/SubRunAllocator.h"
 #include "src/text/gpu/SubRunControl.h"
@@ -418,4 +421,39 @@ DEF_TEST(KeyEqualityOnPerspective, r) {
             TextBlob::Key::Make(glyphRunList, paint, matrix2, strikeDevice));
     REPORTER_ASSERT(r, key1 == key2);
     REPORTER_ASSERT(r, key1 == key3);
+}
+
+DEF_TEST(GaneshAtlasIndexInterpolation, r) {
+    using Interpolation = GrGLSLVaryingHandler::Interpolation;
+
+    GrShaderCaps capsWithFlat;
+    capsWithFlat.fFlatInterpolationSupport = true;
+    capsWithFlat.fPreferFlatInterpolation = false;
+
+    // Perspective + multiple atlas pages must force flat interpolation even when
+    // fPreferFlatInterpolation is false (e.g. ANGLE/Qualcomm), so extreme perspective w ratios
+    // cannot cause TexIndex to mis-select another atlas page.
+    REPORTER_ASSERT(
+            r,
+            atlas_index_interpolation(capsWithFlat, /*numTextureSamplers=*/4,
+                                      /*usesPerspective=*/true) == Interpolation::kMustBeFlat);
+
+    // Single-page atlases and non-perspective 2D draws stay kCanBeFlat to avoid ANGLE/Qualcomm
+    // regressions.
+    REPORTER_ASSERT(
+            r,
+            atlas_index_interpolation(capsWithFlat, /*numTextureSamplers=*/1,
+                                      /*usesPerspective=*/true) == Interpolation::kCanBeFlat);
+    REPORTER_ASSERT(
+            r,
+            atlas_index_interpolation(capsWithFlat, /*numTextureSamplers=*/4,
+                                      /*usesPerspective=*/false) == Interpolation::kCanBeFlat);
+
+    // Backends without flat interpolation support must not emit kMustBeFlat (which asserts).
+    GrShaderCaps capsWithoutFlat;
+    capsWithoutFlat.fFlatInterpolationSupport = false;
+    REPORTER_ASSERT(
+            r,
+            atlas_index_interpolation(capsWithoutFlat, /*numTextureSamplers=*/4,
+                                      /*usesPerspective=*/true) == Interpolation::kCanBeFlat);
 }

@@ -108,13 +108,15 @@ private:
 
         // add varyings
         GrGLSLVarying uv, texIdx, st;
-        append_index_uv_varyings(args,
-                                 dfTexEffect.numTextureSamplers(),
-                                 dfTexEffect.fInTextureCoords.name(),
-                                 atlasDimensionsInvName,
-                                 &uv,
-                                 &texIdx,
-                                 &st);
+        append_index_uv_varyings(
+                args,
+                dfTexEffect.numTextureSamplers(),
+                dfTexEffect.fInTextureCoords.name(),
+                atlasDimensionsInvName,
+                &uv,
+                &texIdx,
+                &st,
+                SkToBool(dfTexEffect.fFlags & kPerspective_DistanceFieldEffectFlag));
 
         bool isUniformScale = (dfTexEffect.fFlags & kUniformScale_DistanceFieldEffectMask) ==
                                                     kUniformScale_DistanceFieldEffectMask;
@@ -370,13 +372,15 @@ private:
                                                                 &atlasDimensionsInvName);
 
         GrGLSLVarying uv, texIdx, st;
-        append_index_uv_varyings(args,
-                                 dfPathEffect.numTextureSamplers(),
-                                 dfPathEffect.fInTextureCoords.name(),
-                                 atlasDimensionsInvName,
-                                 &uv,
-                                 &texIdx,
-                                 &st);
+        append_index_uv_varyings(
+                args,
+                dfPathEffect.numTextureSamplers(),
+                dfPathEffect.fInTextureCoords.name(),
+                atlasDimensionsInvName,
+                &uv,
+                &texIdx,
+                &st,
+                SkToBool(dfPathEffect.fFlags & kPerspective_DistanceFieldEffectFlag));
 
         // setup pass through color
         fragBuilder->codeAppendf("half4 %s;", args.fOutputColor);
@@ -640,13 +644,15 @@ private:
 
         // set up varyings
         GrGLSLVarying uv, texIdx, st;
-        append_index_uv_varyings(args,
-                                 dfTexEffect.numTextureSamplers(),
-                                 dfTexEffect.fInTextureCoords.name(),
-                                 atlasDimensionsInvName,
-                                 &uv,
-                                 &texIdx,
-                                 &st);
+        append_index_uv_varyings(
+                args,
+                dfTexEffect.numTextureSamplers(),
+                dfTexEffect.fInTextureCoords.name(),
+                atlasDimensionsInvName,
+                &uv,
+                &texIdx,
+                &st,
+                SkToBool(dfTexEffect.fFlags & kPerspective_DistanceFieldEffectFlag));
 
         GrGLSLVarying delta(SkSLType::kFloat);
         varyingHandler->addVarying("Delta", &delta);

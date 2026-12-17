@@ -85,7 +85,8 @@ private:
                                  atlasDimensionsInvName,
                                  &uv,
                                  &texIdx,
-                                 nullptr);
+                                 nullptr,
+                                 btgp.fUsesW);
 
         GrGLSLFPFragmentBuilder* fragBuilder = args.fFragBuilder;
         // Setup pass through color

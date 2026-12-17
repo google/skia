@@ -82,16 +82,12 @@ BitmapTextRenderStep::BitmapTextRenderStep(Layout layout, skgpu::MaskFormat vari
                      /*storageUniforms=*/{},
                      /*varyings=*/
                      {{{"textureCoords", SkSLType::kFloat2},
-#ifdef SK_DISABLE_GRAPHITE_NONINTEGRAL_VARYINGS_FLAT_INTERPOLATION
-                      {"texIndex", SkSLType::kHalf},
-                      {"maskFormat", SkSLType::kHalf}
-#else
-                      // TODO(nscobie): If we keep flat interpolation here, consider switching
-                      // `texIndex` to an int instead of having to cast it in the fragment shader.
-                      {"texIndex", SkSLType::kHalf, Interpolation::kFlat},
-                      {"maskFormat", SkSLType::kHalf, Interpolation::kFlat}
-#endif
-                      }}) {}
+                      // Always pass per-instance integer IDs as flat int varyings: under
+                      // perspective transforms with extreme clip-space w ratios or nearly
+                      // collinear triangles, float/half interpolation can suffer O(1) error that
+                      // defeats +0.5 rounding and selects a foreign atlas page.
+                      {"texIndex", SkSLType::kInt},
+                      {"maskFormat", SkSLType::kInt}}}) {}
 
 
 BitmapTextRenderStep::~BitmapTextRenderStep() {}
@@ -113,8 +109,8 @@ SkEnumBitMask<RenderStep::Flags> BitmapTextRenderStep::Flags(skgpu::MaskFormat v
 std::string BitmapTextRenderStep::vertexSkSL(const RootNodesInfo&) const {
     // Returns the body of a vertex function, which must define a float4 devPosition variable and
     // must write to an already-defined float2 stepLocalCoords variable.
-    return "texIndex = half(indexAndFlags.x);"
-           "maskFormat = half(indexAndFlags.y);"
+    return "texIndex = int(indexAndFlags.x);"
+           "maskFormat = int(indexAndFlags.y);"
            "float2 unormTexCoords;"
            "float4 devPosition = text_vertex_fn(float2(sk_VertexID >> 1, sk_VertexID & 1), "
                                                "maskToDevice, "
@@ -148,14 +144,7 @@ std::string BitmapTextRenderStep::fragmentColorSkSL(const RootNodesInfo&) const 
     // (defined in the calling code).
     static_assert(kNumTextAtlasTextures == 4);
     return "primitiveColor = sample_indexed_atlas(textureCoords, "
-#ifdef SK_DISABLE_GRAPHITE_NONINTEGRAL_VARYINGS_FLAT_INTERPOLATION
-    // When not using flat interpolation, add 1/2 to the expected integral float value in case
-    // interpolation changes the value from N to N-epsilon, and then the int cast causes us to
-    // sample from atlas page N-1 instead.
-                                                 "int(texIndex + 0.5), "
-#else
-                                                 "int(texIndex), "
-#endif
+                                                 "texIndex, "
                                                  "text_atlas_0, "
                                                  "text_atlas_1, "
                                                  "text_atlas_2, "
@@ -167,17 +156,12 @@ const char* BitmapTextRenderStep::fragmentCoverageSkSL() const {
     // the calling code) with the actual coverage splatted out into all four channels.
     static_assert(kNumTextAtlasTextures == 4);
     return "outputCoverage = bitmap_text_coverage_fn(sample_indexed_atlas(textureCoords, "
-#ifdef SK_DISABLE_GRAPHITE_NONINTEGRAL_VARYINGS_FLAT_INTERPOLATION
-    // See fragmentColorSkSL()
-                                                                         "int(texIndex + 0.5), "
-#else
-                                                                         "int(texIndex), "
-#endif
+                                                                         "texIndex, "
                                                                          "text_atlas_0, "
                                                                          "text_atlas_1, "
                                                                          "text_atlas_2, "
                                                                          "text_atlas_3), "
-                                                    "int(maskFormat));";
+                                                    "maskFormat);";
 }
 
 bool BitmapTextRenderStep::usesUniformsInFragmentSkSL() const { return false; }

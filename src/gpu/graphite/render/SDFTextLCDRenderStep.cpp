@@ -81,14 +81,14 @@ SDFTextLCDRenderStep::SDFTextLCDRenderStep(Layout layout)
                      /*varyings=*/
                      {{{"unormTexCoords", SkSLType::kFloat2},
                       {"textureCoords", SkSLType::kFloat2},
-                      {"texIndex", SkSLType::kFloat}}}) {}
+                      {"texIndex", SkSLType::kInt}}}) {}
 
 SDFTextLCDRenderStep::~SDFTextLCDRenderStep() {}
 
 std::string SDFTextLCDRenderStep::vertexSkSL(const RootNodesInfo&) const {
     // Returns the body of a vertex function, which must define a float4 devPosition variable and
     // must write to an already-defined float2 stepLocalCoords variable.
-    return "texIndex = half(indexAndFlags.x);"
+    return "texIndex = int(indexAndFlags.x);"
            "float4 devPosition = text_vertex_fn(float2(sk_VertexID >> 1, sk_VertexID & 1), "
                                                "maskToDevice, "
                                                "deviceToLocal, "
@@ -125,14 +125,11 @@ const char* SDFTextLCDRenderStep::fragmentCoverageSkSL() const {
     // TODO: Need to add 565 support.
     // TODO: Need aliased and possibly sRGB support.
     static_assert(kNumSDFAtlasTextures == 4);
-    // When not using flat interpolation, add 1/2 to the expected integral float value in case
-    // interpolation changes the value from N to N-epsilon, and then the int cast causes us to
-    // sample from atlas page N-1 instead.
     return "outputCoverage = sdf_text_lcd_coverage_fn(textureCoords, "
                                                      "pixelGeometryDelta, "
                                                      "gammaParams, "
                                                      "unormTexCoords, "
-                                                     "int(texIndex + 0.5), "
+                                                     "texIndex, "
                                                      "sdf_atlas_0, "
                                                      "sdf_atlas_1, "
                                                      "sdf_atlas_2, "
