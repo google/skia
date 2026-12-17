@@ -67,3 +67,14 @@ DEF_GRAPHITE_TEST(TransformInverseM33Test, reporter, CtsEnforcement::kNever) {
     check(overflow);                                                         // overflow to inf
     REPORTER_ASSERT(reporter, isInvalid(overflow));
 }
+
+DEF_GRAPHITE_TEST(TransformInverseTest, reporter, CtsEnforcement::kNever) {
+    // Valid 3x3 (identity), but its 4x4 inverse has a singular 3x3, so Inverse() is invalid.
+    const SkM44 invM33Singular(1.f, 0.f, 0.f, 0.f,
+                               0.f, 1.f, 1.f, 0.f,
+                               0.f, 1.f, 0.f, 0.f,
+                               0.f, 0.f, 0.f, 1.f);
+    skgpu::graphite::Transform validT{invM33Singular};
+    REPORTER_ASSERT(reporter, validT.valid());
+    REPORTER_ASSERT(reporter, !skgpu::graphite::Transform::Inverse(validT).valid());
+}
