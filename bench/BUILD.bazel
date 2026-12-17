@@ -125,6 +125,7 @@ skia_filegroup(
         "PictureNestingBench.cpp",
         "PictureOverheadBench.cpp",
         "PicturePlaybackBench.cpp",
+        "PixmapEraseBench.cpp",
         "PolyUtilsBench.cpp",
         "PremulAndUnpremulAlphaOpsBench.cpp",
         "QuickRejectBench.cpp",

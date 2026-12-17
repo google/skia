@@ -14,20 +14,25 @@
 #include "include/core/SkMallocPixelRef.h"
 #include "include/core/SkPixelRef.h"
 #include "include/core/SkPixmap.h"
+#include "include/core/SkRect.h"
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkScalar.h"
 #include "include/core/SkTypes.h"
 #include "include/private/SkDebug.h"
 #include "include/private/SkFloatingPoint.h"
 #include "include/private/SkMalloc.h"
+#include "include/private/SkTemplates.h"
 #include "include/private/SkTo.h"
 #include "src/core/SkAutoPixmapStorage.h"
+#include "src/core/SkColorData.h"
+#include "src/core/SkConvertPixels.h"
 #include "src/core/SkRandom.h"
 #include "tests/Test.h"
 #include "tools/ToolUtils.h"
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <initializer_list>
 #include <utility>
 
@@ -542,4 +547,236 @@ DEF_TEST(AutoPixmapStorage_MoveAndTryAlloc, reporter) {
     REPORTER_ASSERT(reporter, !dst.tryAlloc(huge));
     REPORTER_ASSERT(reporter, dst.addr() == nullptr);
     REPORTER_ASSERT(reporter, dst.isEmpty());
+}
+
+DEF_TEST(Pixmap_erase_fastpath_parity, reporter) {
+    static constexpr uint8_t kCanaryByte = 0xA5;
+    static constexpr size_t kGuardBytes = 32;
+
+    skia_private::AutoTMalloc<uint8_t> scratch;
+    size_t scratchCap = 0;
+
+    auto verifyErase = [&](const SkImageInfo& info,
+                           const SkColor4f& color,
+                           const uint8_t* expectedBytes,
+                           const SkIRect* subsetPtr,
+                           size_t rowPaddingBytes,
+                           const char* csName,
+                           const char* subsetName) {
+        const size_t bpp = SkTo<size_t>(info.bytesPerPixel());
+        const size_t rowSpan = SkTo<size_t>(info.width()) * bpp;
+        const size_t rowBytes = rowSpan + rowPaddingBytes;
+        const size_t pixmapBytes = rowBytes * SkTo<size_t>(info.height() - 1) + rowSpan;
+        const size_t storageBytes = kGuardBytes + pixmapBytes + kGuardBytes;
+        if (storageBytes > scratchCap) {
+            scratch.reset(storageBytes);
+            scratchCap = storageBytes;
+        }
+        uint8_t* storage = scratch.get();
+        std::memset(storage, kCanaryByte, storageBytes);
+
+        SkPixmap pixmap(info, storage + kGuardBytes, rowBytes);
+        if (!pixmap.erase(color, subsetPtr)) {
+            ERRORF(reporter,
+                   "erase() failed: ct=%s at=%d cs=%s subset=%s",
+                   ToolUtils::colortype_name(info.colorType()),
+                   static_cast<int>(info.alphaType()),
+                   csName,
+                   subsetName);
+            return;
+        }
+
+        SkIRect erased = pixmap.bounds();
+        if (subsetPtr) {
+            REPORTER_ASSERT(reporter, erased.intersect(*subsetPtr));
+        }
+
+        for (size_t guardIdx = 0; guardIdx < kGuardBytes; ++guardIdx) {
+            if (storage[guardIdx] != kCanaryByte ||
+                storage[kGuardBytes + pixmapBytes + guardIdx] != kCanaryByte) {
+                ERRORF(reporter,
+                       "guard canary clobbered: ct=%s at=%d cs=%s subset=%s",
+                       ToolUtils::colortype_name(info.colorType()),
+                       static_cast<int>(info.alphaType()),
+                       csName,
+                       subsetName);
+                return;
+            }
+        }
+
+        for (int y = 0; y < info.height(); ++y) {
+            const uint8_t* rowPtr = storage + kGuardBytes + SkTo<size_t>(y) * rowBytes;
+            for (int x = 0; x < info.width(); ++x) {
+                const uint8_t* pxPtr = rowPtr + SkTo<size_t>(x) * bpp;
+                if (erased.contains(x, y)) {
+                    if (std::memcmp(pxPtr, expectedBytes, bpp) != 0) {
+                        ERRORF(reporter,
+                               "pixel mismatch at (%d,%d): ct=%s at=%d cs=%s subset=%s",
+                               x,
+                               y,
+                               ToolUtils::colortype_name(info.colorType()),
+                               static_cast<int>(info.alphaType()),
+                               csName,
+                               subsetName);
+                        return;
+                    }
+                } else {
+                    for (size_t byteIdx = 0; byteIdx < bpp; ++byteIdx) {
+                        if (pxPtr[byteIdx] != kCanaryByte) {
+                            ERRORF(reporter,
+                                   "outside-subset byte clobbered at (%d,%d): ct=%s cs=%s "
+                                   "subset=%s",
+                                   x,
+                                   y,
+                                   ToolUtils::colortype_name(info.colorType()),
+                                   csName,
+                                   subsetName);
+                            return;
+                        }
+                    }
+                }
+            }
+            if (y + 1 < info.height()) {
+                for (size_t padIdx = 0; padIdx < rowPaddingBytes; ++padIdx) {
+                    if (rowPtr[rowSpan + padIdx] != kCanaryByte) {
+                        ERRORF(reporter,
+                               "row padding clobbered at y=%d: ct=%s cs=%s subset=%s",
+                               y,
+                               ToolUtils::colortype_name(info.colorType()),
+                               csName,
+                               subsetName);
+                        return;
+                    }
+                }
+            }
+        }
+    };
+
+    struct NamedColorSpace {
+        const char* fName;
+        sk_sp<SkColorSpace> fColorSpace;
+    };
+    const NamedColorSpace colorSpaces[] = {
+            {"null", nullptr},
+            {"p3", SkColorSpace::MakeRGB(SkNamedTransferFn::kSRGB, SkNamedGamut::kDisplayP3)},
+    };
+    const SkColor4f testColors[] = {
+            {0.0f, 0.0f, 0.0f, 0.0f},
+            {-0.0f, -0.0f, -0.0f, -0.0f},
+            {1.0f, 1.0f, 1.0f, 0.5f},  // premul produces uniform 0x80 on 8888
+            {1.0f, 1.0f, 1.0f, 1.0f},
+            {0.2f, 0.4f, 0.6f, 1.0f},
+            {1.5f, -0.5f, 0.25f, 0.75f},
+    };
+    struct SubsetCase {
+        const char* fName;
+        bool fUseSubset;
+        SkIRect fSubset;
+        size_t fRowPaddingBytes;
+    };
+    static constexpr SubsetCase kSubsetCases[] = {
+            {.fName = "full_tight", .fUseSubset = false, .fSubset = {}, .fRowPaddingBytes = 0},
+            {.fName = "full_padded", .fUseSubset = false, .fSubset = {}, .fRowPaddingBytes = 16},
+            {.fName = "band_tight",
+             .fUseSubset = true,
+             .fSubset = SkIRect::MakeLTRB(0, 1, 7, 4),
+             .fRowPaddingBytes = 0},
+            {.fName = "interior_padded",
+             .fUseSubset = true,
+             .fSubset = SkIRect::MakeLTRB(2, 1, 6, 4),
+             .fRowPaddingBytes = 16},
+            {.fName = "single_row_padded",
+             .fUseSubset = true,
+             .fSubset = SkIRect::MakeXYWH(1, 2, 4, 1),
+             .fRowPaddingBytes = 16},
+            {.fName = "partial_oob",
+             .fUseSubset = true,
+             .fSubset = SkIRect::MakeLTRB(-2, 1, 5, 8),
+             .fRowPaddingBytes = 16},
+            {.fName = "single_px",
+             .fUseSubset = true,
+             .fSubset = SkIRect::MakeXYWH(3, 2, 1, 1),
+             .fRowPaddingBytes = 0},
+    };
+    static constexpr SkAlphaType kAlphaTypes[] = {
+            kPremul_SkAlphaType,
+            kOpaque_SkAlphaType,
+            kUnpremul_SkAlphaType,
+    };
+    const SkImageInfo srcInfo =
+            SkImageInfo::Make(1, 1, kRGBA_F32_SkColorType, kPremul_SkAlphaType, nullptr);
+
+    for (int ctIdx = 1; ctIdx <= kLastEnum_SkColorType; ++ctIdx) {
+        const SkColorType colorType = static_cast<SkColorType>(ctIdx);
+        for (SkAlphaType alphaType : kAlphaTypes) {
+            for (const NamedColorSpace& namedCS : colorSpaces) {
+                const SkImageInfo dst1x1 =
+                        SkImageInfo::Make(1, 1, colorType, alphaType, namedCS.fColorSpace);
+                const SkImageInfo info =
+                        SkImageInfo::Make(7, 5, colorType, alphaType, namedCS.fColorSpace);
+                for (const SkColor4f& color : testColors) {
+                    const SkPMColor4f premulColor = color.premul();
+                    uint64_t expectedPixel[2] = {};
+                    REPORTER_ASSERT(reporter,
+                                    SkConvertPixels(dst1x1,
+                                                    expectedPixel,
+                                                    sizeof(expectedPixel),
+                                                    srcInfo,
+                                                    &premulColor,
+                                                    sizeof(premulColor)));
+                    const uint8_t* expectedBytes = reinterpret_cast<const uint8_t*>(expectedPixel);
+                    for (const SubsetCase& subsetCase : kSubsetCases) {
+                        const SkIRect* subsetPtr =
+                                subsetCase.fUseSubset ? &subsetCase.fSubset : nullptr;
+                        verifyErase(info,
+                                    color,
+                                    expectedBytes,
+                                    subsetPtr,
+                                    subsetCase.fRowPaddingBytes,
+                                    namedCS.fName,
+                                    subsetCase.fName);
+                    }
+                }
+            }
+        }
+    }
+
+    // Disjoint subset and kUnknown_SkColorType must return false without touching pixels.
+    {
+        uint32_t pixels[4] = {0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5, 0xA5A5A5A5};
+        SkPixmap validPixmap(SkImageInfo::MakeN32Premul(2, 2), pixels, 2 * sizeof(uint32_t));
+        const SkIRect disjoint = SkIRect::MakeXYWH(10, 10, 2, 2);
+        REPORTER_ASSERT(reporter, !validPixmap.erase(SkColors::kTransparent, &disjoint));
+        for (uint32_t px : pixels) {
+            REPORTER_ASSERT(reporter, px == 0xA5A5A5A5);
+        }
+
+        SkPixmap unknownPixmap(
+                SkImageInfo::Make(2, 2, kUnknown_SkColorType, kPremul_SkAlphaType), pixels, 8);
+        REPORTER_ASSERT(reporter, !unknownPixmap.erase(SkColors::kTransparent));
+        for (uint32_t px : pixels) {
+            REPORTER_ASSERT(reporter, px == 0xA5A5A5A5);
+        }
+    }
+
+    // Exercise large tight and padded buffers for both uniform (memset) and non-uniform (memsetT).
+    const SkImageInfo largeInfo =
+            SkImageInfo::Make(300, 300, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
+    const SkColor4f largeColors[] = {SkColors::kTransparent, {0.2f, 0.4f, 0.6f, 1.0f}};
+    for (const SkColor4f& color : largeColors) {
+        const SkPMColor4f premulColor = color.premul();
+        uint64_t expectedPixel[2] = {};
+        REPORTER_ASSERT(reporter,
+                        SkConvertPixels(largeInfo.makeWH(1, 1),
+                                        expectedPixel,
+                                        sizeof(expectedPixel),
+                                        srcInfo,
+                                        &premulColor,
+                                        sizeof(premulColor)));
+        const uint8_t* expectedBytes = reinterpret_cast<const uint8_t*>(expectedPixel);
+        for (size_t padBytes : {size_t{0}, size_t{64}}) {
+            verifyErase(
+                    largeInfo, color, expectedBytes, nullptr, padBytes, "null", "large_300x300");
+        }
+    }
 }

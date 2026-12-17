@@ -13,6 +13,7 @@
 #include "include/core/SkUnPreMultiply.h"
 #include "include/private/SkFloatingPoint.h"
 #include "include/private/SkTPin.h"
+#include "include/private/SkTo.h"
 #include "src/core/SkColorData.h"
 #include "src/core/SkColorPriv.h"
 #include "src/core/SkConvertPixels.h"
@@ -24,7 +25,9 @@
 #include "src/core/SkVx.h"
 #include "src/opts/SkMemset_opts.h"
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <iterator>
@@ -789,6 +792,23 @@ bool SkPixmap::erase(const SkColor4f& color, const SkIRect* subset) const {
 
     if (!SkConvertPixels(dst, dstPixel, sizeof(dstPixel), src, &c, sizeof(c))) {
         return false;
+    }
+
+    const size_t bpp = SkToSizeT(this->info().bytesPerPixel());
+    SkASSERT(bpp > 0 && bpp <= sizeof(dstPixel));
+    const uint8_t* px = reinterpret_cast<const uint8_t*>(dstPixel);
+    if (std::all_of(px + 1, px + bpp, [&](uint8_t b) { return b == px[0]; })) {
+        char* row = static_cast<char*>(this->writable_addr(clip.fLeft, clip.fTop));
+        const size_t span = SkToSizeT(clip.width()) * bpp;
+        const size_t rb = this->rowBytes();
+        if (span == rb) {
+            std::memset(row, px[0], span * SkToSizeT(clip.height()));
+        } else {
+            for (int y = 0; y < clip.height(); ++y) {
+                std::memset(row + SkToSizeT(y) * rb, px[0], span);
+            }
+        }
+        return true;
     }
 
     if (this->colorType() == kRGBA_F32_SkColorType) {
