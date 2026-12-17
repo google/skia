@@ -59,7 +59,7 @@ var deps = deps_parser.DepsEntries{
 	},
 	"chromium.googlesource.com/chromium/src/third_party/abseil-cpp": {
 		Id:      "chromium.googlesource.com/chromium/src/third_party/abseil-cpp",
-		Version: "2ff965e713ee3f268495ae3f07e45611837d4810",
+		Version: "15cb70d30d92e58522fd48e09479e27e906250c8",
 		Path:    "third_party/externals/abseil-cpp",
 	},
 	"chromium.googlesource.com/chromium/src/third_party/freetype2": {
@@ -174,7 +174,7 @@ var deps = deps_parser.DepsEntries{
 	},
 	"dawn.googlesource.com/dawn": {
 		Id:      "dawn.googlesource.com/dawn",
-		Version: "05a13fb6431577855d3d63e905e86235adaed3ba",
+		Version: "e7ef9c5b2612a549b2b97f5f092e7ed5b41a0b72",
 		Path:    "third_party/externals/dawn",
 	},
 	"infra/3pp/tools/ninja": {
