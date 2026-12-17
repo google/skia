@@ -219,6 +219,8 @@ public:
 
     ~SkBlockAllocator() { this->reset(); }
     static void* AllocateStorage(size_t totalSize);
+    static void* operator new(size_t size) { return AllocateStorage(size); }
+    static void* operator new(size_t, void* p) noexcept { return p; }
     void operator delete(void* p);
 
     /**
