@@ -6,6 +6,7 @@
  */
 
 #include "src/gpu/graphite/dawn/DawnQueueManager.h"
+#include <webgpu/webgpu_cpp.h>
 
 #include "src/gpu/graphite/dawn/DawnAsyncWait.h"
 #include "src/gpu/graphite/dawn/DawnCommandBuffer.h"
@@ -37,8 +38,8 @@ DawnWorkSubmissionWithAsyncWait::DawnWorkSubmissionWithAsyncWait(
         const DawnSharedContext* sharedContext)
         : GpuWorkSubmission(std::move(cmdBuffer), queueManager), fAsyncWait(sharedContext) {
     queueManager->dawnQueue().OnSubmittedWorkDone(
-            [](WGPUQueueWorkDoneStatus, void* userData) {
-                auto asyncWaitPtr = static_cast<DawnAsyncWait*>(userData);
+            wgpu::CallbackMode::AllowSpontaneous,
+            [](wgpu::QueueWorkDoneStatus, wgpu::StringView, DawnAsyncWait* asyncWaitPtr) {
                 asyncWaitPtr->signal();
             },
             &fAsyncWait);

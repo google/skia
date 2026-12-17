@@ -28,6 +28,7 @@
 #endif
 
 #include <functional>
+#include <vector>
 
 //#define TEST_VIA_SVG
 

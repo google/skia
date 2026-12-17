@@ -433,11 +433,9 @@ static bool check_shader_module([[maybe_unused]] const DawnSharedContext* shared
                                 wgpu::ShaderModule* module,
                                 const char* shaderText,
                                 ShaderErrorHandler* errorHandler) {
-    // Prior to emsdk 3.1.51 wgpu::ShaderModule::GetCompilationInfo is unimplemented.
-#if defined(__EMSCRIPTEN__)                                      &&  \
-        ((__EMSCRIPTEN_major__ <  3                               || \
-         (__EMSCRIPTEN_major__ == 3 && __EMSCRIPTEN_minor__ <  1) || \
-         (__EMSCRIPTEN_major__ == 3 && __EMSCRIPTEN_minor__ == 1 && __EMSCRIPTEN_tiny__ < 51)))
+#if defined(__EMSCRIPTEN__)
+    // TODO(b/40043595): Blocking on GetCompilationInfo requires TimedWaitAny (ASYNCIFY/JSPI).
+    // Skipping the check on WASM until the yielding/non-yielding story is sorted out.
     return true;
 #else
     struct Handler {
@@ -480,11 +478,7 @@ static bool check_shader_module([[maybe_unused]] const DawnSharedContext* shared
     Handler handler;
     handler.fShaderText = shaderText;
     handler.fErrorHandler = errorHandler;
-#if defined(__EMSCRIPTEN__)
-    // Deprecated function.
-    module->GetCompilationInfo(&Handler::Fn, &handler);
-#else
-    // New API.
+
     wgpu::FutureWaitInfo waitInfo{};
     waitInfo.future = module->GetCompilationInfo(
             wgpu::CallbackMode::WaitAnyOnly,
@@ -499,8 +493,6 @@ static bool check_shader_module([[maybe_unused]] const DawnSharedContext* shared
     [[maybe_unused]] auto status =
             instance.WaitAny(1, &waitInfo, /*timeoutNS=*/std::numeric_limits<uint64_t>::max());
     SkASSERT(status == wgpu::WaitStatus::Success);
-#endif  // defined(__EMSCRIPTEN__)
-
     return handler.fSuccess;
 #endif
 }
@@ -510,11 +502,7 @@ bool DawnCompileWGSLShaderModule(const DawnSharedContext* sharedContext,
                                  const SkSL::NativeShader& wgsl,
                                  wgpu::ShaderModule* module,
                                  ShaderErrorHandler* errorHandler) {
-#if defined(__EMSCRIPTEN__)
-    wgpu::ShaderModuleWGSLDescriptor wgslDesc;
-#else
     wgpu::ShaderSourceWGSL wgslDesc;
-#endif
     wgslDesc.code = wgsl.fText.c_str();
 
     wgpu::ShaderModuleDescriptor desc;

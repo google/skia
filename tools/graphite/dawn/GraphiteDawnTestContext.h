@@ -15,7 +15,10 @@
 #include <optional>
 
 #include "webgpu/webgpu_cpp.h"  // NO_G3_REWRITE
+
+#if !defined(__EMSCRIPTEN__)
 #include "dawn/native/DawnNative.h"
+#endif
 
 namespace skiatest::graphite {
 

@@ -930,6 +930,11 @@
         "Build-Ubuntu24.04-EMCC-wasm-Debug-StandaloneWasm"
       ]
     },
+    "Build-Ubuntu24.04-EMCC-wasm-Debug-StandaloneWasm_Graphite_Dawn_WebGPU": {
+      "tasks": [
+        "Build-Ubuntu24.04-EMCC-wasm-Debug-StandaloneWasm_Graphite_Dawn_WebGPU"
+      ]
+    },
     "Build-Ubuntu24.04-EMCC-wasm-Release-CanvasKit": {
       "tasks": [
         "Build-Ubuntu24.04-EMCC-wasm-Release-CanvasKit"
@@ -20588,6 +20593,120 @@
           "cipd_bin_packages/bin",
           "cipd_bin_packages/cpython3",
           "cipd_bin_packages/cpython3/bin"
+        ],
+        "VPYTHON_VIRTUALENV_ROOT": [
+          "cache/vpython3"
+        ]
+      },
+      "execution_timeout_ns": 3600000000000,
+      "extra_tags": {
+        "log_location": "logdog://logs.chromium.org/skia/${SWARMING_TASK_ID}/+/annotations"
+      },
+      "idempotent": true,
+      "io_timeout_ns": 3600000000000,
+      "max_attempts": 2,
+      "outputs": [
+        "build"
+      ],
+      "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
+    },
+    "Build-Ubuntu24.04-EMCC-wasm-Debug-StandaloneWasm_Graphite_Dawn_WebGPU": {
+      "caches": [
+        {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
+          "name": "git",
+          "path": "cache/git"
+        },
+        {
+          "name": "git_cache",
+          "path": "cache/git_cache"
+        },
+        {
+          "name": "vpython3",
+          "path": "cache/vpython3"
+        }
+      ],
+      "casSpec": "compile",
+      "cipd_packages": [
+        {
+          "name": "infra/3pp/tools/cpython3/${platform}",
+          "path": "cipd_bin_packages/cpython3",
+          "version": "version:3@3.14.11.chromium.7"
+        },
+        {
+          "name": "infra/3pp/tools/git/${platform}",
+          "path": "cipd_bin_packages",
+          "version": "version:3@2.56.1.chromium.11"
+        },
+        {
+          "name": "infra/tools/git/${platform}",
+          "path": "cipd_bin_packages",
+          "version": "git_revision:ba11779ecba1c7cd2bd0ae3e763e4e947f2c5315"
+        },
+        {
+          "name": "infra/tools/luci-auth/${platform}",
+          "path": "cipd_bin_packages",
+          "version": "git_revision:53b46911d24ceb1014eb7c4bb5d6fa2827ad4675"
+        },
+        {
+          "name": "infra/tools/luci/git-credential-luci/${platform}",
+          "path": "cipd_bin_packages",
+          "version": "git_revision:53b46911d24ceb1014eb7c4bb5d6fa2827ad4675"
+        },
+        {
+          "name": "infra/tools/luci/kitchen/${platform}",
+          "path": ".",
+          "version": "git_revision:53b46911d24ceb1014eb7c4bb5d6fa2827ad4675"
+        },
+        {
+          "name": "infra/tools/luci/vpython3/${platform}",
+          "path": "cipd_bin_packages",
+          "version": "git_revision:6c133b1c135dd1e818c2daffa36916c9445e1176"
+        },
+        {
+          "name": "skia/bots/ccache_linux",
+          "path": "ccache_linux",
+          "version": "version:1"
+        },
+        {
+          "name": "skia/bots/cmake_linux",
+          "path": "cmake_linux",
+          "version": "version:5"
+        }
+      ],
+      "command": [
+        "cipd_bin_packages/vpython3${EXECUTABLE_SUFFIX}",
+        "-u",
+        "skia/infra/bots/run_recipe.py",
+        "${ISOLATED_OUTDIR}",
+        "compile",
+        "{\"$kitchen\":{\"devshell\":true,\"git_auth\":true},\"buildername\":\"Build-Ubuntu24.04-EMCC-wasm-Debug-StandaloneWasm_Graphite_Dawn_WebGPU\",\"swarm_out_dir\":\"build\"}",
+        "skia"
+      ],
+      "dependencies": [
+        "Housekeeper-PerCommit-BundleRecipes"
+      ],
+      "dimensions": [
+        "cpu:x86-64-Haswell_GCE",
+        "gpu:none",
+        "machine_type:n1-highcpu-64",
+        "os:Ubuntu-24.04",
+        "pool:Skia"
+      ],
+      "environment": {
+        "RECIPES_USE_PY3": "true",
+        "VPYTHON_LOG_TRACE": "1"
+      },
+      "env_prefixes": {
+        "PATH": [
+          "cipd_bin_packages",
+          "cipd_bin_packages/bin",
+          "cipd_bin_packages/cpython3",
+          "cipd_bin_packages/cpython3/bin",
+          "cmake_linux/bin"
         ],
         "VPYTHON_VIRTUALENV_ROOT": [
           "cache/vpython3"
@@ -71554,6 +71673,7 @@
       ]
     },
     "Build-Ubuntu24.04-EMCC-wasm-Debug-CanvasKit": {},
+    "Build-Ubuntu24.04-EMCC-wasm-Debug-StandaloneWasm_Graphite_Dawn_WebGPU": {},
     "Build-Ubuntu24.04-GCC-x86_64-Debug-Docker": {},
     "Build-Win-Clang-x86-Debug": {},
     "Build-Win-Clang-x86_64-Release-Direct3D": {},

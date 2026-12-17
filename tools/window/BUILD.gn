@@ -183,7 +183,7 @@ skia_component("window") {
   }
 
   if (skia_use_dawn) {
-    if (skia_enable_graphite) {
+    if (skia_enable_graphite && !is_wasm) {
       sources += [
         "GraphiteDawnWindowContext.cpp",
         "GraphiteDawnWindowContext.h",

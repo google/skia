@@ -170,6 +170,9 @@ declare_args() {
   skia_pdf_subset_harfbuzz = skia_use_harfbuzz
 }
 
+# Graphite + WASM requires the Dawn backend.
+skia_use_dawn = skia_use_dawn || (skia_enable_graphite && is_wasm)
+
 declare_args() {
   skia_enable_fontmgr_android = skia_use_expat && skia_use_freetype
   skia_enable_fontmgr_android_ndk = is_android && skia_use_freetype

@@ -8,10 +8,10 @@
 # The result is a single static library that can be linked into Skia.
 
 import("//gn/skia.gni")
+import("//gn/toolchain/wasm.gni")
 import("//third_party/dawn/args.gni")
 
-# Dawn on WASM refers to the use of emdawnwebgpu only, not the rest of Dawn. In that case, we don't
-# want to add the targets in this file because they would be pulled in by the default 'all' config.
+# Dawn on WASM refers to the use of emdawnwebgpu only, not the rest of Dawn.
 _use_native_dawn = !is_wasm
 
 if (_use_native_dawn) {
@@ -330,6 +330,42 @@ if (_use_native_dawn) {
     all_dependent_configs = [ ":dawn_defines" ]
   }
 } else {
+  _build_dir = "cmake_emdawnwebgpu"
+  _emcc_dir = rebase_path("$skia_emsdk_dir/upstream/emscripten", root_build_dir)
+  _out_py = "$root_out_dir/$_build_dir/emdawnwebgpu_pkg/emdawnwebgpu.port.py"
+
+  action("emdawnwebgpu_pkg") {
+    script = "build_dawn.py"
+
+    sources = [
+      "build_dawn.py",
+      "cmake_utils.py",
+    ]
+
+    outputs = [ _out_py ]
+
+    depfile = "$target_gen_dir/emdawnwebgpu_pkg.d"
+
+    args = [
+      "--cc=$_emcc_dir/emcc",
+      "--cxx=$_emcc_dir/em++",
+      "--output_path=" + rebase_path(outputs[0], root_build_dir),
+      "--depfile_path=" + rebase_path(depfile, root_build_dir),
+      "--gen_dir=" + rebase_path(target_gen_dir, root_build_dir),
+      "--target_os=wasm",
+      "--target_cpu=wasm",
+      "--build_dir=$_build_dir",
+    ]
+  }
+
+  config("emdawnwebgpu_config") {
+    _flag = "--use-port=" + rebase_path(_out_py, root_build_dir)
+    cflags = [ _flag ]
+    ldflags = [ _flag ]
+  }
+
   group("dawn") {
+    public_deps = [ ":emdawnwebgpu_pkg" ]
+    public_configs = [ ":emdawnwebgpu_config" ]
   }
 }

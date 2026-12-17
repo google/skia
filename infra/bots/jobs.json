@@ -616,6 +616,10 @@
     "name": "Build-Ubuntu24.04-EMCC-wasm-Debug-StandaloneWasm"
   },
   {
+    "name": "Build-Ubuntu24.04-EMCC-wasm-Debug-StandaloneWasm_Graphite_Dawn_WebGPU",
+    "cq_config": {}
+  },
+  {
     "name": "Build-Ubuntu24.04-EMCC-wasm-Release-CanvasKit"
   },
   {

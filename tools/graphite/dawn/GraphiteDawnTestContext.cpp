@@ -15,9 +15,11 @@
 #include "src/gpu/graphite/ContextOptionsPriv.h"
 #include "tools/gpu/ContextType.h"
 #include "tools/graphite/TestOptions.h"
-#include "tools/graphite/dawn/GraphiteDawnToggles.h"
 
+#if !defined(__EMSCRIPTEN__)
 #include "dawn/dawn_proc.h"
+#include "tools/graphite/dawn/GraphiteDawnToggles.h"
+#endif
 
 #define LOG_ADAPTER 0
 
@@ -32,6 +34,10 @@ DawnTestContext::~DawnTestContext() {
 }
 
 std::unique_ptr<GraphiteTestContext> DawnTestContext::Make(wgpu::BackendType backend) {
+#if defined(__EMSCRIPTEN__)
+    // TODO(b/40043595): Create instance, adapter and device
+    return nullptr;
+#else
     static std::unique_ptr<dawn::native::Instance> sInstance;
     static SkOnce sOnce;
 
@@ -123,11 +129,16 @@ std::unique_ptr<GraphiteTestContext> DawnTestContext::Make(wgpu::BackendType bac
     backendContext.fDevice = device;
     backendContext.fQueue  = device.GetQueue();
     return std::unique_ptr<GraphiteTestContext>(new DawnTestContext(backendContext));
+#endif  // defined(__EMSCRIPTEN__)
 }
 
 skgpu::ContextType DawnTestContext::contextType() {
     wgpu::AdapterInfo info;
+#if defined(__EMSCRIPTEN__)
+    fBackendContext.fDevice.GetAdapterInfo(&info);
+#else
     fBackendContext.fDevice.GetAdapter().GetInfo(&info);
+#endif
     switch (info.backendType) {
         case wgpu::BackendType::D3D11:
             return skgpu::ContextType::kDawn_D3D11;

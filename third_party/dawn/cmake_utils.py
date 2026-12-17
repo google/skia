@@ -408,7 +408,6 @@ def get_third_party_locations():
     "-DTINT_BUILD_TESTS=OFF",
 
     # Explicitly mark third_party deps as not here to make debugging easier
-    "-DDAWN_EMDAWNWEBGPU_DIR=NOT_SYNCED_BY_SKIA",
     "-DDAWN_GLFW_DIR=NOT_SYNCED_BY_SKIA",
     "-DDAWN_LPM_DIR=NOT_SYNCED_BY_SKIA",
     "-DDAWN_PROTOBUF_DIR=NOT_SYNCED_BY_SKIA",

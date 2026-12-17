@@ -72,10 +72,14 @@ def main():
 
   output_path = args.output_path
   gen_dir = args.gen_dir
-  # The headers are a dependency for all libraries.
-  # We want to build the other listed dawn components into one big library.
-  build_targets = ["webgpu_headers_gen", "dawn_proc", "dawn_native"]
   depfile_path = args.depfile_path
+
+  if target_os == "wasm":
+    build_targets = ["emdawnwebgpu_pkg"]
+  else:
+    # The headers are a dependency for all libraries.
+    # We want to build the other listed dawn components into one big library.
+    build_targets = ["webgpu_headers_gen", "dawn_proc", "dawn_native"]
 
   # On Windows, Debug build has CRT compatibility issues with Skia (MTd vs MT).
   # Use RelWithDebInfo instead to keep MT, with optimization flags overridden below.
@@ -170,6 +174,15 @@ def main():
     configure_cmd.append(f"-DCMAKE_TOOLCHAIN_FILE={args.android_ndk_path}/build/cmake/android.toolchain.cmake")
     configure_cmd.append(f"-DANDROID_ABI={target_cpu}")
     configure_cmd.append(f"-DANDROID_PLATFORM={args.android_platform}")
+  elif target_os == "wasm":
+    configure_cmd.append("-UCMAKE_SYSTEM_NAME")
+    configure_cmd.append("-UCMAKE_SYSTEM_PROCESSOR")
+    configure_cmd.append("-DDAWN_SUPPORTS_CXX_MODULES=OFF")
+    toolchain_file = os.path.join(
+        os.path.dirname(os.path.abspath(args.cc)), "cmake", "Modules",
+        "Platform", "Emscripten.cmake")
+    configure_cmd.append(
+        f"-DCMAKE_TOOLCHAIN_FILE={toolchain_file.replace(os.sep, '/')}")
   else:
     configure_cmd.append(f"-DCMAKE_C_COMPILER={args.cc.replace(os.sep, '/')}")
     configure_cmd.append(f"-DCMAKE_CXX_COMPILER={args.cxx.replace(os.sep, '/')}")
@@ -194,6 +207,13 @@ def main():
   build_cmd = [ninja_exe, "-C", build_dir, "-dkeepdepfile"] + build_targets
   subprocess.run(build_cmd, check=True, env=env)
 
+  dependencies, object_files = discover_dependencies(build_dir, build_targets)
+  write_depfile(output_path, depfile_path, dependencies)
+
+  if target_os == "wasm":
+    # Nothing to install since gn will use emdawnwebgpu from cmake build dir.
+    return
+
   # The install target is broken, so we manually copy the headers.
   # The headers are located in the build directory in a gen/include folder.
   # The Skia build expects to find headers in subdirectories of the include path.
@@ -212,9 +232,6 @@ def main():
       os.path.join(generated_headers_src, "webgpu"),
       os.path.join(generated_headers_dest, "webgpu"),
       dirs_exist_ok=True)
-
-  dependencies, object_files = discover_dependencies(build_dir, build_targets)
-  write_depfile(output_path, depfile_path, dependencies)
 
   combine_into_library(args, output_path, build_dir, target_os, object_files)
 
