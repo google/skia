@@ -139,8 +139,7 @@ uint32_t StorageContext::appendVertices(const void* data,
                                                    SkTo<uint32_t>(paddedStride));
     SkASSERT(fRunningLCM % align32 == 0);
 
-    uint32_t requiredBytes =
-            BufferAligner::ValidateCountAndStride(count, paddedStride, /*headroom=*/0, align32);
+    uint32_t requiredBytes = BufferAligner::ValidateCountAndStride(count, paddedStride, align32);
     if (requiredBytes == 0) {
         return 0;
     }

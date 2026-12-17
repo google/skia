@@ -181,9 +181,6 @@ protected:
             fLastIndex = index;
 
             UniformDataCache::Entry& uniformData = uniformCache.lookup(index);
-            const size_t uniformDataSize = uniformData.fCpuData.size();
-            size_t uniformBindingSize =
-                    fUseStorageBuffers ? uniformDataSize : SkNextSizePow2(uniformDataSize);
 
             // Upload the uniform data if we haven't already.
             // Alternatively, re-upload the uniform data to avoid a rebind if we're using storage
@@ -191,10 +188,15 @@ protected:
             if (!uniformData.fBufferBinding.fBuffer ||
                 (fUseStorageBuffers &&
                  uniformData.fBufferBinding.fBuffer != fLastBinding.fBuffer)) {
+                const size_t uniformDataSize = uniformData.fCpuData.size();
+                const size_t uniformBindingSize =
+                        fUseStorageBuffers ? uniformDataSize : SkNextSizePow2(uniformDataSize);
                 BufferWriter writer;
                 std::tie(writer, uniformData.fBufferBinding) =
-                        fCurrentBuffer.getMappedSubrangeWithHeadroom(uniformDataSize,
-                                                                     uniformBindingSize);
+                        fUseStorageBuffers
+                                ? fCurrentBuffer.getMappedSubrange(/*count=*/1, uniformDataSize)
+                                : fCurrentBuffer.getMappedSubrangeWithHeadroom(uniformDataSize,
+                                                                               uniformBindingSize);
                 if (!writer) {
                     // Allocate a new buffer
                     std::tie(writer, uniformData.fBufferBinding, fCurrentBuffer) =
@@ -216,10 +218,7 @@ protected:
                     uniformData.fBufferBinding.fOffset /= uniformDataSize;
                     uniformData.fBufferBinding.fSize = uniformData.fBufferBinding.fBuffer->size();
                 } else {
-                    // Every new set of uniform data has to be bound, this ensures its aligned
-                    // correctly
                     uniformData.fBufferBinding.fSize = SkTo<uint32_t>(uniformBindingSize);
-                    fCurrentBuffer.resetForNewBinding();
                 }
             }
 

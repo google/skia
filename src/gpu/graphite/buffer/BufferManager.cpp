@@ -175,8 +175,35 @@ BufferSubAllocator& BufferSubAllocator::operator=(BufferSubAllocator&& other) {
     return *this;
 }
 
-void BufferSubAllocator::prepForStride(size_t stride, size_t align, size_t minCount,
-                                       size_t headroom) {
+std::pair<BufferWriter, BindBufferInfo> BufferSubAllocator::getMappedSubrangeWithHeadroom(
+        size_t size, size_t headroom) {
+    SkASSERT(fMappedPtr || !fBuffer);  // Writing should have checked validity of allocator first
+    SkASSERT(size > 0);
+    if (!fBuffer) {
+        return {};
+    }
+
+    const uint32_t minAlignment = fOwner->fCurrentBuffers[fStateIndex].fMinAlignment;
+    const uint64_t bufSize = fBuffer->size();
+    // Alignment is based solely on fMinAlignment, which is guaranteed to be a power of 2
+    // (asserted in the BufferState ctor), so SkAlignTo is valid here (unlike prepForStride,
+    // which must use SkAlignNonPow2 for LCM alignments).
+    const uint64_t alignedOffset = SkAlignTo<uint64_t>(fOffset, minAlignment);
+    const uint64_t requiredBytes = std::max<uint64_t>(size, headroom);
+    if (alignedOffset > bufSize || requiredBytes > bufSize - alignedOffset) {
+        return {};
+    }
+
+    const uint32_t offset = SkTo<uint32_t>(alignedOffset);
+    const uint32_t size32 = SkTo<uint32_t>(size);
+    fOffset = offset + size32;
+    // Single-blob allocations are not strided; ensure any subsequent strided suballocation
+    // re-aligns to fMinAlignment.
+    this->resetForNewBinding();
+    return this->getWriterAndBinding(offset, size32);
+}
+
+void BufferSubAllocator::prepForStride(size_t stride, size_t align, size_t minCount) {
     SkASSERT(stride > 0 && align > 0); // Expect valid inputs
     if (fBuffer) {
         if (fStride == stride && (align == 1 || align == stride)) {
@@ -199,14 +226,12 @@ void BufferSubAllocator::prepForStride(size_t stride, size_t align, size_t minCo
         }
 
         const uint32_t stride32 = SkTo<uint32_t>(stride);
-        const uint32_t headroom32 = SkTo<uint32_t>(headroom);
-        const uint32_t reserveForHeadroom = headroom32 > stride32 ? headroom32 - stride32 : 0;
         // Ensures we won't overflow fOffset past buffer size once we align it
-        if (this->remainingBytes() >= align32 - 1 + reserveForHeadroom) {
+        if (this->remainingBytes() >= align32 - 1) {
             const uint32_t offset = SkAlignNonPow2(fOffset, align32);
-            SkASSERT(offset + reserveForHeadroom <= fBuffer->size());
+            SkASSERT(offset <= fBuffer->size());
             fStride = stride32;
-            fRemaining = (SkTo<uint32_t>(fBuffer->size()) - offset - reserveForHeadroom) / fStride;
+            fRemaining = (SkTo<uint32_t>(fBuffer->size()) - offset) / fStride;
             if (fRemaining > 0 && fRemaining >= minCount) {
                 // Successful prep, so preserve the aligned offset
                 fOffset = offset;
@@ -425,14 +450,13 @@ BufferSubAllocator DrawBufferManager::getBuffer(
         size_t count,
         size_t stride,
         size_t xtraAlignment,
-        size_t headroom,
         ClearBuffer cleared,
         Shareable shareable) {
     BufferState& state = fCurrentBuffers[stateIndex];
     // The size for a buffer is aligned to the minimum block size for better resource reuse, which
     // is more conservative than fMinAlignment.
-    uint32_t requiredBytes32 = BufferAligner::ValidateCountAndStride(count, stride, headroom,
-                                                                     state.fMinBlockSize);
+    uint32_t requiredBytes32 =
+            BufferAligner::ValidateCountAndStride(count, stride, state.fMinBlockSize);
     if (fMappingFailed || !requiredBytes32) {
         return {};
     }
@@ -446,8 +470,8 @@ BufferSubAllocator DrawBufferManager::getBuffer(
     // has room leftover to be used by future allocations. Scratch buffer ownership is entirely
     // managed by the caller, so always create a new BufferSubAllocator.
     if (shareable == Shareable::kNo) {
-        state.fAvailableBuffer.resetForNewBinding(); // ensure we include min binding alignment
-        state.fAvailableBuffer.prepForStride(stride, xtraAlignment, count, headroom);
+        state.fAvailableBuffer.resetForNewBinding();  // ensure we include min binding alignment
+        state.fAvailableBuffer.prepForStride(stride, xtraAlignment, count);
         if (state.fAvailableBuffer.availableWithStride() >= count) {
             SkASSERT(state.fAvailableBuffer.fBuffer);
             SkASSERT(state.fAvailableBuffer.fBuffer->shareable() == shareable);
@@ -565,8 +589,7 @@ void* StaticBufferManager::prepareStaticData(BufferState* state,
 
     SkASSERT(target);
     *target = {nullptr, 0};
-    uint32_t size32 = BufferAligner::ValidateCountAndStride(requiredBytes, /*stride=*/1,
-                                                            /*headroom=*/0, align32);
+    uint32_t size32 = BufferAligner::ValidateCountAndStride(requiredBytes, /*stride=*/1, align32);
     if (!size32 || fMappingFailed) {
         return nullptr;
     }
