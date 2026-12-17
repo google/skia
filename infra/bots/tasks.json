@@ -71553,6 +71553,7 @@
       ]
     },
     "Build-Ubuntu24.04-EMCC-wasm-Debug-CanvasKit": {},
+    "Build-Ubuntu24.04-GCC-x86_64-Debug-Docker": {},
     "Build-Win-Clang-x86-Debug": {},
     "Build-Win-Clang-x86_64-Release-Direct3D": {},
     "Build-Win-Clang-x86_64-Release-Vulkan": {},

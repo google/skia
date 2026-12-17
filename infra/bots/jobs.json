@@ -631,7 +631,8 @@
     "name": "Build-Ubuntu24.04-GCC-x86-Release-Docker"
   },
   {
-    "name": "Build-Ubuntu24.04-GCC-x86_64-Debug-Docker"
+    "name": "Build-Ubuntu24.04-GCC-x86_64-Debug-Docker",
+    "cq_config": {}
   },
   {
     "name": "Build-Ubuntu24.04-GCC-x86_64-Debug-Docker_NoGPU"
