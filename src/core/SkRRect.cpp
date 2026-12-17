@@ -60,16 +60,16 @@ void SkRRect::setRectXY(const SkRect& rect, SkScalar xRad, SkScalar yRad) {
         xRad = yRad = 0;    // devolve into a simple rect
     }
 
-    const SkScalar halfWidth = SkRectPriv::HalfWidth(fRect);
-    const SkScalar halfHeight = SkRectPriv::HalfHeight(fRect);
-    if (xRad > 0 && yRad > 0 && (halfWidth < xRad || halfHeight < yRad)) {
-        const bool wasCircular = (xRad == yRad);
-        float scale = std::min(halfWidth / xRad, halfHeight / yRad);
+    const bool wasCircular = (xRad == yRad);
+    if (fRect.width() < xRad+xRad || fRect.height() < yRad+yRad) {
+        // At most one of these two divides will be by zero, and neither numerator is zero.
+        float scale = std::min(sk_ieee_float_divide(fRect.width(), xRad + xRad),
+                               sk_ieee_float_divide(fRect.height(), yRad + yRad));
         SkASSERT(scale < SK_Scalar1);
         xRad *= scale;
         yRad *= scale;
-        xRad = std::min(xRad, halfWidth);
-        yRad = std::min(yRad, halfHeight);
+        xRad = std::min(xRad, SkRectPriv::HalfWidth(fRect));
+        yRad = std::min(yRad, SkRectPriv::HalfHeight(fRect));
         if (wasCircular) {
             xRad = yRad = std::min(xRad, yRad);
         }
@@ -84,7 +84,10 @@ void SkRRect::setRectXY(const SkRect& rect, SkScalar xRad, SkScalar yRad) {
     for (int i = 0; i < 4; ++i) {
         fRadii[i].set(xRad, yRad);
     }
-    fType = (xRad >= halfWidth && yRad >= halfHeight) ? kOval_Type : kSimple_Type;
+    fType = kSimple_Type;
+    if (xRad >= SkRectPriv::HalfWidth(fRect) && yRad >= SkRectPriv::HalfHeight(fRect)) {
+        fType = kOval_Type;
+    }
 
     SkASSERT(this->isValid());
 }
@@ -118,16 +121,68 @@ static bool radii_are_nine_patch(const SkVector radii[4]) {
 
 void SkRRect::setNinePatch(const SkRect& rect, SkScalar leftRad, SkScalar topRad,
                            SkScalar rightRad, SkScalar bottomRad) {
-    // setRectRadii validates finiteness, zeroes square/negative corners, proportionally scales
-    // and clamps the radii in double precision (preserving nine-patch symmetry), updates fType,
-    // and asserts isValid().
-    const SkVector radii[4] = {
-        {leftRad, topRad},
-        {rightRad, topRad},
-        {rightRad, bottomRad},
-        {leftRad, bottomRad},
-    };
-    this->setRectRadii(rect, radii);
+    if (!this->initializeRect(rect)) {
+        return;
+    }
+
+    if (!SkIsFinite(leftRad, topRad, rightRad, bottomRad)) {
+        this->setRect(rect);    // devolve into a simple rect
+        return;
+    }
+
+    leftRad = std::max(leftRad, 0.0f);
+    topRad = std::max(topRad, 0.0f);
+    rightRad = std::max(rightRad, 0.0f);
+    bottomRad = std::max(bottomRad, 0.0f);
+
+    float scale = 1.0f;
+    if (leftRad + rightRad > fRect.width()) {
+        scale = fRect.width() / (leftRad + rightRad);
+    }
+    if (topRad + bottomRad > fRect.height()) {
+        scale = std::min(scale, fRect.height() / (topRad + bottomRad));
+    }
+
+    if (scale < 1.0f) {
+        leftRad *= scale;
+        topRad *= scale;
+        rightRad *= scale;
+        bottomRad *= scale;
+    }
+
+    if (leftRad == rightRad && topRad == bottomRad) {
+        if (leftRad >= (fRect.width() / 2.f) && topRad >= (fRect.height() / 2.f)) {
+            fType = kOval_Type;
+            leftRad = rightRad = SkRectPriv::HalfWidth(fRect);
+            topRad = bottomRad = SkRectPriv::HalfHeight(fRect);
+        } else if (0 == leftRad || 0 == topRad) {
+            // If the left and (by equality check above) right radii are zero then it is a rect.
+            // Same goes for top/bottom.
+            fType = kRect_Type;
+            leftRad = 0;
+            topRad = 0;
+            rightRad = 0;
+            bottomRad = 0;
+        } else {
+            fType = kSimple_Type;
+        }
+    } else {
+        fType = kNinePatch_Type;
+    }
+
+    fRadii[kUpperLeft_Corner].set(leftRad, topRad);
+    fRadii[kUpperRight_Corner].set(rightRad, topRad);
+    fRadii[kLowerRight_Corner].set(rightRad, bottomRad);
+    fRadii[kLowerLeft_Corner].set(leftRad, bottomRad);
+    if (clamp_to_zero(fRadii)) {
+        this->setRect(rect);    // devolve into a simple rect
+        return;
+    }
+    if (fType == kNinePatch_Type && !radii_are_nine_patch(fRadii)) {
+        fType = kComplex_Type;
+    }
+
+    SkASSERT(this->isValid());
 }
 
 // These parameters intentionally double. Apropos crbug.com/463920, if one of the
@@ -725,12 +780,12 @@ static bool are_radii_predicates_valid(SkScalar radiusFromMin,
         return false;
     }
 
-    // Check both edge lengths and absolute corner tangent coordinates because floating-point
-    // rounding/cancellation can allow one to pass while the other fails. Since both radii are
-    // non-negative, minCoord + radiusFromMin <= maxCoord - radiusFromMax also guarantees
-    // minCoord <= minCoord + radiusFromMin <= maxCoord - radiusFromMax <= maxCoord.
-    return (radiusFromMin + radiusFromMax <= maxCoord - minCoord) &&
-           (minCoord + radiusFromMin <= maxCoord - radiusFromMax);
+    const SkScalar limit = maxCoord - minCoord;
+    const SkScalar sum = radiusFromMin + radiusFromMax;
+    const SkScalar ptFromMin = minCoord + radiusFromMin;
+    const SkScalar ptFromMax = maxCoord - radiusFromMax;
+
+    return sum <= limit && minCoord <= ptFromMax && ptFromMin <= maxCoord;
 }
 
 bool SkRRect::isValid() const {
