@@ -3696,7 +3696,6 @@ void test_scratch_nan_blurs(skiatest::Reporter* reporter,
             fullRect);
 }
 
-#if !defined(SK_LEGACY_SHADER_BLUR_1D_BOUNDS)
 void test_cropped_subrect_1d_blur(skiatest::Reporter* reporter,
                                   const MakeF16SurfaceFn& makeSurface) {
     constexpr int kFullW = 256, kSubW = 200, kH = 300;
@@ -3728,7 +3727,6 @@ void test_cropped_subrect_1d_blur(skiatest::Reporter* reporter,
                     SkImageFilters::Crop(subRect, SkTileMode::kRepeat, std::move(subImg))),
             subRect);
 }
-#endif
 
 // Verify that blur image filters over float16 surfaces do not preserve stale NaNs from recycled
 // scratch textures under DMSAA or sample out-of-bounds texels during cropped 1D linear blur passes.
@@ -3739,9 +3737,7 @@ void test_float16_blur_finite_pixels(skiatest::Reporter* reporter,
         return;
     }
     test_scratch_nan_blurs(reporter, makeSurface, flush);
-#if !defined(SK_LEGACY_SHADER_BLUR_1D_BOUNDS)
     test_cropped_subrect_1d_blur(reporter, makeSurface);
-#endif
 }
 
 }  // namespace
