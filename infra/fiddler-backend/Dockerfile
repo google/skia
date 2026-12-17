@@ -107,5 +107,5 @@ RUN find . -name .git -print0 | xargs -0 rm -rf \
 # Copy the resulting Skia repo and build outputs into the fiddler-base image.
 # We wait as late as possible to avoid expensive rebuilds while experimenting
 # with changes to fiddler-base.
-FROM gcr.io/skia-public/fiddler-base@sha256:af083fd59ab5c98f164dbf5616911fcc3cd9c2396656cb46427b000d788493dd
+FROM gcr.io/skia-public/fiddler-base@sha256:20a1d96a2615a7cd886a4c504909c12fca25b45d05df3d1ab820e6c344295067
 COPY --from=skia-build --chown=skia:skia /tmp/skia /tmp/skia
