@@ -2470,7 +2470,7 @@ if (skia_enable_tools) {
                                ])
         testonly = true
         extra_configs = [ ":skia_private" ]
-        launchscreen = "platform_tools/ios/app/LaunchScreen.storyboard"
+        launchscreen_dep = "//platform_tools/ios/app:launchscreen"
         if (target_name == "dm" || target_name == "nanobench") {
           sources += [ "tools/ios_test_app_main.mm" ]
           if (!defined(frameworks)) {

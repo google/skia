@@ -141,12 +141,6 @@ if (is_ios) {
       }
     }
 
-    if (defined(invoker.launchscreen)) {
-      bundle_data_ib_file("${app_name}_bundle_launchscreen") {
-        source = invoker.launchscreen
-      }
-    }
-
     executable("${app_name}_generate_executable") {
       if (!defined(configs)) {
         configs = []
@@ -160,6 +154,7 @@ if (is_ios) {
                                "data_sources",
                                "extra_configs",
                                "configs",
+                               "launchscreen_dep",
                              ])
       if (defined(invoker.configs)) {
         configs += invoker.configs
@@ -216,8 +211,8 @@ if (is_ios) {
         ":${app_name}_bundle_executable_and_symbols",
         ":${app_name}_bundle_info_plist",
       ]
-      if (defined(invoker.launchscreen)) {
-        deps += [ ":${app_name}_bundle_launchscreen" ]
+      if (defined(invoker.launchscreen_dep)) {
+        deps += [ invoker.launchscreen_dep ]
       }
       if (defined(invoker.data_sources)) {
         deps += [ ":${app_name}_bundle_resources_and_skps" ]
