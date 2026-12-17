@@ -446,7 +446,7 @@ private:
     sk_sp<const GrGpuBuffer> fAAQuadIndexBuffer;
 
     // In debug builds we guard against improper thread handling
-    SkDEBUGCODE(mutable skgpu::SingleOwner* fSingleOwner;)
+    SkDEBUGCODE(mutable raw_ptr<skgpu::SingleOwner> fSingleOwner;)
 };
 
 #endif

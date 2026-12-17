@@ -54,7 +54,7 @@
 #include "src/gpu/ganesh/effects/GrTextureEffect.h"
 #include "src/gpu/ganesh/gradients/GrGradientBitmapCache.h"
 #include "src/gpu/ganesh/image/GrMippedBitmap.h"
-#include "src/partition_alloc/raw_ptr.h"
+#include "src/partition_alloc/raw_ptr_exclusion.h"
 #include "src/shaders/SkShaderBase.h"
 #include "src/shaders/gradients/SkGradientBaseShader.h"
 
@@ -326,7 +326,8 @@ static std::unique_ptr<GrFragmentProcessor> make_looping_colorizer(int intervalC
 
     struct EffectCacheEntry {
         SkOnce once;
-        raw_ptr<const SkRuntimeEffect> effect;
+        // RAW_PTR_EXCLUSION: Process-global static cache; never freed.
+        RAW_PTR_EXCLUSION const SkRuntimeEffect* effect;
     };
 
     static std::array<EffectCacheEntry, kMaxLoopingIntervalCount / 4> effectCache;
@@ -557,7 +558,8 @@ static std::unique_ptr<GrFragmentProcessor> make_buffered_colorizer(const SkPMCo
 
     struct EffectCacheEntry {
         SkOnce once;
-        const SkRuntimeEffect* effect;
+        // RAW_PTR_EXCLUSION: Process-global static cache; never freed.
+        RAW_PTR_EXCLUSION const SkRuntimeEffect* effect;
     };
     static std::array<EffectCacheEntry, kMaxBufferedLoopCount + 1> effectCache;
     EffectCacheEntry* cacheEntry = &effectCache[loopCount];

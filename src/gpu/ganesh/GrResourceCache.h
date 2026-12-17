@@ -407,7 +407,7 @@ private:
 
     // This resource is allowed to be in the nonpurgeable array for the sake of validate() because
     // we're in the midst of converting it to purgeable status.
-    SkDEBUGCODE(GrGpuResource*          fNewlyPurgeableResourceForValidation = nullptr;)
+    SkDEBUGCODE(raw_ptr<GrGpuResource>  fNewlyPurgeableResourceForValidation;)
 };
 
 class GrResourceCache::ResourceAccess {

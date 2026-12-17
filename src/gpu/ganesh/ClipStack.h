@@ -231,7 +231,7 @@ private:
         SkIRect     fBounds;
         uint64_t    fGenID;
 
-        SkDEBUGCODE(const SaveRecord* fOwner;)
+        SkDEBUGCODE(raw_ptr<const SaveRecord> fOwner;)
     };
 
     // Represents a saved point in the clip stack, and manages the life time of elements added to

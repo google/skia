@@ -67,6 +67,7 @@
 #include "src/gpu/ganesh/gl/GrGLSemaphore.h"
 #include "src/gpu/ganesh/gl/GrGLTextureRenderTarget.h"
 #include "src/gpu/ganesh/gl/builders/GrGLShaderStringBuilder.h"
+#include "src/partition_alloc/raw_ptr.h"
 #include "src/sksl/SkSLProgramKind.h"
 #include "src/sksl/SkSLProgramSettings.h"
 #include "src/sksl/codegen/SkSLNativeShader.h"
@@ -381,7 +382,7 @@ private:
 
         Sampler(Sampler&& that) {
             fID = that.fID;
-            fInterface = that.fInterface;
+            fInterface = std::move(that.fInterface);
             that.fID = 0;
         }
 
@@ -398,8 +399,8 @@ private:
         void abandon() { fID = 0; }
 
     private:
-        GrGLuint             fID        = 0;
-        const GrGLInterface* fInterface = nullptr;
+        GrGLuint                      fID        = 0;
+        raw_ptr<const GrGLInterface>  fInterface;
     };
 
     struct UnitState {
@@ -411,7 +412,7 @@ private:
 
     SkLRUCache<uint32_t, Sampler> fSamplers{kMaxSamplers};
     std::unique_ptr<UnitState[]>  fTextureUnitStates;
-    GrGLGpu*                      fGpu;
+    raw_ptr<GrGLGpu>              fGpu;
     int                           fNumTextureUnits;
 };
 

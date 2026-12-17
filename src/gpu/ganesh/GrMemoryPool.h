@@ -10,6 +10,7 @@
 
 #include "include/private/SkDebug.h"
 #include "src/core/SkBlockAllocator.h"
+#include "src/partition_alloc/raw_ptr_exclusion.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -133,7 +134,8 @@ private:
         skia_private::THashSet<int> fAllocatedIDs;
         int                         fAllocationCount;
     };
-    Debug* fDebug{nullptr};
+    // RAW_PTR_EXCLUSION: GrMemoryPool must stay standard-layout for offsetof in preallocSize().
+    RAW_PTR_EXCLUSION Debug* fDebug{nullptr};
 #endif
 
     SkBlockAllocator fAllocator; // Must be the last field, in order to use extra allocated space

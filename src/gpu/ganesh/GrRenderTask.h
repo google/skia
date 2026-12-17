@@ -318,7 +318,7 @@ private:
     // each render task, then add it as a dependency during makeClosed().
     raw_ptr<GrTextureResolveRenderTask> fTextureResolveTask;
 
-    SkDEBUGCODE(GrDrawingManager *fDrawingMgr = nullptr;)
+    SkDEBUGCODE(raw_ptr<GrDrawingManager> fDrawingMgr;)
 };
 
 #endif
