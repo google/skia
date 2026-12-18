@@ -2457,6 +2457,10 @@ FilterResult FilterResult::Builder::blur(const LayerSpace<SkSize>& sigma) {
     // be <= maxSigma just in case floating point error made it slightly higher.
     const float invScaleX = sk_ieee_float_divide(1.f, lowResImage.fTransform.rc(0,0));
     const float invScaleY = sk_ieee_float_divide(1.f, lowResImage.fTransform.rc(1,1));
+    if (!SkIsFinite(invScaleX, invScaleY)) {
+        // A scale that can't be inverted means sigma can't be mapped to pixel space.
+        return {};
+    }
     PixelSpace<SkSize> lowResSigma{{std::min(sigma.width() * invScaleX, algorithm->maxSigma()),
                                     std::min(sigma.height()* invScaleY, algorithm->maxSigma())}};
     PixelSpace<SkIRect> lowResMaxOutput{SkISize{lowResImage.fImage->width(),
