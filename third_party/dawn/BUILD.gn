@@ -47,10 +47,17 @@ if (_use_native_dawn) {
       include_dirs = []
     }
 
+    # Tint headers transitively include Dawn's src/utils/compiler.h, which
+    # requires DAWN_HAVE_UTILS_BUILD_CONFIG and (when NDEBUG is unset)
+    # DAWN_ENABLE_ASSERTS.
     defines = [
+      "DAWN_HAVE_UTILS_BUILD_CONFIG",
       "TINT_BUILD_WGSL_READER=1",
       "TINT_BUILD_WGSL_WRITER=1",
     ]
+    if (is_debug) {
+      defines += [ "DAWN_ENABLE_ASSERTS" ]
+    }
 
     # The build script produces a static library for tint in the root output directory.
     libs = [ "$root_out_dir/$_tint_lib_name" ]
