@@ -270,9 +270,19 @@ use zune_core::colorspace::ColorSpace as ZuneColorSpace;
 use zune_jpeg::{RawImcuRowStatus, ScanlineReadStatus, ScanlineStatus};
 
 const MAX_DECODE_IMAGE_BYTES: usize = 512 * 1024 * 1024;
+// Match libjpeg-turbo's JPEG_MAX_DIMENSION (65500) for both decoding and
+// encoding rather than zune-core's 16384 default or SOF's 65535 u16 ceiling.
+const MAX_JPEG_DIMENSION: usize = 65_500;
 // 8 KiB usually fits JPEG headers without copying much entropy data past SOS.
 // Larger APP headers span multiple chunks.
 const STREAM_READ_CHUNK_SIZE: usize = 8 * 1024;
+
+fn base_decoder_options() -> zune_core::options::DecoderOptions {
+    zune_core::options::DecoderOptions::default()
+        .set_strict_mode(false)
+        .set_max_width(MAX_JPEG_DIMENSION)
+        .set_max_height(MAX_JPEG_DIMENSION)
+}
 
 #[derive(Clone)]
 struct GrowingJpegCursor {
@@ -827,7 +837,7 @@ impl Reader {
             self.try_read_more();
         }
 
-        let options = zune_core::options::DecoderOptions::default().set_strict_mode(false);
+        let options = base_decoder_options();
         let mut decoder = zune_jpeg::JpegDecoder::new_with_options(
             GrowingJpegCursor::new(Rc::clone(&self.raw_data)),
             options,
@@ -993,9 +1003,7 @@ impl Reader {
 
         // zune-jpeg defaults to a 100-scan limit for progressive JPEGs
         // (matching Blink's ProgressMonitor), so we don't need to set it.
-        let options = zune_core::options::DecoderOptions::default()
-            .set_strict_mode(false)
-            .jpeg_set_out_colorspace(target_cs);
+        let options = base_decoder_options().jpeg_set_out_colorspace(target_cs);
 
         let mut decoder = zune_jpeg::JpegDecoder::new_with_options(
             GrowingJpegCursor::new(Rc::clone(&self.raw_data)),
@@ -1097,9 +1105,7 @@ impl Reader {
                 ZuneColorSpace::CMYK | ZuneColorSpace::YCCK => ZuneColorSpace::CMYK,
                 _ => ZuneColorSpace::RGB,
             };
-            let options = zune_core::options::DecoderOptions::default()
-                .set_strict_mode(false)
-                .jpeg_set_out_colorspace(target_cs);
+            let options = base_decoder_options().jpeg_set_out_colorspace(target_cs);
             let mut decoder = zune_jpeg::JpegDecoder::new_with_options(
                 GrowingJpegCursor::new(Rc::clone(&self.raw_data)),
                 options,
@@ -1409,9 +1415,7 @@ impl Reader {
             },
             _ => ZuneColorSpace::RGB,
         };
-        zune_core::options::DecoderOptions::default()
-            .set_strict_mode(false)
-            .jpeg_set_out_colorspace(target_cs)
+        base_decoder_options().jpeg_set_out_colorspace(target_cs)
     }
 
     fn prepare_output_decoder(&mut self) {
@@ -2036,7 +2040,7 @@ pub fn encode_jpeg(
     let row_bytes = row_bytes as usize;
     let w = width as usize;
     let h = height as usize;
-    if w == 0 || h == 0 {
+    if w == 0 || h == 0 || w > MAX_JPEG_DIMENSION || h > MAX_JPEG_DIMENSION {
         return EncodingResult::ParameterError;
     }
 
@@ -2816,20 +2820,41 @@ mod tests {
     }
 
     #[test]
-    fn test_encode_jpeg_rejects_oversize_dimensions() {
-        let pixels = vec![0u8; 3];
-        let mut output = Vec::new();
-        let result = encode_jpeg(
-            &pixels,
-            u32::MAX,
-            1,
-            u32::MAX,
-            JpegEncodeColor::RGB,
-            JpegEncodeAlpha::Ignore,
-            90,
-            &mut output,
-        );
-        assert_eq!(result, EncodingResult::ParameterError);
+    fn test_encode_jpeg_dimension_limits() {
+        let max = MAX_JPEG_DIMENSION as u32;
+        for (width, height, expect_success) in [
+            (max, 1, true),
+            (1, max, true),
+            (max + 1, 1, false),
+            (1, max + 1, false),
+            (u32::MAX, 1, false),
+        ] {
+            let len = if width == u32::MAX {
+                3
+            } else {
+                (width * height * 3) as usize
+            };
+            let pixels = vec![128_u8; len];
+            let mut output = Vec::new();
+            let result = encode_jpeg(
+                &pixels,
+                width,
+                height,
+                width.saturating_mul(3),
+                JpegEncodeColor::RGB,
+                JpegEncodeAlpha::Ignore,
+                90,
+                &mut output,
+            );
+            assert_eq!(
+                result,
+                if expect_success {
+                    EncodingResult::Success
+                } else {
+                    EncodingResult::ParameterError
+                }
+            );
+        }
     }
 
     #[test]
@@ -3070,5 +3095,77 @@ mod tests {
         let bad = scanner.embedded_segment_info(999);
         assert_eq!(bad.marker, 0);
         assert!(scanner.embedded_segment_data(999).is_empty());
+    }
+
+    #[test]
+    fn test_decode_dimension_limits() {
+        let max = MAX_JPEG_DIMENSION as u32;
+        for (width, height, expect_success) in [
+            (16_385, 1, true),
+            (1, 16_385, true),
+            (max, 1, true),
+            (1, max, true),
+            (max + 1, 1, false),
+            (1, max + 1, false),
+        ] {
+            let (enc_w, enc_h) = if expect_success { (width, height) } else { (1, 1) };
+            let pixels = vec![128_u8; (enc_w * enc_h * 3) as usize];
+            let mut jpeg = Vec::new();
+            assert_eq!(
+                encode_jpeg(
+                    &pixels,
+                    enc_w,
+                    enc_h,
+                    enc_w * 3,
+                    JpegEncodeColor::RGB,
+                    JpegEncodeAlpha::Ignore,
+                    90,
+                    &mut jpeg,
+                ),
+                EncodingResult::Success
+            );
+            if !expect_success {
+                let mut scanner = SegmentScanner::new(jpeg_marker::SOS);
+                scanner.on_bytes(&jpeg);
+                let sof = scanner
+                    .segments
+                    .iter()
+                    .find(|seg| seg.marker == 0xC0)
+                    .expect("expected SOF0 marker")
+                    .offset as usize;
+                jpeg[sof + 5..sof + 7].copy_from_slice(&(height as u16).to_be_bytes());
+                jpeg[sof + 7..sof + 9].copy_from_slice(&(width as u16).to_be_bytes());
+            }
+
+            let mut reader = new_reader(cxx::UniquePtr::null(), jpeg.len() as u64, true);
+            reader.stream = None;
+            *reader.raw_data.borrow_mut() = jpeg;
+            if !expect_success {
+                assert!(matches!(reader.read_metadata(), DecodingResult::FormatError));
+                continue;
+            }
+
+            assert!(matches!(reader.read_metadata(), DecodingResult::Success));
+            assert_eq!((reader.width(), reader.height()), (width, height));
+            assert!(matches!(reader.read_image_data(), DecodingResult::Success));
+
+            reader.reset_decode_state();
+            reader.incremental_decoder = None;
+            assert!(matches!(
+                reader.read_incremental_image_data(),
+                DecodingResult::Success
+            ));
+
+            reader.reset_decode_state();
+            reader.incremental_decoder = None;
+            assert!(matches!(
+                reader.start_scanline_output(PackedOutputFormat::Source).status,
+                OutputStatus::Ready
+            ));
+
+            reader.reset_decode_state();
+            assert!(matches!(reader.set_output_scale(2), DecodingResult::Success));
+            assert!(matches!(reader.read_image_data(), DecodingResult::Success));
+        }
     }
 }
