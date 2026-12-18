@@ -67,6 +67,7 @@ class AndroidFlavor(default.DefaultFlavor):
       'Pixel7Pro',
       'Pixel9',
       'Pixel10',
+      'Pixel11',
     ]
 
     self.use_powersave_governor_for_nanobench = [
@@ -75,6 +76,7 @@ class AndroidFlavor(default.DefaultFlavor):
       'Pixel7Pro',
       'Pixel9',
       'Pixel10',
+      'Pixel11',
     ]
 
     # Maps device type -> CPU ids that should be scaled for nanobench.

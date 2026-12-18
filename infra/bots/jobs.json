@@ -955,6 +955,18 @@
     "name": "Perf-Android-Clang-MotoG73-GPU-BXM_8_256-arm64-Release-All-Android"
   },
   {
+    "name": "Perf-Android-Clang-Pixel11-GPU-IMG_CXTP_48_1536-arm64-Release-All-Android"
+  },
+  {
+    "name": "Perf-Android-Clang-Pixel11-GPU-IMG_CXTP_48_1536-arm64-Release-All-Android_Graphite_Dawn_Vulkan"
+  },
+  {
+    "name": "Perf-Android-Clang-Pixel11-GPU-IMG_CXTP_48_1536-arm64-Release-All-Android_Graphite_Native_Vulkan"
+  },
+  {
+    "name": "Perf-Android-Clang-Pixel11-GPU-IMG_CXTP_48_1536-arm64-Release-All-Android_Vulkan"
+  },
+  {
     "name": "Perf-Android-Clang-Pixel3a-GPU-Adreno615-arm64-Release-All-Android"
   },
   {
@@ -1415,6 +1427,24 @@
   },
   {
     "name": "Test-Android-Clang-MotoG73-GPU-BXM_8_256-arm64-Release-All-Android"
+  },
+  {
+    "name": "Test-Android-Clang-Pixel11-GPU-IMG_CXTP_48_1536-arm64-Debug-All-Android"
+  },
+  {
+    "name": "Test-Android-Clang-Pixel11-GPU-IMG_CXTP_48_1536-arm64-Debug-All-Android_Graphite_Native_Vulkan_Protected"
+  },
+  {
+    "name": "Test-Android-Clang-Pixel11-GPU-IMG_CXTP_48_1536-arm64-Release-All-Android"
+  },
+  {
+    "name": "Test-Android-Clang-Pixel11-GPU-IMG_CXTP_48_1536-arm64-Release-All-Android_Graphite_Dawn_Vulkan"
+  },
+  {
+    "name": "Test-Android-Clang-Pixel11-GPU-IMG_CXTP_48_1536-arm64-Release-All-Android_Graphite_Native_Vulkan"
+  },
+  {
+    "name": "Test-Android-Clang-Pixel11-GPU-IMG_CXTP_48_1536-arm64-Release-All-Android_Vulkan"
   },
   {
     "name": "Test-Android-Clang-Pixel3a-GPU-Adreno615-arm64-Debug-All-Android"
