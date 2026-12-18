@@ -246,9 +246,23 @@ def checkout_engine(engine_path, repo_root, recipes_cfg_path):
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL)
       except subprocess.CalledProcessError:
-        _git_check_call(['fetch', '--quiet', url, branch],
-                        cwd=engine_path,
-                        stdout=subprocess.DEVNULL)
+        fetched = False
+        if revision:
+          try:
+            _git_check_call(['fetch', '--quiet', '--depth=1', url, revision],
+                            cwd=engine_path,
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL)
+            fetched = True
+          except subprocess.CalledProcessError:
+            pass
+        if not fetched:
+          fetch_args = ['fetch', '--quiet']
+          if os.path.isfile(os.path.join(engine_path, '.git', 'shallow')):
+            fetch_args.append('--unshallow')
+          fetch_args.extend([url, branch])
+          _git_check_call(
+              fetch_args, cwd=engine_path, stdout=subprocess.DEVNULL)
 
       try:
         _git_check_call(['diff', '--quiet', revision], cwd=engine_path)
@@ -261,10 +275,9 @@ def checkout_engine(engine_path, repo_root, recipes_cfg_path):
             logging.warning('failed to remove %r, reset will fail: %s',
                             index_lock, exc)
         _git_check_call(['reset', '-q', '--hard', revision], cwd=engine_path)
-
-      # If the engine has refactored/moved modules we need to clean all .pyc
-      # files or things will get squirrely.
-      _git_check_call(['clean', '-qxf'], cwd=engine_path)
+        # If the engine has refactored/moved modules we need to clean all .pyc
+        # files and untracked directories or things will get squirrely.
+        _git_check_call(['clean', '-qxdf'], cwd=engine_path)
 
   return engine_path
 
