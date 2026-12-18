@@ -82,13 +82,13 @@ BitmapTextRenderStep::BitmapTextRenderStep(Layout layout, skgpu::MaskFormat vari
                      /*storageUniforms=*/{},
                      /*varyings=*/
                      {{{"textureCoords", SkSLType::kFloat2},
-                      // Always pass per-instance integer IDs as flat int varyings: under
+                      // Always pass these per-instance varyings as flat (implicit for kInt): under
                       // perspective transforms with extreme clip-space w ratios or nearly
-                      // collinear triangles, float/half interpolation can suffer O(1) error that
-                      // defeats +0.5 rounding and selects a foreign atlas page.
+                      // collinear triangles, float/half interpolation can suffer that either
+                      // corrupts the texture bounds or alters the chosen texture index.
+                      {"textureBounds", SkSLType::kFloat4, Interpolation::kFlat},
                       {"texIndex", SkSLType::kInt},
                       {"maskFormat", SkSLType::kInt}}}) {}
-
 
 BitmapTextRenderStep::~BitmapTextRenderStep() {}
 
@@ -121,8 +121,10 @@ std::string BitmapTextRenderStep::vertexSkSL(const RootNodesInfo&) const {
                                                "xyPos, "
                                                "strikeToSourceScale, "
                                                "depth, "
+                                               "/*atlasPadding=*/0.0, "
                                                "textureCoords, "
                                                "unormTexCoords, "
+                                               "textureBounds, "
                                                "stepLocalCoords);";
 }
 
@@ -145,6 +147,7 @@ std::string BitmapTextRenderStep::fragmentColorSkSL(const RootNodesInfo&) const 
     static_assert(kNumTextAtlasTextures == 4);
     return "primitiveColor = sample_indexed_atlas(textureCoords, "
                                                  "texIndex, "
+                                                 "textureBounds, "
                                                  "text_atlas_0, "
                                                  "text_atlas_1, "
                                                  "text_atlas_2, "
@@ -157,6 +160,7 @@ const char* BitmapTextRenderStep::fragmentCoverageSkSL() const {
     static_assert(kNumTextAtlasTextures == 4);
     return "outputCoverage = bitmap_text_coverage_fn(sample_indexed_atlas(textureCoords, "
                                                                          "texIndex, "
+                                                                         "textureBounds, "
                                                                          "text_atlas_0, "
                                                                          "text_atlas_1, "
                                                                          "text_atlas_2, "

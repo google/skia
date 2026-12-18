@@ -2,6 +2,10 @@
 
 const float $PI = 3.141592653589793238;
 
+// Matches skgpu::kLinearInset, to make sure we don't touch an outer row or column with a weight of
+// 0 when linear filtering.
+const float $kLinearInset = 0.5 + 1.0 / 256;
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Support functions for tessellating path renderers
 
@@ -1101,9 +1105,12 @@ float4 text_vertex_fn(float2 baseCoords,
                       float2 xyPos,
                       float strikeToSourceScale,
                       float depth,
+                      // Constant per RenderStep
+                      float atlasPadding,
                       // Varyings
                       out float2 textureCoords,
                       out float2 unormTexCoords,  // used as varying in SDFText
+                      out float4 textureBounds,
                       // Render Step
                       out float2 stepLocalCoords) {
     baseCoords.xy *= float2(size);
@@ -1123,6 +1130,14 @@ float4 text_vertex_fn(float2 baseCoords,
 
     unormTexCoords = baseCoords + uvPos;
     textureCoords = unormTexCoords * atlasSizeInv;
+
+    // Calculate normalized clamp bounds for the glyph in the atlas. Outset by `atlasPadding` to
+    // include any guaranteed per-glyph padding (e.g. SK_DistanceFieldInset for SDF glyphs), then
+    // inset by $kLinearInset (capped at half the padded size so min <= max for 1px glyphs).
+    float2 clampMin = uvPos - atlasPadding;
+    float2 clampMax = uvPos + size + atlasPadding;
+    float2 inset = min(0.5 * (clampMax - clampMin), float2($kLinearInset));
+    textureBounds = float4(clampMin + inset, clampMax - inset) * atlasSizeInv.xyxy;
 
     return float4(position.xy, depth*position.w, position.w);
 }

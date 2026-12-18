@@ -601,8 +601,9 @@ void main()
 GRAPHITE_BENCH(graphite_small, R"(
 layout(location=0) in flat int shadingSsboIndexVar;
 layout(location=1) in float2 textureCoords;
-layout(location=2) in half texIndex;
-layout(location=3) in half maskFormat;
+layout(location=2) in flat float4 textureBounds;
+layout(location=3) in flat half texIndex;
+layout(location=4) in flat half maskFormat;
 layout (binding=1) uniform StepUniforms
 {
 	layout(offset=0) float4x4 subRunDeviceMatrix;
@@ -631,7 +632,7 @@ void main()
 	// [0] SrcOver
 	half4 outColor_0 = initialColor;
 	half4 outputCoverage;
-	outputCoverage = bitmap_text_coverage_fn(sample_indexed_atlas(textureCoords, int(texIndex), text_atlas_0, text_atlas_1, text_atlas_2, text_atlas_3), int(maskFormat));
+	outputCoverage = bitmap_text_coverage_fn(sample_indexed_atlas(textureCoords, int(texIndex), textureBounds, text_atlas_0, text_atlas_1, text_atlas_2, text_atlas_3), int(maskFormat));
 	sk_FragColor = outColor_0 * outputCoverage;
 }
 )")

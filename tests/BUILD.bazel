@@ -586,6 +586,7 @@ filegroup(
         "graphite/DeviceTest.cpp",
         "graphite/DrawAtlasTest.cpp",
         "graphite/DstReadCopyBoundsTest.cpp",
+        "graphite/GlyphAtlasClampTest.cpp",
         "graphite/GlyphAtlasTokenTest.cpp",
         "graphite/GraphiteComputeModuleTest.cpp",
         "graphite/GraphiteContextRecorderTest.cpp",

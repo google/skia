@@ -17,6 +17,7 @@
 #include "include/private/SkAttributes.h"
 #include "include/private/SkDebug.h"
 #include "include/private/SkEnumBitMask.h"
+#include "src/core/SkDistanceFieldGen.h"
 #include "src/core/SkSLTypeShared.h"
 #include "src/gpu/graphite/AtlasProvider.h"
 #include "src/gpu/graphite/ContextUtils.h"
@@ -81,6 +82,7 @@ SDFTextRenderStep::SDFTextRenderStep(Layout layout)
                      /*varyings=*/
                      {{{"unormTexCoords", SkSLType::kFloat2},
                       {"textureCoords", SkSLType::kFloat2},
+                      {"textureBounds", SkSLType::kFloat4, Interpolation::kFlat},
                       {"texIndex", SkSLType::kInt}}}) {}
 
 SDFTextRenderStep::~SDFTextRenderStep() {}
@@ -88,6 +90,9 @@ SDFTextRenderStep::~SDFTextRenderStep() {}
 std::string SDFTextRenderStep::vertexSkSL(const RootNodesInfo&) const {
     // Returns the body of a vertex function, which must define a float4 devPosition variable and
     // must write to an already-defined float2 stepLocalCoords variable.
+#if !defined(SK_DISABLE_SDF_TEXT)
+    static_assert(SK_DistanceFieldInset == 2);
+#endif
     return "texIndex = int(indexAndFlags.x);"
            "float4 devPosition = text_vertex_fn(float2(sk_VertexID >> 1, sk_VertexID & 1), "
                                                "maskToDevice, "
@@ -98,8 +103,10 @@ std::string SDFTextRenderStep::vertexSkSL(const RootNodesInfo&) const {
                                                "xyPos, "
                                                "strikeToSourceScale, "
                                                "depth, "
+                                               "/*atlasPadding=*/2.0, "
                                                "textureCoords, "
                                                "unormTexCoords, "
+                                               "textureBounds, "
                                                "stepLocalCoords);";
 }
 
@@ -127,6 +134,7 @@ const char* SDFTextRenderStep::fragmentCoverageSkSL() const {
     static_assert(kNumSDFAtlasTextures == 4);
     return "outputCoverage = sdf_text_coverage_fn(sample_indexed_atlas(textureCoords, "
                                                                       "texIndex, "
+                                                                      "textureBounds, "
                                                                       "sdf_atlas_0, "
                                                                       "sdf_atlas_1, "
                                                                       "sdf_atlas_2, "
