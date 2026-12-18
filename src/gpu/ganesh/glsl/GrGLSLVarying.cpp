@@ -14,6 +14,9 @@
 #include "src/gpu/ganesh/glsl/GrGLSLVertexGeoBuilder.h"
 #include "src/sksl/SkSLGLSL.h"
 
+#include <algorithm>
+#include <limits>
+
 void GrGLSLVaryingHandler::addPassThroughAttribute(const GrShaderVar& vsVar,
                                                    const char* output,
                                                    Interpolation interpolation) {
@@ -40,6 +43,16 @@ static bool use_flat_interpolation(GrGLSLVaryingHandler::Interpolation interpola
     SK_ABORT("Invalid interpolation");
 }
 
+static int varying_location_size(SkSLType type) {
+    int columns = SkSLTypeMatrixSize(type);
+    return columns > 0 ? columns : 1;
+}
+
+static int saturating_add(int a, int b) {
+    constexpr int kMax = std::numeric_limits<int>::max();
+    return a >= kMax - b ? kMax : a + b;
+}
+
 void GrGLSLVaryingHandler::addVarying(const char* name, GrGLSLVarying* varying,
                                       Interpolation interpolation) {
     SkASSERT(SkSLTypeIsFloatType(varying->type()) || Interpolation::kMustBeFlat == interpolation);
@@ -51,13 +64,16 @@ void GrGLSLVaryingHandler::addVarying(const char* name, GrGLSLVarying* varying,
     v.fIsFlat = use_flat_interpolation(interpolation, *fProgramBuilder->shaderCaps());
     v.fVsOut = fProgramBuilder->nameVariable('v', name);
     v.fVisibility = kNone_GrShaderFlags;
+    const int locationSize = varying_location_size(varying->fType);
     if (varying->isInVertexShader()) {
         varying->fVsOut = v.fVsOut.c_str();
         v.fVisibility |= kVertex_GrShaderFlag;
+        fVertexOutputLocationCount = saturating_add(fVertexOutputLocationCount, locationSize);
     }
     if (varying->isInFragmentShader()) {
         varying->fFsIn = v.fVsOut.c_str();
         v.fVisibility |= kFragment_GrShaderFlag;
+        fFragInputLocationCount = saturating_add(fFragInputLocationCount, locationSize);
     }
 }
 
@@ -95,6 +111,7 @@ void GrGLSLVaryingHandler::setNoPerspective() {
 }
 
 void GrGLSLVaryingHandler::finalize() {
+    SkASSERT(this->varyingLocationCount() <= fProgramBuilder->shaderCaps()->fMaxVaryings);
     for (const VaryingInfo& v : fVaryings.items()) {
         const char* modifier = v.fIsFlat ? "flat" : fDefaultInterpolationModifier;
         if (v.fVisibility & kVertex_GrShaderFlag) {
@@ -108,6 +125,10 @@ void GrGLSLVaryingHandler::finalize() {
         }
     }
     this->onFinalize();
+}
+
+int GrGLSLVaryingHandler::varyingLocationCount() const {
+    return std::max(fVertexOutputLocationCount, fFragInputLocationCount);
 }
 
 void GrGLSLVaryingHandler::appendDecls(const VarArray& vars, SkString* out) const {

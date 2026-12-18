@@ -460,6 +460,7 @@ filegroup(
         "GaneshContextRecorderTest.cpp",
         "GaneshDrawFailureTest.cpp",
         "GaneshSubmitFailureTest.cpp",
+        "GaneshVaryingLimitTest.cpp",
         "GpuDrawPathTest.cpp",
         "GrAHardwareBufferTest.cpp",
         "GrBufferAllocPoolTest.cpp",

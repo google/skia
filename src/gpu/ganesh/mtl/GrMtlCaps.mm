@@ -572,6 +572,20 @@ void GrMtlCaps::initShaderCaps() {
     shaderCaps->fHalfIs32Bits = false;
 
     shaderCaps->fMaxFragmentSamplers = 16;
+
+    // See https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf. Non-Apple macOS GPUs
+    // allow 32 fragment inputs including built-ins (SkSL unconditionally emits [[position]],
+    // [[point_size]], and [[front_facing]]; reserve a 4th slot to match Dawn's Metal limit and
+    // cover [[sample_mask]] if used). Apple4+ allows 124 stage_in inputs/components (31 vec4s) and
+    // Apple1-3 allows 60 (15 vec4s); reserve 2 slots for SkSL's unconditional [[point_size]] and
+    // [[front_facing]] (matching Graphite's kFixedVaryings and Dawn's built-in accounting).
+    if (this->isMac()) {
+        shaderCaps->fMaxVaryings = 28;
+    } else if (this->isApple() && fFamilyGroup >= 4) {
+        shaderCaps->fMaxVaryings = 29;
+    } else {
+        shaderCaps->fMaxVaryings = 13;
+    }
 }
 
 void GrMtlCaps::applyDriverCorrectnessWorkarounds(const GrContextOptions&,

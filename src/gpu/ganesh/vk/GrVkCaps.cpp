@@ -802,6 +802,18 @@ void GrVkCaps::initShaderCaps(const VkPhysicalDeviceProperties& properties,
                                        std::min(properties.limits.maxPerStageDescriptorSampledImages,
                                               properties.limits.maxPerStageDescriptorSamplers),
                                               (uint32_t)INT_MAX);
+
+    // Vulkan limits are reported in components (minimum 64 = 16 vec4 locations). Reserve 2 slots
+    // for built-ins (e.g., sk_Position and sk_PointSize / fragment built-ins) and cap against
+    // erroneous driver values such as UINT32_MAX.
+    constexpr uint32_t kReservedVaryings = 2;
+    constexpr uint32_t kMaxSaneVaryings = 64;
+    uint32_t maxVaryingSlots = std::min(properties.limits.maxVertexOutputComponents,
+                                        properties.limits.maxFragmentInputComponents) /
+                               4;
+    shaderCaps->fMaxVaryings = maxVaryingSlots > kReservedVaryings
+            ? static_cast<int>(std::min(maxVaryingSlots - kReservedVaryings, kMaxSaneVaryings))
+            : 0;
 }
 
 bool stencil_format_supported(const skgpu::VulkanInterface* interface,

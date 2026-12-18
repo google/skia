@@ -74,6 +74,8 @@ struct GrShaderCaps : SkSL::ShaderCaps {
     const char* fFBFetchExtensionString = nullptr;
 
     int fMaxFragmentSamplers = 0;
+    // Maximum number of 4-component inter-stage varying slots available for user varyings.
+    int fMaxVaryings = 0;
 };
 
 #endif

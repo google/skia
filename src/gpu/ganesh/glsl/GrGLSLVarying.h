@@ -145,6 +145,10 @@ public:
     // GrGLSLVaryingHanlder and before getting/adding any of the declarations to the shaders.
     void finalize();
 
+    // Returns the maximum number of shader interface locations consumed by varyings added so far
+    // across vertex outputs and fragment inputs (one per scalar/vector, one per matrix column).
+    int varyingLocationCount() const;
+
     void getVertexDecls(SkString* inputDecls, SkString* outputDecls) const;
     void getFragDecls(SkString* inputDecls, SkString* outputDecls) const;
 
@@ -177,6 +181,8 @@ private:
     void appendDecls(const VarArray& vars, SkString* out) const;
 
     const char* fDefaultInterpolationModifier;
+    int fVertexOutputLocationCount = 0;
+    int fFragInputLocationCount = 0;
 
     friend class GrGLSLProgramBuilder;
 };

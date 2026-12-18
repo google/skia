@@ -10,7 +10,9 @@
 #include "include/core/SkString.h"
 #include "include/private/SkAssert.h"
 #include "src/core/SkSLTypeShared.h"
+#include "src/gpu/ganesh/GrShaderCaps.h"
 #include "src/gpu/ganesh/GrShaderVar.h"
+#include "src/gpu/ganesh/glsl/GrGLSLProgramBuilder.h"
 
 /** Returns the number of locations take up by a given SkSLType. We assume that all
     scalar values are 32 bits. */
@@ -84,7 +86,7 @@ static inline int sksltype_to_location_size(SkSLType type) {
     SK_ABORT("Unexpected type");
 }
 
-static void finalize_helper(GrSPIRVVaryingHandler::VarArray& vars) {
+static int finalize_helper(GrSPIRVVaryingHandler::VarArray& vars) {
     int locationIndex = 0;
     for (GrShaderVar& var : vars.items()) {
         SkString location;
@@ -97,12 +99,15 @@ static void finalize_helper(GrSPIRVVaryingHandler::VarArray& vars) {
         SkASSERT(numElements > 0);
         locationIndex += elementSize * numElements;
     }
-    // TODO: determine the layout limits for SPIR-V, and enforce them via asserts here.
+    return locationIndex;
 }
 
 void GrSPIRVVaryingHandler::onFinalize() {
+    [[maybe_unused]] const int maxVaryings = fProgramBuilder->shaderCaps()->fMaxVaryings;
     finalize_helper(fVertexInputs);
-    finalize_helper(fVertexOutputs);
-    finalize_helper(fFragInputs);
+    [[maybe_unused]] int numVertexOutputs = finalize_helper(fVertexOutputs);
+    [[maybe_unused]] int numFragInputs = finalize_helper(fFragInputs);
     finalize_helper(fFragOutputs);
+    SkASSERT(numVertexOutputs <= maxVaryings);
+    SkASSERT(numFragInputs <= maxVaryings);
 }

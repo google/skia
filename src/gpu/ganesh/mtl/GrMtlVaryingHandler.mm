@@ -7,6 +7,8 @@
 
 #include "src/gpu/ganesh/mtl/GrMtlVaryingHandler.h"
 
+#include "src/gpu/ganesh/GrShaderCaps.h"
+#include "src/gpu/ganesh/glsl/GrGLSLProgramBuilder.h"
 #include "src/gpu/ganesh/mtl/GrMtlTypesPriv.h"
 
 #if !__has_feature(objc_arc)
@@ -15,7 +17,9 @@
 
 GR_NORETAIN_BEGIN
 
-static void finalize_helper(GrMtlVaryingHandler::VarArray& vars) {
+static void finalize_helper(GrMtlVaryingHandler::VarArray& vars,
+                            [[maybe_unused]] int maxLocations,
+                            [[maybe_unused]] int maxComponents) {
     int locationIndex = 0;
 
     SkDEBUGCODE(int componentCount = 0);
@@ -29,19 +33,21 @@ static void finalize_helper(GrMtlVaryingHandler::VarArray& vars) {
         var.addLayoutQualifier(location.c_str());
         ++locationIndex;
     }
-    // The max number of inputs is 60 for iOS and 32 for macOS. The max number of components is 60
-    // for iOS and 128 for macOS. To be conservative, we are going to assert that we have less than
-    // 32 varyings and less than 60 components across all varyings. If we hit this assert, we can
-    // implement a function in GrMtlCaps to be less conservative.
-    SkASSERT(locationIndex <= 32);
-    SkASSERT(componentCount <= 60);
+    SkASSERT(locationIndex <= maxLocations);
+    SkASSERT(componentCount <= maxComponents);
 }
 
 void GrMtlVaryingHandler::onFinalize() {
-    finalize_helper(fVertexInputs);
-    finalize_helper(fVertexOutputs);
-    finalize_helper(fFragInputs);
-    finalize_helper(fFragOutputs);
+    // Inter-stage varyings are checked in release builds by checkVaryingCounts() against
+    // fMaxVaryings; vertex inputs and fragment outputs keep their pre-existing conservative bounds
+    // (32 locations from macOS, 60 components from iOS).
+    constexpr int kMaxNonVaryingLocations = 32;
+    constexpr int kMaxNonVaryingComponents = 60;
+    const int maxVaryings = fProgramBuilder->shaderCaps()->fMaxVaryings;
+    finalize_helper(fVertexInputs, kMaxNonVaryingLocations, kMaxNonVaryingComponents);
+    finalize_helper(fVertexOutputs, maxVaryings, maxVaryings * 4);
+    finalize_helper(fFragInputs, maxVaryings, maxVaryings * 4);
+    finalize_helper(fFragOutputs, kMaxNonVaryingLocations, kMaxNonVaryingComponents);
 }
 
 GR_NORETAIN_END

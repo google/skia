@@ -45,6 +45,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstring>
 #include <initializer_list>
 #include <memory>
 
@@ -124,6 +125,24 @@ bool is_tiler_gpu(GrGLVendor vendor) {
     return vendor == GrGLVendor::kARM         ||
            vendor == GrGLVendor::kImagination ||
            vendor == GrGLVendor::kQualcomm;
+}
+
+bool is_powervr_gl(const GrGLContextInfo& ctxInfo, const GrGLInterface* gli) {
+    if (ctxInfo.vendor() == GrGLVendor::kImagination ||
+        ctxInfo.angleVendor() == GrGLVendor::kImagination ||
+        ctxInfo.driver() == GrGLDriver::kImagination ||
+        ctxInfo.angleDriver() == GrGLDriver::kImagination) {
+        return true;
+    }
+    // Match ANGLE's broader substring check (renderergl_utils.cpp: GetVendorID) so a non-canonical
+    // vendor string or an ANGLE renderer string with extra commas cannot bypass the PowerVR cap.
+    auto containsPowerVR = [gli](GrGLenum name) {
+        const GrGLubyte* raw = nullptr;
+        GR_GL_CALL_RET(gli, raw, GetString(name));
+        const char* str = reinterpret_cast<const char*>(raw);
+        return str && (strstr(str, "Imagination") || strstr(str, "PowerVR"));
+    };
+    return containsPowerVR(GR_GL_VENDOR) || containsPowerVR(GR_GL_RENDERER);
 }
 } // anonymous namespace
 void GrGLCaps::init(const GrContextOptions& contextOptions,
@@ -500,6 +519,41 @@ void GrGLCaps::init(const GrContextOptions& contextOptions,
     GrGLint maxSamplers;
     GR_GL_GetIntegerv(gli, GR_GL_MAX_TEXTURE_IMAGE_UNITS, &maxSamplers);
     shaderCaps->fMaxFragmentSamplers = std::min<GrGLint>(kMaxSaneSamplers, maxSamplers);
+
+    // Cap to 64 (256 components) against erroneous driver values and to match ANGLE's
+    // limitVaryingsAtCompileTime cap on PowerVR; PowerVR's 15-vector limit is applied in
+    // applyDriverCorrectnessWorkarounds().
+    constexpr GrGLint kMaxSaneVaryings = 64;
+    // Reserve 2 vec4 slots when reading stage component limits that include built-ins (e.g.,
+    // gl_Position + gl_PointSize for vertex outputs; gl_FragCoord + gl_FrontFacing for fragment
+    // inputs).
+    constexpr GrGLint kReservedVaryings = 2;
+    const bool hasStageComponentLimits =
+            (GR_IS_GR_GL(standard) && version >= GR_GL_VER(3, 2)) ||
+            (GR_IS_GR_GL_ES(standard) && version >= GR_GL_VER(3, 0));
+    SkASSERT(!fIsCoreProfile || hasStageComponentLimits);
+
+    GrGLint maxVaryings = kMaxSaneVaryings;
+    if (fES2CompatibilitySupport || (GR_IS_GR_GL(standard) && version >= GR_GL_VER(4, 1))) {
+        // MAX_VARYING_VECTORS excludes gl_Position (and gl_PointSize on ES 2.0).
+        GrGLint maxVaryingVectors = 0;
+        GR_GL_GetIntegerv(gli, GR_GL_MAX_VARYING_VECTORS, &maxVaryingVectors);
+        maxVaryings = maxVaryingVectors;
+    } else if (!fIsCoreProfile) {
+        GrGLint maxVaryingComponents = 0;
+        GR_GL_GetIntegerv(gli, GR_GL_MAX_VARYING_COMPONENTS, &maxVaryingComponents);
+        maxVaryings = maxVaryingComponents / 4;
+    }
+    if (hasStageComponentLimits) {
+        GrGLint maxVertexOutputs = 0;
+        GrGLint maxFragmentInputs = 0;
+        GR_GL_GetIntegerv(gli, GR_GL_MAX_VERTEX_OUTPUT_COMPONENTS, &maxVertexOutputs);
+        GR_GL_GetIntegerv(gli, GR_GL_MAX_FRAGMENT_INPUT_COMPONENTS, &maxFragmentInputs);
+        maxVaryings = std::min(maxVaryings,
+                               std::min(maxVertexOutputs, maxFragmentInputs) / 4 -
+                                       kReservedVaryings);
+    }
+    shaderCaps->fMaxVaryings = std::clamp<GrGLint>(maxVaryings, 0, kMaxSaneVaryings);
 
     // SGX and Mali GPUs have tiled architectures that have trouble with frequently changing VBOs.
     // We've measured a performance increase using non-VBO vertex data for dynamic content on these
@@ -4238,6 +4292,12 @@ void GrGLCaps::applyDriverCorrectnessWorkarounds(const GrGLContextInfo& ctxInfo,
         ctxInfo.angleVendor() == GrGLVendor::kImagination ||
         ctxInfo.driver() == GrGLDriver::kImagination) {
         fEnforceImageFootprintFitsIn32Bits = true;
+    }
+
+    // Match ANGLE's limitMaxVaryingVectorsTo15 / limitVertexOutputsAtLinkTime workaround for
+    // PowerVR (including ANGLE-backed PowerVR contexts).
+    if (is_powervr_gl(ctxInfo, glInterface)) {
+        fShaderCaps->fMaxVaryings = std::min(fShaderCaps->fMaxVaryings, 15);
     }
 
     // Using MIPs on this GPU seems to be a source of trouble.

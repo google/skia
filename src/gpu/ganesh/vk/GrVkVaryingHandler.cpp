@@ -10,7 +10,9 @@
 #include "include/core/SkString.h"
 #include "include/private/SkAssert.h"
 #include "src/core/SkSLTypeShared.h"
+#include "src/gpu/ganesh/GrShaderCaps.h"
 #include "src/gpu/ganesh/GrShaderVar.h"
+#include "src/gpu/ganesh/glsl/GrGLSLProgramBuilder.h"
 
 /** Returns the number of locations take up by a given SkSLType. We assume that all
     scalar values are 32 bits. */
@@ -78,7 +80,7 @@ static inline int sksltype_to_location_size(SkSLType type) {
     SK_ABORT("Unexpected type");
 }
 
-static void finalize_helper(GrVkVaryingHandler::VarArray& vars) {
+static int finalize_helper(GrVkVaryingHandler::VarArray& vars) {
     int locationIndex = 0;
     for (GrShaderVar& var : vars.items()) {
         SkString location;
@@ -91,15 +93,19 @@ static void finalize_helper(GrVkVaryingHandler::VarArray& vars) {
         SkASSERT(numElements > 0);
         locationIndex += elementSize * numElements;
     }
-    // Vulkan requires at least 64 locations to be supported for both vertex output and fragment
-    // input. If we ever hit this assert, then we'll need to add a cap to actually check the
-    // supported input and output values and adjust our supported shaders based on those values.
-    SkASSERT(locationIndex <= 64);
+    return locationIndex;
 }
 
 void GrVkVaryingHandler::onFinalize() {
-    finalize_helper(fVertexInputs);
-    finalize_helper(fVertexOutputs);
-    finalize_helper(fFragInputs);
-    finalize_helper(fFragOutputs);
+    [[maybe_unused]] const int maxVaryings = fProgramBuilder->shaderCaps()->fMaxVaryings;
+    [[maybe_unused]] int numVertexInputs = finalize_helper(fVertexInputs);
+    [[maybe_unused]] int numVertexOutputs = finalize_helper(fVertexOutputs);
+    [[maybe_unused]] int numFragInputs = finalize_helper(fFragInputs);
+    [[maybe_unused]] int numFragOutputs = finalize_helper(fFragOutputs);
+    // Vertex attributes are capped at 64 in GrVkCaps; inter-stage varyings are checked in release
+    // builds by GrGLSLProgramBuilder::checkVaryingCounts().
+    SkASSERT(numVertexInputs <= 64);
+    SkASSERT(numVertexOutputs <= maxVaryings);
+    SkASSERT(numFragInputs <= maxVaryings);
+    SkASSERT(numFragOutputs <= 64);
 }

@@ -263,6 +263,10 @@ void GrD3DCaps::initShaderCaps(int vendorID, const D3D12_FEATURE_DATA_D3D12_OPTI
     // 16 of those are reserved for the driver.
     shaderCaps->fMaxFragmentSamplers =
         (D3D12_RESOURCE_BINDING_TIER_1 == optionsDesc.ResourceBindingTier) ? 16 : 2032;
+
+    // Shader Model 5.x provides 32 VS output / PS input registers; reserve 2 for system values
+    // such as SV_Position and SV_IsFrontFace.
+    shaderCaps->fMaxVaryings = 30;
 }
 
 void GrD3DCaps::applyDriverCorrectnessWorkarounds(int vendorID) {

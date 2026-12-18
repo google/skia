@@ -78,6 +78,7 @@ void GrShaderCaps::dumpJSON(SkJSONWriter* writer) const {
     writer->appendBool("Builtin determinant() support", fBuiltinDeterminantSupport);
 
     writer->appendS32("Max FS Samplers", fMaxFragmentSamplers);
+    writer->appendS32("Max Varyings", fMaxVaryings);
     writer->appendCString("Advanced blend equation interaction",
                           kAdvBlendEqInteractionStr[fAdvBlendEqInteraction]);
 

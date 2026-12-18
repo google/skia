@@ -161,6 +161,7 @@ struct GrMockOptions {
     bool fFlatInterpolationSupport = false;
     int fMaxVertexSamplers = 0;
     int fMaxFragmentSamplers = 8;
+    int fMaxVaryings = 16;
     bool fShaderDerivativeSupport = true;
     bool fDualSourceBlendingSupport = false;
 
