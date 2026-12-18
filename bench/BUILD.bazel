@@ -66,6 +66,7 @@ skia_filegroup(
         "ColorSpaceBench.cpp",
         "CompositingImagesBench.cpp",
         "ControlBench.cpp",
+        "ConvertPixelsBench.cpp",
         "CoverageBench.cpp",
         "CreateBackendTextureBench.cpp",
         "CubicMapBench.cpp",

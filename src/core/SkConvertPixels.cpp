@@ -15,6 +15,7 @@
 #include "include/private/SkAssert.h"
 #include "include/private/SkTPin.h"
 #include "include/private/SkTemplates.h"
+#include "include/private/SkTo.h"
 #include "include/private/chromium/SkConvertPixelsWithColorMatrix.h"
 #include "src/core/SkColorData.h"
 #include "src/core/SkColorSpaceXformSteps.h"
@@ -25,10 +26,10 @@
 #include "src/core/SkRasterPipelineOpList.h"
 #include "src/core/SkRectMemcpy.h"
 #include "src/core/SkSwizzlePriv.h"
+#include "src/core/SkVx.h"
 
 #include <cstdint>
 #include <cstring>
-#include <initializer_list>
 
 static bool rect_memcpy(const SkImageInfo& dstInfo,       void* dstPixels, size_t dstRB,
                         const SkImageInfo& srcInfo, const void* srcPixels, size_t srcRB,
@@ -253,6 +254,61 @@ static bool convert_to_alpha8(const SkImageInfo& dstInfo,       void* vdst, size
     return false;
 }
 
+static bool convert_from_f32_1x1(const SkImageInfo& dstInfo,
+                                 void* dstPixels,
+                                 const SkImageInfo& srcInfo,
+                                 const void* srcPixels,
+                                 const SkColorSpaceXformSteps& steps) {
+    auto nonPremulFlags = steps.fFlags;
+    nonPremulFlags.premul = false;
+    if (srcInfo.colorType() != kRGBA_F32_SkColorType || srcInfo.width() != 1 ||
+        srcInfo.height() != 1 || nonPremulFlags.mask() != 0) {
+        return false;
+    }
+
+    auto v = skvx::float4::Load(srcPixels);
+    // Match SkRasterPipeline's NaN/Inf handling (and satisfy skvx::to_half's non-NaN precondition)
+    // by falling back to the pipeline if any channel is non-finite.
+    if (!skvx::isfinite(v)) {
+        return false;
+    }
+    if (steps.fFlags.premul) {
+        v *= skvx::float4(v[3], v[3], v[3], 1.f);
+    }
+
+    const SkColorType dstCT = dstInfo.colorType();
+    switch (dstCT) {
+        case kRGBA_8888_SkColorType:
+        case kBGRA_8888_SkColorType:
+        case kRGB_888x_SkColorType:
+        case kBGR_888x_SkColorType: {
+            if (dstCT == kBGRA_8888_SkColorType || dstCT == kBGR_888x_SkColorType) {
+                v = swizzle_rb(v);
+            }
+            uint32_t px = Sk4f_toL32(v);
+            memcpy(dstPixels, &px, sizeof(px));
+            return true;
+        }
+        case kRGB_565_SkColorType: {
+            const skvx::float4 scale(31.f, 63.f, 31.f, 1.f);
+            auto u = skvx::cast<int>(skvx::pin(v * scale + 0.5f, skvx::float4(0.f), scale));
+            uint16_t px = SkToU16((u[0] << 11) | (u[1] << 5) | u[2]);
+            memcpy(dstPixels, &px, sizeof(px));
+            return true;
+        }
+        case kRGBA_F16_SkColorType:
+        case kRGBA_F16Norm_SkColorType:
+        case kRGB_F16F16F16x_SkColorType:
+            skvx::to_half(v).store(dstPixels);
+            return true;
+        case kRGBA_F32_SkColorType:
+            v.store(dstPixels);
+            return true;
+        default:
+            return false;
+    }
+}
+
 // Default: Use the pipeline.
 static void convert_with_pipeline(const SkImageInfo& dstInfo,
                                   void* dstRow,
@@ -303,15 +359,15 @@ static bool convert_pixels_common(const SkImageInfo& srcInfo,
     SkASSERT(dstInfo.dimensions() == srcInfo.dimensions());
     SkASSERT(SkImageInfoValidConversion(dstInfo, srcInfo));
 
-    int srcStride = (int)(srcRB / srcInfo.bytesPerPixel());
-    int dstStride = (int)(dstRB / dstInfo.bytesPerPixel());
-    if ((size_t)srcStride * srcInfo.bytesPerPixel() != srcRB ||
-        (size_t)dstStride * dstInfo.bytesPerPixel() != dstRB) {
+    const size_t srcBpp = srcInfo.bytesPerPixel();
+    const size_t dstBpp = dstInfo.bytesPerPixel();
+    int srcStride = (int)(srcRB / srcBpp);
+    int dstStride = (int)(dstRB / dstBpp);
+    if ((size_t)srcStride * srcBpp != srcRB || (size_t)dstStride * dstBpp != dstRB) {
         return false;
     }
 
-    if (srcPixels == dstPixels &&
-        srcInfo.bytesPerPixel() != dstInfo.bytesPerPixel()) {
+    if (srcPixels == dstPixels && srcBpp != dstBpp) {
         // In-place conversions are not supported for different pixel widths.
         return false;
     }
@@ -321,12 +377,12 @@ static bool convert_pixels_common(const SkImageInfo& srcInfo,
                                  dstInfo.colorSpace(),
                                  dstMatrix ? kUnpremul_SkAlphaType : dstInfo.alphaType()};
 
-    if (!srcMatrix && !dstMatrix) {
-        for (auto fn : {rect_memcpy, swizzle_or_premul, convert_to_alpha8}) {
-            if (fn(dstInfo, dstPixels, dstRB, srcInfo, srcPixels, srcRB, steps)) {
-                return true;
-            }
-        }
+    if (!srcMatrix && !dstMatrix &&
+        (rect_memcpy(dstInfo, dstPixels, dstRB, srcInfo, srcPixels, srcRB, steps) ||
+         swizzle_or_premul(dstInfo, dstPixels, dstRB, srcInfo, srcPixels, srcRB, steps) ||
+         convert_to_alpha8(dstInfo, dstPixels, dstRB, srcInfo, srcPixels, srcRB, steps) ||
+         convert_from_f32_1x1(dstInfo, dstPixels, srcInfo, srcPixels, steps))) {
+        return true;
     }
 
     convert_with_pipeline(dstInfo, dstPixels, dstStride,
