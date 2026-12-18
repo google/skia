@@ -3660,4 +3660,508 @@ DEF_TEST_SUITE(MinifiedSubsetClamp,
 }
 DEF_GRAPHITE_TEST_SUITE(MinifiedSubsetClamp, CtsEnforcement::kNextRelease)
 
+DEF_TEST_SUITE(NearAlignedTransformSubsetClamp,
+               r,
+               CtsEnforcement::kNextRelease,
+               CtsEnforcement::kNextRelease) {
+    if (r.supportsProtectedContent()) {
+        return;
+    }
+
+    sk_sp<SkColorSpace> colorSpace = SkColorSpace::MakeSRGB();
+
+    auto checkNoRedPixels = [&](SkCanvas& dstCanvas,
+                                SkISize size,
+                                const char* label,
+                                bool expectBlue = true) {
+        SkBitmap bm;
+        bm.allocPixels(SkImageInfo::Make(size, kRGBA_8888_SkColorType, kPremul_SkAlphaType));
+        bool ok = dstCanvas.readPixels(bm, 0, 0);
+        REPORTER_ASSERT(r, ok, "%s: readPixels failed", label);
+        if (!ok) {
+            return;
+        }
+        int badPixels = 0;
+        int bluePixels = 0;
+        int firstX = -1, firstY = -1;
+        SkColor firstColor = 0;
+        for (int y = 0; y < bm.height(); ++y) {
+            for (int x = 0; x < bm.width(); ++x) {
+                SkColor c = bm.getColor(x, y);
+                if (SkColorGetR(c) != 0) {
+                    if (badPixels == 0) {
+                        firstX = x;
+                        firstY = y;
+                        firstColor = c;
+                    }
+                    ++badPixels;
+                } else if (SkColorGetB(c) > 200) {
+                    ++bluePixels;
+                }
+            }
+        }
+        REPORTER_ASSERT(r,
+                        badPixels == 0,
+                        "%s: %d pixels had red > 0 (first at (%d, %d) = 0x%08x)",
+                        label,
+                        badPixels,
+                        firstX,
+                        firstY,
+                        firstColor);
+        REPORTER_ASSERT(r,
+                        (bluePixels > 0) == expectBlue,
+                        "%s: expected bluePixels %s 0, got %d",
+                        label,
+                        expectBlue ? ">" : "==",
+                        bluePixels);
+    };
+
+    // Build a 255x200 blue FilterResult (PixelBoundary::kUnknown) backed by a 256x256 surface
+    // whose remaining slack rows (200..255) and column (255) are red, simulating a recycled
+    // kApprox texture with unwritten stale texels.
+    static constexpr int kW = 255;
+    static constexpr int kH = 200;
+    static constexpr SkISize kBackingSize = {256, 256};
+
+    sk_sp<SkDevice> srcDev = r.backend()->makeDevice(kBackingSize, colorSpace);
+    REPORTER_ASSERT(r, srcDev);
+    if (!srcDev) {
+        return;
+    }
+    {
+        SkCanvas srcCanvas(srcDev);
+        srcCanvas.clear(SK_ColorRED);
+        SkPaint bluePaint;
+        bluePaint.setColor(SK_ColorBLUE);
+        bluePaint.setBlendMode(SkBlendMode::kSrc);
+        srcCanvas.drawRect(SkRect::MakeWH(kW, kH), bluePaint);
+        srcDev->setImmutable();
+    }
+    sk_sp<SkSpecialImage> backing = srcDev->snapSpecial(SkIRect::MakeSize(kBackingSize));
+    REPORTER_ASSERT(r, backing);
+    if (!backing) {
+        return;
+    }
+    sk_sp<SkSpecialImage> srcImage = backing->makeSubset(SkIRect::MakeWH(kW, kH));
+    REPORTER_ASSERT(r, srcImage);
+    if (!srcImage) {
+        return;
+    }
+
+    auto testDrawWithMatrix = [&](const SkMatrix& m,
+                                  SkISize dstSize,
+                                  int expectedClampedDraws,
+                                  const char* label) {
+        Stats stats;
+        Context ctx{r.refBackend(),
+                    Mapping(),
+                    LayerSpace<SkIRect>(SkIRect::MakeSize(dstSize)),
+                    /*source=*/{},
+                    colorSpace.get(),
+                    /*stats=*/nullptr};
+        FilterResultTestAccess::TrackStats(&ctx, &stats);
+
+        FilterResult source{srcImage, LayerSpace<SkIPoint>({0, 0})};
+        FilterResult transformed = source.applyTransform(
+                ctx, LayerSpace<SkMatrix>(m), FilterResult::kDefaultSampling);
+        REPORTER_ASSERT(r, SkToBool(transformed), "%s: transform produced empty result", label);
+        if (!transformed) {
+            return;
+        }
+
+        sk_sp<SkDevice> dstDev = r.backend()->makeDevice(dstSize, colorSpace);
+        REPORTER_ASSERT(r, dstDev);
+        if (!dstDev) {
+            return;
+        }
+        SkCanvas dstCanvas(dstDev);
+        dstCanvas.clear(SK_ColorBLACK);
+        FilterResultTestAccess::Draw(ctx, dstDev.get(), transformed, /*preserveDeviceState=*/true);
+
+        REPORTER_ASSERT(r,
+                        stats.fNumShaderClampedDraws == expectedClampedDraws,
+                        "%s: expected %d clamped draws, got %d",
+                        label,
+                        expectedClampedDraws,
+                        stats.fNumShaderClampedDraws);
+        checkNoRedPixels(dstCanvas, dstSize, label);
+    };
+
+    // Matrix entries within kRoundEpsilon (1e-3) that drift > 1e-3 over a 255x200 image, or
+    // translations exceeding kRoundEpsilon, must not be coerced and must require shader-based
+    // subset clamping.
+    testDrawWithMatrix(SkMatrix::RotateDeg(0.05f), kBackingSize, 1, "rotate(0.05deg)");
+    testDrawWithMatrix(SkMatrix::Scale(1.0005f, 1.f), kBackingSize, 1, "scale(1.0005, 1)");
+    testDrawWithMatrix(SkMatrix::Translate(0.f, 0.002f), kBackingSize, 1, "translate(0, 0.002)");
+
+    // Sub-epsilon transforms whose total corner drift stays <= kRoundEpsilon across 255x200
+    // (including raw tinyRot bypassing SkMatrix::RotateDeg's SnapToZero) are coerced to exact
+    // integer translations before drawSpecial(), so downstream GPU pipelines disable coverage AA
+    // and can safely take the unclamped fast path without leaking red slack texels.
+    const float tinyRad = SkDegreesToRadians(0.0001f);
+    const SkMatrix tinyRot = SkMatrix::MakeAll(std::cos(tinyRad), -std::sin(tinyRad), 0.f,
+                                               std::sin(tinyRad),  std::cos(tinyRad), 0.f,
+                                               0.f,                0.f,               1.f);
+    testDrawWithMatrix(tinyRot, kBackingSize, 0, "rotate(0.0001deg) coerced");
+    testDrawWithMatrix(SkMatrix::Translate(0.f, 0.0009f), kBackingSize, 0,
+                       "translate(0, 0.0009) coerced");
+    testDrawWithMatrix(SkMatrix::Translate(0.f, -0.0005f), {kW, kH}, 0,
+                       "translate(0, -0.0005) tight dst coerced");
+
+    // True exact integer translations must still take the unclamped fast path without leaking.
+    testDrawWithMatrix(SkMatrix::I(), kBackingSize, 0, "identity");
+    testDrawWithMatrix(SkMatrix::Translate(1.f, 2.f), kBackingSize, 0, "exact translate(1, 2)");
+
+    // Opposing rotations (device Rotate(+90deg) * fTransform Rotate(-90deg)*Scale(s)) compose to
+    // Scale(s) even though neither factor is axis-aligned:
+    // - When s = 0.9995 (|1 - s| < kRoundEpsilon, but kW * |1 - s| > kRoundEpsilon),
+    //   analyzeBounds() must require shader clamping so bilinear sampling cannot read red slack.
+    // - When s keeps corner drift <= kRoundEpsilon, draw() must evaluate pixelAligned on the
+    //   composed transform (matching analyzeBounds()), snapping to an exact integer translation
+    //   and downgrading bilinear sampling to nearest-neighbor without leaking.
+    auto testOpposingRotations = [&](float scale, int expectedClampedDraws, const char* label) {
+        Stats stats;
+        // Layer space after Rotate(-90deg) maps [0, kW] x [0, kH] into [0, kH] x [-kW, 0].
+        Context ctx{r.refBackend(),
+                    Mapping(),
+                    LayerSpace<SkIRect>(SkIRect::MakeLTRB(-kBackingSize.fWidth,
+                                                          -kBackingSize.fHeight,
+                                                          kBackingSize.fWidth,
+                                                          kBackingSize.fHeight)),
+                    /*source=*/{},
+                    colorSpace.get(),
+                    /*stats=*/nullptr};
+        FilterResultTestAccess::TrackStats(&ctx, &stats);
+
+        FilterResult source{srcImage, LayerSpace<SkIPoint>({0, 0})};
+        SkMatrix layerTransform = SkMatrix::Concat(SkMatrix::RotateDeg(-90.f),
+                                                   SkMatrix::Scale(scale, scale));
+        FilterResult transformed = source.applyTransform(
+                ctx, LayerSpace<SkMatrix>(layerTransform), FilterResult::kDefaultSampling);
+        REPORTER_ASSERT(r,
+                        transformed.image() == srcImage.get(),
+                        "%s: expected deferred transform",
+                        label);
+        if (!transformed) {
+            return;
+        }
+
+        sk_sp<SkDevice> dstDev = r.backend()->makeDevice(kBackingSize, colorSpace);
+        REPORTER_ASSERT(r, dstDev);
+        if (!dstDev) {
+            return;
+        }
+        SkCanvas dstCanvas(dstDev);
+        dstCanvas.clear(SK_ColorBLACK);
+        dstCanvas.save();
+        dstCanvas.concat(SkMatrix::RotateDeg(90.f));
+        FilterResultTestAccess::Draw(ctx, dstDev.get(), transformed, /*preserveDeviceState=*/true);
+        dstCanvas.restore();
+
+        REPORTER_ASSERT(r,
+                        stats.fNumShaderClampedDraws == expectedClampedDraws,
+                        "%s: expected %d clamped draws, got %d",
+                        label,
+                        expectedClampedDraws,
+                        stats.fNumShaderClampedDraws);
+        checkNoRedPixels(dstCanvas, kBackingSize, label);
+    };
+    testOpposingRotations(0.9995f, 1, "opposing 90deg rotations + scale(0.9995)");
+    testOpposingRotations(1.f - 0.0005f / kW, 0, "opposing 90deg rotations + sub-epsilon scale");
+
+    // Large exact translations (>= 2^22) lose half-integer float32 precision and must require
+    // shader clamping, both directly and when opposing large translations cancel in netTransform
+    // on the drawPaint() shader path.
+    {
+        constexpr int kLargeDirect = 1 << 23;
+        Stats stats;
+        Context ctx{r.refBackend(),
+                    Mapping(),
+                    LayerSpace<SkIRect>(SkIRect::MakeXYWH(kLargeDirect, 0, kW, kH)),
+                    /*source=*/{},
+                    colorSpace.get(),
+                    /*stats=*/nullptr};
+        FilterResultTestAccess::TrackStats(&ctx, &stats);
+
+        FilterResult largeOffset{srcImage, LayerSpace<SkIPoint>({kLargeDirect, 0})};
+        sk_sp<SkDevice> dstDev = r.backend()->makeDevice({kW, kH}, colorSpace);
+        REPORTER_ASSERT(r, dstDev);
+        if (dstDev) {
+            SkCanvas dstCanvas(dstDev);
+            dstCanvas.clear(SK_ColorBLACK);
+            FilterResultTestAccess::Draw(
+                    ctx, dstDev.get(), largeOffset, /*preserveDeviceState=*/true);
+            REPORTER_ASSERT(r,
+                            stats.fNumShaderClampedDraws == 1,
+                            "translate(1<<23, 0): expected 1 clamped draw, got %d",
+                            stats.fNumShaderClampedDraws);
+            // The shifted image lies outside the {kW, kH} dst device, so no blue pixels are
+            // expected; this verifies analyzeBounds() does not take the unclamped fast path.
+            checkNoRedPixels(dstCanvas, {kW, kH}, "translate(1<<23, 0)", /*expectBlue=*/false);
+        }
+    }
+    {
+        // Odd offset > 2^22 so float32(kLargeOffset + 254.5) rounds up to kLargeOffset + 255.0.
+        // Overhanging 1px above the top HW edge (subset.fTop == 0) forces drawPaint() while
+        // keeping the non-HW right edge (x = 255) tight in netTransform = Translate(0, 1).
+        constexpr int kLargeOffset = 10000001;
+        Stats stats;
+        Context clampCtx{r.refBackend(),
+                         Mapping(),
+                         LayerSpace<SkIRect>(SkIRect::MakeXYWH(kLargeOffset, -1, kW, kH + 1)),
+                         /*source=*/{},
+                         colorSpace.get(),
+                         /*stats=*/nullptr};
+        FilterResultTestAccess::TrackStats(&clampCtx, &stats);
+
+        FilterResult offsetSrc{srcImage, LayerSpace<SkIPoint>({kLargeOffset, 0})};
+        FilterResult clamped = offsetSrc.applyCrop(
+                clampCtx,
+                LayerSpace<SkIRect>(SkIRect::MakeXYWH(kLargeOffset, 0, kW, kH)),
+                SkTileMode::kClamp);
+        REPORTER_ASSERT(r, SkToBool(clamped));
+        if (clamped) {
+            SkISize dstSize = {kW, kH + 1};
+            sk_sp<SkDevice> dstDev = r.backend()->makeDevice(dstSize, colorSpace);
+            REPORTER_ASSERT(r, dstDev);
+            if (dstDev) {
+                SkCanvas dstCanvas(dstDev);
+                dstCanvas.clear(SK_ColorBLACK);
+                dstCanvas.translate(-static_cast<float>(kLargeOffset), 1.f);
+                FilterResultTestAccess::Draw(
+                        clampCtx, dstDev.get(), clamped, /*preserveDeviceState=*/true);
+                REPORTER_ASSERT(r,
+                                stats.fNumShaderClampedDraws == 1,
+                                "opposing 1e7 translations drawPaint: expected 1 clamped draw, "
+                                "got %d",
+                                stats.fNumShaderClampedDraws);
+                checkNoRedPixels(dstCanvas, dstSize, "opposing 1e7 translations drawPaint");
+            }
+        }
+    }
+
+    // Verify applyCrop() does not treat a 0.05deg rotation over a 255x200 image as an integer
+    // translation and discard the rotation (including at large translations where float32
+    // evaluation would cancel the corner drift).
+    {
+        Context ctx{r.refBackend(),
+                    Mapping(),
+                    LayerSpace<SkIRect>(SkIRect::MakeWH(kW, kH)),
+                    /*source=*/{},
+                    colorSpace.get(),
+                    /*stats=*/nullptr};
+        FilterResult source{srcImage, LayerSpace<SkIPoint>({0, 0})};
+        FilterResult rotated = source.applyTransform(
+                ctx,
+                LayerSpace<SkMatrix>(SkMatrix::RotateDeg(0.05f)),
+                FilterResult::kDefaultSampling);
+        FilterResult cropped = rotated.applyCrop(
+                ctx, LayerSpace<SkIRect>(SkIRect::MakeWH(kW, kH)), SkTileMode::kDecal);
+        REPORTER_ASSERT(r, SkToBool(cropped));
+        REPORTER_ASSERT(r, !FilterResultTestAccess::IsIntegerTransform(cropped));
+
+        constexpr int kShift = 1 << 22;
+        Context largeCtx{r.refBackend(),
+                         Mapping(),
+                         LayerSpace<SkIRect>(SkIRect::MakeXYWH(kShift, kShift, kW + 2, kH + 2)),
+                         /*source=*/{},
+                         colorSpace.get(),
+                         /*stats=*/nullptr};
+        SkMatrix largeRot = SkMatrix::Concat(SkMatrix::Translate(kShift, kShift),
+                                             SkMatrix::RotateDeg(0.05f));
+        FilterResult shiftedRot = source.applyTransform(
+                largeCtx, LayerSpace<SkMatrix>(largeRot), FilterResult::kDefaultSampling);
+        FilterResult shiftedCrop = shiftedRot.applyCrop(
+                largeCtx,
+                LayerSpace<SkIRect>(SkIRect::MakeXYWH(kShift, kShift, kW, kH)),
+                SkTileMode::kDecal);
+        REPORTER_ASSERT(r, SkToBool(shiftedCrop));
+        REPORTER_ASSERT(r, !FilterResultTestAccess::IsIntegerTransform(shiftedCrop));
+    }
+
+    // Consecutive applyTransform() calls with kNearestNeighbor on tiled and offset images must not
+    // violate the sampling/integer-transform invariant.
+    {
+        sk_sp<SkSpecialImage> smallImg = backing->makeSubset(SkIRect::MakeWH(10, 10));
+        REPORTER_ASSERT(r, smallImg);
+        if (smallImg) {
+            const SkSamplingOptions kNearest;
+            // Tiled image: 0.005deg drifts ~0.087px across 1000x1000 even though < 1e-3 on 10x10.
+            // Use an interior desired output so isCropped remains false and kRepeat stays deferred.
+            Context tileCtx{r.refBackend(),
+                            Mapping(),
+                            LayerSpace<SkIRect>(SkIRect::MakeWH(1000, 1000)),
+                            /*source=*/{},
+                            colorSpace.get(),
+                            /*stats=*/nullptr};
+            Context innerCtx = tileCtx.withNewDesiredOutput(
+                    LayerSpace<SkIRect>(SkIRect::MakeLTRB(100, 100, 900, 900)));
+            FilterResult tiled = FilterResult{smallImg, LayerSpace<SkIPoint>({0, 0})}
+                                         .applyCrop(tileCtx,
+                                                    LayerSpace<SkIRect>(SkIRect::MakeWH(10, 10)),
+                                                    SkTileMode::kRepeat);
+            FilterResult r1 = tiled.applyTransform(
+                    innerCtx, LayerSpace<SkMatrix>(SkMatrix::RotateDeg(0.005f)), kNearest);
+            REPORTER_ASSERT(r, SkToBool(r1));
+            REPORTER_ASSERT(r, r1.tileMode() == SkTileMode::kRepeat);
+            REPORTER_ASSERT(r, r1.sampling() == kNearest);
+            REPORTER_ASSERT(r, !FilterResultTestAccess::IsIntegerTransform(r1));
+            FilterResult r2 = r1.applyTransform(
+                    innerCtx, LayerSpace<SkMatrix>(SkMatrix::I()), FilterResult::kDefaultSampling);
+            REPORTER_ASSERT(r, SkToBool(r2));
+            REPORTER_ASSERT(r, r2.tileMode() == SkTileMode::kRepeat);
+            REPORTER_ASSERT(r, !FilterResultTestAccess::IsIntegerTransform(r2));
+            // Soft-cropping a tiled image down to 10x10 shrinks the effective domain; sampling
+            // must normalize to kDefaultSampling so a follow-up applyTransform() upholds the
+            // invariant.
+            FilterResult r3 = r2.applyCrop(
+                    tileCtx, LayerSpace<SkIRect>(SkIRect::MakeWH(10, 10)), SkTileMode::kDecal);
+            REPORTER_ASSERT(r, SkToBool(r3));
+            REPORTER_ASSERT(r, r3.tileMode() == SkTileMode::kRepeat);
+            REPORTER_ASSERT(r, r3.sampling() == FilterResult::kDefaultSampling);
+            FilterResult r4 = r3.applyTransform(
+                    tileCtx, LayerSpace<SkMatrix>(SkMatrix::I()), FilterResult::kDefaultSampling);
+            REPORTER_ASSERT(r, SkToBool(r4));
+
+            // Offset kDecal image: Scale(1 + 2^-14, 1) shifts [16384, 16394] by 1px in layer space,
+            // but after postConcat with Translate(16384, 0) the 1px shift is absorbed into tx=16385
+            // and the remaining drift over [0, 10] is 10 * 2^-14 (~0.00061px) <= 1e-3.
+            constexpr int kOffset = 16384;
+            Context offsetCtx{r.refBackend(),
+                              Mapping(),
+                              LayerSpace<SkIRect>(SkIRect::MakeXYWH(kOffset - 10, 0, 30, 20)),
+                              /*source=*/{},
+                              colorSpace.get(),
+                              /*stats=*/nullptr};
+            FilterResult offsetSrc{smallImg, LayerSpace<SkIPoint>({kOffset, 0})};
+            FilterResult o1 = offsetSrc.applyTransform(
+                    offsetCtx,
+                    LayerSpace<SkMatrix>(SkMatrix::Scale(1.f + 1.f / kOffset, 1.f)),
+                    kNearest);
+            REPORTER_ASSERT(r, SkToBool(o1));
+            REPORTER_ASSERT(r, o1.sampling() == FilterResult::kDefaultSampling);
+            FilterResult o2 = o1.applyTransform(
+                    offsetCtx, LayerSpace<SkMatrix>(SkMatrix::I()), FilterResult::kDefaultSampling);
+            REPORTER_ASSERT(r, SkToBool(o2));
+        }
+    }
+
+    // Projective transforms whose corners match but whose interior bows on high-aspect domains, as
+    // well as matrices with m22 == 0, must not be mistaken for integer translations.
+    {
+        constexpr int kWide = 1000;
+        sk_sp<SkDevice> wideDev = r.backend()->makeDevice({kWide, 1}, colorSpace);
+        REPORTER_ASSERT(r, wideDev);
+        if (wideDev) {
+            {
+                SkCanvas c(wideDev);
+                c.clear(SK_ColorBLUE);
+                wideDev->setImmutable();
+            }
+            sk_sp<SkSpecialImage> wideImg = wideDev->snapSpecial(SkIRect::MakeWH(kWide, 1));
+            Context wideCtx{r.refBackend(),
+                            Mapping(),
+                            LayerSpace<SkIRect>(SkIRect::MakeWH(kWide, 1)),
+                            /*source=*/{},
+                            colorSpace.get(),
+                            /*stats=*/nullptr};
+            // All 4 corners map to themselves (0 error), while midpoint x=500 shifts by ~0.225px.
+            SkMatrix bowingPersp = SkMatrix::MakeAll(1.0009f, 0.f, 0.f,
+                                                     0.f,     1.f, 0.f,
+                                                     9e-7f,   0.f, 1.f);
+            FilterResult wideSrc{wideImg, LayerSpace<SkIPoint>({0, 0})};
+            FilterResult warped = wideSrc.applyTransform(
+                    wideCtx, LayerSpace<SkMatrix>(bowingPersp), FilterResult::kDefaultSampling);
+            FilterResult warpedCrop = warped.applyCrop(
+                    wideCtx, LayerSpace<SkIRect>(SkIRect::MakeWH(kWide, 1)), SkTileMode::kDecal);
+            REPORTER_ASSERT(r, SkToBool(warpedCrop));
+            REPORTER_ASSERT(r, !FilterResultTestAccess::IsIntegerTransform(warpedCrop));
+        }
+
+        // Invertible projective matrix with m22 == 0 exercises the invW finiteness guard.
+        Context zeroWCtx{r.refBackend(),
+                         Mapping(),
+                         LayerSpace<SkIRect>(SkIRect::MakeWH(10, 10)),
+                         /*source=*/{},
+                         colorSpace.get(),
+                         /*stats=*/nullptr};
+        SkMatrix zeroM22 = SkMatrix::MakeAll(0.f, 0.f, 1.f,
+                                             0.f, 1.f, 0.f,
+                                             1.f, 0.f, 0.f);
+        FilterResult shifted{srcImage->makeSubset(SkIRect::MakeWH(10, 10)),
+                             LayerSpace<SkIPoint>({1, 0})};
+        FilterResult persp = shifted.applyTransform(
+                zeroWCtx, LayerSpace<SkMatrix>(zeroM22), FilterResult::kDefaultSampling);
+        REPORTER_ASSERT(r, SkToBool(persp));
+        if (persp) {
+            FilterResult perspCrop = persp.applyCrop(
+                    zeroWCtx, LayerSpace<SkIRect>(SkIRect::MakeWH(10, 10)), SkTileMode::kDecal);
+            REPORTER_ASSERT(r, SkToBool(perspCrop));
+            if (perspCrop) {
+                REPORTER_ASSERT(r, !FilterResultTestAccess::IsIntegerTransform(perspCrop));
+            }
+        }
+    }
+
+    // End-to-end blur subregion (255x200) followed by applyCrop() and draw under rotate(0.05deg),
+    // verifying that the cropped blur result requires shader-based subset clamping.
+    {
+        sk_sp<SkDevice> blueDev = r.backend()->makeDevice({kW, kH}, colorSpace);
+        REPORTER_ASSERT(r, blueDev);
+        if (!blueDev) {
+            return;
+        }
+        {
+            SkCanvas c(blueDev);
+            c.clear(SK_ColorBLUE);
+            blueDev->setImmutable();
+        }
+        FilterResult blueSrc(blueDev->snapSpecial(SkIRect::MakeWH(kW, kH)),
+                             LayerSpace<SkIPoint>({0, 0}));
+
+        Context blurCtx{r.refBackend(),
+                        Mapping(),
+                        LayerSpace<SkIRect>(SkIRect::MakeWH(kW, kH)),
+                        /*source=*/{},
+                        colorSpace.get(),
+                        /*stats=*/nullptr};
+        FilterResult::Builder builder(blurCtx);
+        builder.add(blueSrc);
+        FilterResult blurred = builder.blur(LayerSpace<SkSize>({1.5f, 1.5f}));
+        REPORTER_ASSERT(r, blurred.image());
+        if (!blurred.image()) {
+            return;
+        }
+        // Crop to the 255x200 subregion (matching SVG feGaussianBlur with a subregion) so the
+        // resulting FilterResult has PixelBoundary::kUnknown at the bottom/right edges.
+        FilterResult cropped = blurred.applyCrop(
+                blurCtx, LayerSpace<SkIRect>(SkIRect::MakeWH(kW, kH)), SkTileMode::kDecal);
+        REPORTER_ASSERT(r, cropped.image());
+        if (!cropped.image()) {
+            return;
+        }
+
+        Stats stats;
+        Context drawCtx = blurCtx.withNewDesiredOutput(
+                LayerSpace<SkIRect>(SkIRect::MakeSize(kBackingSize)));
+        FilterResultTestAccess::TrackStats(&drawCtx, &stats);
+
+        sk_sp<SkDevice> dstDev = r.backend()->makeDevice(kBackingSize, colorSpace);
+        REPORTER_ASSERT(r, dstDev);
+        if (!dstDev) {
+            return;
+        }
+        SkCanvas dstCanvas(dstDev);
+        dstCanvas.clear(SK_ColorBLACK);
+        dstCanvas.save();
+        dstCanvas.concat(SkMatrix::RotateDeg(0.05f));
+        FilterResultTestAccess::Draw(drawCtx, dstDev.get(), cropped, /*preserveDeviceState=*/true);
+        dstCanvas.restore();
+
+        REPORTER_ASSERT(r, stats.fNumShaderClampedDraws == 1);
+        checkNoRedPixels(dstCanvas, kBackingSize, "blur subregion + rotate(0.05deg)");
+    }
+}
+DEF_GRAPHITE_TEST_SUITE(NearAlignedTransformSubsetClamp, CtsEnforcement::kNextRelease)
+
 } // anonymous namespace
