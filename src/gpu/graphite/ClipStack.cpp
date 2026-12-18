@@ -556,6 +556,7 @@ ClipStack::RawElement::RawElement(const Rect& deviceBounds,
     // it means the two dimensions are collapsed to 0 or 1 dimension in device space).
     if (fShape.isLine() || !localToDevice.valid()) {
         fShape.reset();
+        fLocalToDevice = Transform::Identity();
     }
     // Make sure the shape is not inverted. An inverted shape is equivalent to a non-inverted shape
     // with the clip op toggled.

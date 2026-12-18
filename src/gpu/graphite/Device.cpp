@@ -1234,11 +1234,17 @@ void Device::drawDRRect(const SkRRect& outer, const SkRRect& inner, const SkPain
         return;
     }
 
+    const Transform& localToDevice = this->localToDeviceTransform();
+    if (!localToDevice.valid()) {
+        // A valid transform is required for localAARadius() below.
+        return;
+    }
+
     // This holds the positive insets from `outer` to `inner`
     Rect strokeRect{outer.rect()};
     skvx::float4 gap = Rect(inner.rect()).vals() - strokeRect.vals();
     const float tolerance = Shape::kDefaultPixelTolerance *
-                            this->localToDeviceTransform().localAARadius(strokeRect);
+                            localToDevice.localAARadius(strokeRect);
     const float strokeWidth = gap[0];
     if (!all((gap > tolerance) & (abs(gap - strokeWidth) <= tolerance))) {
         // Either not approximately equal insets on all sides, or it would create a hairline stroke
@@ -1465,6 +1471,9 @@ void Device::drawEdgeAAImageSet(const SkCanvas::ImageSetEntry set[], int count,
     SkASSERT(count > 0);
 
     const Transform& localToDevice = this->localToDeviceTransform();
+    if (!localToDevice.valid()) {
+        return;
+    }
     // SkPaint paintWithShader(paint);
     int dstClipIndex = 0;
     for (int i = 0; i < count; ++i) {
@@ -2677,6 +2686,13 @@ bool Device::drawBlurredRRect(const SkRRect& rrect, const SkPaint& paint,
         return true;
     }
 
+    const Transform& localToDevice = this->localToDeviceTransform();
+    if (!localToDevice.valid()) {
+        // A valid transform is required for snapping and blur mask creation below. Return true to
+        // avoid falling back to a mask-filter layer, since drawGeometry() would drop it anyway.
+        return true;
+    }
+
     SkRRect rrectToBlur;
     if (paint.isAntiAlias()) {
         rrectToBlur = rrect;
@@ -2689,7 +2705,7 @@ bool Device::drawBlurredRRect(const SkRRect& rrect, const SkPaint& paint,
         Rect snappedRect = rrect.rect();
         SkSize layerScale;
         if (matrix.isScaleTranslate()) {
-            snappedRect = snap_rect_to_pixels(this->localToDeviceTransform(), snappedRect);
+            snappedRect = snap_rect_to_pixels(localToDevice, snappedRect);
         } else {
             // Analytic blurring doesn't support the perspective case.
             SkAssertResult(matrix.decomposeScale(&layerScale, nullptr));
@@ -2701,21 +2717,21 @@ bool Device::drawBlurredRRect(const SkRRect& rrect, const SkPaint& paint,
 
 #if defined(SK_SUPPORT_LEGACY_GRAPHITE_RRECT_BLUR)
     std::optional<AnalyticBlurMask> analyticBlur = AnalyticBlurMask::Make(
-            this->recorder(), this->localToDeviceTransform(), deviceSigma, rrectToBlur);
+            this->recorder(), localToDevice, deviceSigma, rrectToBlur);
     if (!analyticBlur) {
         return false;
     }
     Geometry geometry = Geometry(*analyticBlur);
 #else
     std::optional<AnalyticRRectBlurMask> analyticRRectBlur = AnalyticRRectBlurMask::Make(
-            this->recorder(), this->localToDeviceTransform(), localSigma, rrectToBlur);
+            this->recorder(), localToDevice, localSigma, rrectToBlur);
     if (!analyticRRectBlur) {
         return false;
     }
     Geometry geometry = Geometry(*analyticRRectBlur);
 #endif
 
-    this->drawGeometry(this->localToDeviceTransform(),
+    this->drawGeometry(localToDevice,
                        std::move(geometry),
                        PaintParams(paint),
                        SkStrokeRec(paint));
