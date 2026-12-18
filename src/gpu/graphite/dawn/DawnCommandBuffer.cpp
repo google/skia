@@ -202,6 +202,12 @@ void DawnCommandBuffer::onResetCommandBuffer() {
         bufferSlot = {};
     }
     fBoundStorageFallbackTexture = nullptr;
+    fActiveUniformBindGroup = nullptr;
+    fActiveUniformBindGroupIsNoStorage = false;
+    fActiveUniformDynamicOffsets = {};
+    fLastSingleUniformBuffer = nullptr;
+    fLastSingleUniformSize = 0;
+    fLastSingleUniformBindGroup = nullptr;
     fBoundUniformBuffersDirty = true;
     if (fTimestampQueryBuffer && fTimestampQueryBuffer->isUnmappable()) {
         fTimestampQueryBuffer->unmap();
@@ -525,6 +531,10 @@ bool DawnCommandBuffer::beginRenderPass(const RenderPassDesc& renderPassDesc,
         fActiveRenderPassEncoder = fCommandEncoder.BeginRenderPass(&wgpuRenderPass);
     }
 
+    fActiveUniformBindGroup = nullptr;
+    fActiveUniformBindGroupIsNoStorage = false;
+    fActiveUniformDynamicOffsets = {};
+
     return true;
 }
 
@@ -617,6 +627,9 @@ bool DawnCommandBuffer::endRenderPass() {
     fActiveRenderPassEncoder.End();
     fActiveRenderPassEncoder = nullptr;
     fBoundStorageFallbackTexture = nullptr;
+    fActiveUniformBindGroup = nullptr;
+    fActiveUniformBindGroupIsNoStorage = false;
+    fActiveUniformDynamicOffsets = {};
 
     // Return early if no resolve step's emulation is needed.
     if (!fResolveStepEmulationInfo.has_value()) {
@@ -974,15 +987,48 @@ void DawnCommandBuffer::syncUniformBuffers() {
     uint32_t numDynamicOffsets = useStorageBuffers ? 3 : 2;
     std::array<uint32_t, kMaxUniformsInGroup> dynamicOffsets {0};
     wgpu::BindGroup bindGroup;
-    // Check if we can use an optimized route for single-uniform buffer bind groups:
-    if (usePushConstants &&
-        !fActiveGraphicsPipeline->usesStorageBuffer() &&
-        fActiveGraphicsPipeline->hasCombinedUniforms()) {
-        const BindBufferInfo& bufferInfo =
-                fBoundUniforms[DawnGraphicsPipeline::kCombinedUniformIndex];
-        bindGroup = fResourceProvider->findOrCreateSingleUniformBindGroup(bufferInfo);
-        dynamicOffsets[DawnGraphicsPipeline::kCombinedUniformIndex] = bufferInfo.fOffset;
-    } else {
+    // Check if we can use an optimized route for no-storage uniform bind groups:
+    if (usePushConstants && !fActiveGraphicsPipeline->usesStorageBuffer()) {
+        if (!fActiveGraphicsPipeline->hasCombinedUniforms()) {
+            // All pipelines with !usesStorageBuffer() share the exact same group-0 layout
+            // (ShaderStage::None). If a compatible bind group is already bound on this
+            // render pass, reuse it without calling SetBindGroup or creating a null group.
+            if (fActiveUniformBindGroup && fActiveUniformBindGroupIsNoStorage) {
+                return;
+            }
+            bindGroup = fResourceProvider->getOrCreateNullUniformBindGroup();
+        } else {
+            const BindBufferInfo& bufferInfo =
+                    fBoundUniforms[DawnGraphicsPipeline::kCombinedUniformIndex];
+            if (bufferInfo.fBuffer == fLastSingleUniformBuffer &&
+                bufferInfo.fSize == fLastSingleUniformSize && fLastSingleUniformBindGroup) {
+                bindGroup = fLastSingleUniformBindGroup;
+            } else {
+                bindGroup = fResourceProvider->findOrCreateSingleUniformBindGroup(bufferInfo);
+                fLastSingleUniformBuffer = bufferInfo.fBuffer;
+                fLastSingleUniformSize = bufferInfo.fSize;
+                fLastSingleUniformBindGroup = bindGroup;
+            }
+            dynamicOffsets[DawnGraphicsPipeline::kCombinedUniformIndex] = bufferInfo.fOffset;
+            if (fActiveUniformBindGroupIsNoStorage &&
+                fActiveUniformBindGroup.Get() == bindGroup.Get() &&
+                fActiveUniformDynamicOffsets[DawnGraphicsPipeline::kCombinedUniformIndex] ==
+                        bufferInfo.fOffset) {
+                return;
+            }
+        }
+
+        fActiveRenderPassEncoder.SetBindGroup(DawnGraphicsPipeline::kUniformBufferBindGroupIndex,
+                                              bindGroup,
+                                              numDynamicOffsets,
+                                              dynamicOffsets.data());
+        fActiveUniformBindGroup = bindGroup;
+        fActiveUniformBindGroupIsNoStorage = true;
+        fActiveUniformDynamicOffsets = dynamicOffsets;
+        return;
+    }
+
+    {
         std::array<bool, kMaxUniformsInGroup> enabled = {
                 !usePushConstants,                              // intrinsic uniforms
                 fActiveGraphicsPipeline->hasCombinedUniforms(), // paint AND renderstep uniforms!
@@ -1031,6 +1077,9 @@ void DawnCommandBuffer::syncUniformBuffers() {
                                           bindGroup,
                                           numDynamicOffsets,
                                           dynamicOffsets.data());
+    fActiveUniformBindGroup = bindGroup;
+    fActiveUniformBindGroupIsNoStorage = false;
+    fActiveUniformDynamicOffsets = dynamicOffsets;
 }
 
 void DawnCommandBuffer::setScissor(const Scissor& scissor) {

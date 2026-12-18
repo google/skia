@@ -165,6 +165,19 @@ private:
     std::array<BindBufferInfo, DawnGraphicsPipeline::kMaxNumUniformBuffers> fBoundUniforms;
     raw_ptr<const Texture> fBoundStorageFallbackTexture;
 
+    // Currently bound group-0 uniform state on fActiveRenderPassEncoder, used to elide
+    // redundant SetBindGroup calls across pipeline changes with compatible group-0 layouts.
+    wgpu::BindGroup fActiveUniformBindGroup;
+    bool fActiveUniformBindGroupIsNoStorage = false;
+    std::array<uint32_t, DawnGraphicsPipeline::kMaxNumUniformBuffers>
+            fActiveUniformDynamicOffsets = {};
+
+    // Hold the last used single-uniform bind group to skip findOrCreateSingleUniformBindGroup
+    // when only dynamic offsets vary.
+    const Buffer* fLastSingleUniformBuffer = nullptr;
+    size_t fLastSingleUniformSize = 0;
+    wgpu::BindGroup fLastSingleUniformBindGroup;
+
     wgpu::CommandEncoder fCommandEncoder;
     wgpu::RenderPassEncoder fActiveRenderPassEncoder;
     wgpu::ComputePassEncoder fActiveComputePassEncoder;

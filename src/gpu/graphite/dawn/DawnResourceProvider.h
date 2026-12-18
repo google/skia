@@ -69,6 +69,10 @@ public:
 
     wgpu::BindGroup createBindGroup(SkSpan<wgpu::BindGroupEntry>, const wgpu::BindGroupLayout);
 
+    // Return a cached uniform bind group with all null/unused bindings for pipelines that
+    // use push constants and neither combined uniforms nor storage buffers.
+    const wgpu::BindGroup& getOrCreateNullUniformBindGroup();
+
     // Find or create a bind group containing the given buffer.
     wgpu::BindGroup findOrCreateSingleUniformBindGroup(const BindBufferInfo&);
 
@@ -111,6 +115,7 @@ private:
 
     wgpu::Buffer fNullBuffer;
     wgpu::TextureView fNullTextureView;
+    wgpu::BindGroup fNullUniformBindGroup;
 
     class IntrinsicBuffer;
     class IntrinsicConstantsManager;

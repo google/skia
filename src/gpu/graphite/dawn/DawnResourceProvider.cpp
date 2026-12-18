@@ -655,6 +655,46 @@ wgpu::BindGroup DawnResourceProvider::createBindGroup(SkSpan<wgpu::BindGroupEntr
     return device.CreateBindGroup(&desc);
 }
 
+const wgpu::BindGroup& DawnResourceProvider::getOrCreateNullUniformBindGroup() {
+    SKGPU_ASSERT_SINGLE_OWNER(fSingleOwner)
+    SkASSERT(this->dawnSharedContext()
+                     ->dawnCaps()
+                     ->resourceBindingRequirements()
+                     .fUsePushConstantsForIntrinsicConstants);
+
+    if (!fNullUniformBindGroup) {
+        wgpu::BindGroupEntry intrinsicConstantNullEntry;
+        intrinsicConstantNullEntry.binding = DawnGraphicsPipeline::kIntrinsicUniformBufferIndex;
+        intrinsicConstantNullEntry.buffer = this->getOrCreateNullBuffer();
+
+        wgpu::BindGroupEntry combinedUniformNullEntry;
+        combinedUniformNullEntry.binding = DawnGraphicsPipeline::kCombinedUniformIndex;
+        combinedUniformNullEntry.buffer = this->getOrCreateNullBuffer();
+
+        wgpu::BindGroupEntry storageBufferNullEntry;
+        storageBufferNullEntry.binding = DawnGraphicsPipeline::kStorageBufferIndex;
+        if (this->dawnSharedContext()->caps()->storageBufferSupport()) {
+            storageBufferNullEntry.buffer = this->getOrCreateNullBuffer();
+        } else {
+            storageBufferNullEntry.textureView = this->getOrCreateNullTextureView();
+        }
+
+        std::array<wgpu::BindGroupEntry, kNumUniformEntries> entries = {
+                intrinsicConstantNullEntry,
+                combinedUniformNullEntry,
+                storageBufferNullEntry,
+        };
+
+        fNullUniformBindGroup =
+                this->createBindGroup(entries,
+                                      this->dawnSharedContext()->getUniformBuffersBindGroupLayout(
+                                              wgpu::ShaderStage::None));
+        SkASSERT(fNullUniformBindGroup);
+    }
+
+    return fNullUniformBindGroup;
+}
+
 wgpu::BindGroup DawnResourceProvider::findOrCreateSingleUniformBindGroup(
         const BindBufferInfo& bufferInfo) {
     SKGPU_ASSERT_SINGLE_OWNER(fSingleOwner)
