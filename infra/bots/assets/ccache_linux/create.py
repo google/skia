@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 #
 # Copyright 2016 Google Inc.
 #
@@ -11,7 +11,6 @@
 
 import argparse
 import os
-import subprocess
 import sys
 
 
@@ -21,23 +20,23 @@ sys.path.insert(0, INFRA_BOTS_DIR)
 import utils
 
 
-URL = "https://github.com/ccache/ccache/releases/download/v3.7.7/ccache-3.7.7.tar.gz"
-VERSION = "ccache-3.7.7"
+VERSION = '4.14.4'
+ARCHIVE = 'ccache-%s-linux-x86_64-musl-static.tar.gz' % VERSION
+URL = 'https://github.com/ccache/ccache/releases/download/v%s/%s' % (
+    VERSION, ARCHIVE)
+SHA256 = '0bc8e7d2f7f23a9c31d824955d51e6b61eb4ffbe32ae2615696769d87c3a07a2'
+
 
 def create_asset(target_dir):
-  # configure --prefix requires an absolute path.
-  target_dir = os.path.abspath(target_dir)
-
-  # Download and extract the source.
+  dst_bin = os.path.abspath(os.path.join(target_dir, 'bin', 'ccache'))
   with utils.tmp_dir():
-    subprocess.check_call(["wget", "-O", VERSION + ".tar.gz",
-                           "https://github.com/ccache/ccache/releases/download/v3.7.7/ccache-3.7.7.tar.gz"])
-    subprocess.check_call(["tar", "-xzf", VERSION + ".tar.gz"])
-    os.chdir(VERSION)
+    utils.download_and_verify(URL, ARCHIVE, SHA256)
+    utils.extract_tar_and_copy(
+        ARCHIVE,
+        os.path.join('ccache-%s-linux-x86_64-musl-static' % VERSION, 'ccache'),
+        dst_bin,
+        mode=0o755)
 
-    subprocess.check_call(["./configure", "--disable-man", "--prefix=" + target_dir])
-    subprocess.check_call(["make"])
-    subprocess.check_call(["make" ,"install"])
 
 def main():
   parser = argparse.ArgumentParser()

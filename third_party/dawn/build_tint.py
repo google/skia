@@ -20,8 +20,9 @@ import sys
 
 from cmake_utils import (
     add_common_cmake_args, combine_into_library, discover_dependencies,
-    get_cmake_os_cpu, get_windows_settings, quote_if_needed, write_depfile,
-    get_third_party_locations)
+    get_cmake_os_cpu, get_compiler_launcher_args, get_windows_settings,
+    quote_if_needed, resolve_cc_wrapper, should_normalize_compilation_dir,
+    write_depfile, get_third_party_locations)
 
 
 def main():
@@ -83,12 +84,16 @@ def main():
       "-DDAWN_ENABLE_VULKAN=OFF",
       "-DDAWN_USE_X11=OFF",
   ]
+  launcher = resolve_cc_wrapper(args.cc_wrapper)
   configure_cmd += get_third_party_locations()
+  configure_cmd += get_compiler_launcher_args(launcher)
   if args.enable_rtti:
     configure_cmd.append("-DDAWN_ENABLE_RTTI=ON")
 
-  cxx_flags = args.cxx_flags or []
-  ld_flags = args.ld_flags or []
+  cxx_flags = list(args.cxx_flags or [])
+  ld_flags = list(args.ld_flags or [])
+  if should_normalize_compilation_dir(launcher, target_os, args.cc, args.cxx):
+    cxx_flags.append("-ffile-compilation-dir=.")
 
   if target_os == "Windows":
     win_cfgs, win_cxx, win_ld = get_windows_settings(args)

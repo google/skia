@@ -33,7 +33,10 @@ def compile_fn(api, checkout_root, out_dir):
   target_arch = api.vars.builder_cfg.get('target_arch', '')
 
   workdir = api.path.cast_to_path('/SRC')
-  args, env, _ = default.get_compile_flags(api, checkout_root, out_dir, workdir)
+  args, env, ccache = default.get_compile_flags(api, checkout_root, out_dir, workdir)
+  if ccache:
+    # Override default's 150G limit for smaller n1-standard-16 Docker disks.
+    env['CCACHE_MAXSIZE'] = '75G'
 
   image_name = None
   if os == 'Debian11' and compiler == 'GCC':

@@ -99,6 +99,9 @@ if (_use_native_dawn) {
     if (is_clang) {
       args += [ "--is_clang" ]
     }
+    if (cc_wrapper != "") {
+      args += [ "--cc_wrapper=" + cc_wrapper ]
+    }
 
     if (is_debug && !is_win) {
       # Skia's GN toolchain for Windows doesn't set build_type to be Debug
@@ -247,6 +250,9 @@ if (_use_native_dawn) {
     ]
     if (is_clang) {
       args += [ "--is_clang" ]
+    }
+    if (cc_wrapper != "") {
+      args += [ "--cc_wrapper=" + cc_wrapper ]
     }
     if (is_debug) {
       if (!is_win) {

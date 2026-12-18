@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 #
 # Copyright 2016 Google Inc.
 #
@@ -11,7 +11,6 @@
 
 import argparse
 import os
-import subprocess
 import sys
 
 FILE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -20,24 +19,24 @@ sys.path.insert(0, INFRA_BOTS_DIR)
 import utils
 
 
-URL = "https://github.com/ccache/ccache/releases/download/v3.7.7/ccache-3.7.7.tar.gz"
-VERSION = "ccache-3.7.7"
+VERSION = '4.14.4'
+ARCHIVE = 'ccache-%s-darwin.tar.gz' % VERSION
+URL = 'https://github.com/ccache/ccache/releases/download/v%s/%s' % (
+    VERSION, ARCHIVE)
+SHA256 = 'de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72'
 
 
 def create_asset(target_dir):
-  # configure --prefix requires an absolute path.
-  target_dir = os.path.abspath(target_dir)
-
-  # Download and extract the source.
+  dst_bin = os.path.abspath(os.path.join(target_dir, 'bin', 'ccache'))
   with utils.tmp_dir():
-    subprocess.check_call(["curl", "-L", "-o", VERSION + ".tar.gz",
-                           "https://github.com/ccache/ccache/releases/download/v3.7.7/ccache-3.7.7.tar.gz"])
-    subprocess.check_call(["tar", "-xzf", VERSION + ".tar.gz"])
-    os.chdir(VERSION)
-
-    subprocess.check_call(["./configure", "--disable-man", "--prefix=" + target_dir])
-    subprocess.check_call(["make"])
-    subprocess.check_call(["make" ,"install"])
+    utils.download_and_verify(URL, ARCHIVE, SHA256)
+    # Copy the universal binary unmodified rather than running install.sh,
+    # whose patch-binary.py invalidates the arm64 Mach-O code signature.
+    utils.extract_tar_and_copy(
+        ARCHIVE,
+        os.path.join('ccache-%s-darwin' % VERSION, 'ccache'),
+        dst_bin,
+        mode=0o755)
 
 
 def main():

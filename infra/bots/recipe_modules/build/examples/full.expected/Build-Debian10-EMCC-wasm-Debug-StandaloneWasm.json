@@ -32,10 +32,11 @@
     ],
     "cwd": "[START_DIR]/cache/work/skia",
     "env": {
+      "CCACHE_BASEDIR": "[START_DIR]",
       "CCACHE_COMPILERCHECK": "content",
       "CCACHE_DIR": "[START_DIR]/cache/ccache",
       "CCACHE_MAXFILES": "0",
-      "CCACHE_MAXSIZE": "75G",
+      "CCACHE_MAXSIZE": "150G",
       "CHROME_HEADLESS": "1",
       "PATH": "[START_DIR]/cache/work/skia/third_party/ninja:<PATH>:RECIPE_REPO[depot_tools]"
     },
@@ -50,10 +51,11 @@
     ],
     "cwd": "[START_DIR]/cache/work/skia",
     "env": {
+      "CCACHE_BASEDIR": "[START_DIR]",
       "CCACHE_COMPILERCHECK": "content",
       "CCACHE_DIR": "[START_DIR]/cache/ccache",
       "CCACHE_MAXFILES": "0",
-      "CCACHE_MAXSIZE": "75G",
+      "CCACHE_MAXSIZE": "150G",
       "CHROME_HEADLESS": "1",
       "PATH": "[START_DIR]/cache/work/skia/third_party/ninja:<PATH>:RECIPE_REPO[depot_tools]"
     },
@@ -67,10 +69,11 @@
     ],
     "cwd": "[START_DIR]/cache/work/skia",
     "env": {
+      "CCACHE_BASEDIR": "[START_DIR]",
       "CCACHE_COMPILERCHECK": "content",
       "CCACHE_DIR": "[START_DIR]/cache/ccache",
       "CCACHE_MAXFILES": "0",
-      "CCACHE_MAXSIZE": "75G",
+      "CCACHE_MAXSIZE": "150G",
       "CHROME_HEADLESS": "1",
       "PATH": "[START_DIR]/cache/work/skia/third_party/ninja:<PATH>:RECIPE_REPO[depot_tools]"
     },
@@ -83,10 +86,11 @@
     ],
     "cwd": "[START_DIR]/cache/work/skia",
     "env": {
+      "CCACHE_BASEDIR": "[START_DIR]",
       "CCACHE_COMPILERCHECK": "content",
       "CCACHE_DIR": "[START_DIR]/cache/ccache",
       "CCACHE_MAXFILES": "0",
-      "CCACHE_MAXSIZE": "75G",
+      "CCACHE_MAXSIZE": "150G",
       "CHROME_HEADLESS": "1",
       "PATH": "[START_DIR]/cache/work/skia/third_party/ninja:<PATH>:RECIPE_REPO[depot_tools]"
     },

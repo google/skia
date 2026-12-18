@@ -7,8 +7,6 @@ declare_args() {
   host_cc = cc
   host_cxx = cxx
 
-  cc_wrapper = ""
-
   # dsymutil seems to kill the machine when too many processes are run in
   # parallel, so we need to use a pool to limit the concurrency when passing
   # large -j to Ninja (e.g. Goma build). Unfortunately this is also one of the

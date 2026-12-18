@@ -9,6 +9,7 @@
 from __future__ import print_function
 import datetime
 import errno
+import hashlib
 import os
 import shutil
 import sys
@@ -77,6 +78,41 @@ class chdir(object):
 def git_clone(repo_url, dest_dir):
   """Clone the given repo into the given destination directory."""
   subprocess.check_call([GIT, 'clone', repo_url, dest_dir])
+
+
+def verify_sha256(path, expected_sha256):
+  """Verify that the file at path matches expected_sha256."""
+  h = hashlib.sha256()
+  with open(path, 'rb') as f:
+    for chunk in iter(lambda: f.read(65536), b''):
+      h.update(chunk)
+  actual_hash = h.hexdigest()
+  if actual_hash.lower() != expected_sha256.lower():
+    raise ValueError('SHA256 for %s does not match (%s != %s)' % (
+        path, actual_hash, expected_sha256))
+
+
+def download_and_verify(url, dest, expected_sha256):
+  """Download url to dest and verify its SHA256 digest."""
+  try:
+    subprocess.check_call(['curl', '-fsSL', '-o', dest, '--', url])
+    verify_sha256(dest, expected_sha256)
+  except Exception:
+    if os.path.exists(dest):
+      os.remove(dest)
+    raise
+
+
+def extract_tar_and_copy(archive, src_path, dst_path, mode=None):
+  """Extract a .tar.gz archive and copy src_path to dst_path."""
+  archive = os.path.abspath(archive)
+  dst_path = os.path.abspath(dst_path)
+  os.makedirs(os.path.dirname(dst_path), exist_ok=True)
+  with tmp_dir():
+    subprocess.check_call(['tar', '-xzf', archive])
+    shutil.copy2(src_path, dst_path)
+    if mode is not None:
+      os.chmod(dst_path, mode)
 
 
 class git_branch(object):

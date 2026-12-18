@@ -7,7 +7,10 @@
 #
 import argparse
 import hashlib
+import ntpath
 import os
+import posixpath
+import shlex
 import shutil
 import subprocess
 import sys
@@ -19,6 +22,10 @@ def add_common_cmake_args(parser):
 
   parser.add_argument("--cc", required=True, help="Path to the C compiler.")
   parser.add_argument("--cxx", required=True, help="Path to the C++ compiler.")
+  parser.add_argument(
+      "--cc_wrapper",
+      default="",
+      help="Optional compiler launcher wrapper (e.g., ccache).")
   parser.add_argument(
       "--cxx_flags",
       default=[],
@@ -56,6 +63,93 @@ def add_common_cmake_args(parser):
   parser.add_argument("--is_clang", action=argparse.BooleanOptionalAction)
   parser.add_argument(
       "--enable_rtti", action=argparse.BooleanOptionalAction, help="Enable RTTI.")
+
+
+def resolve_cc_wrapper(cc_wrapper):
+  """Returns a CMake-compatible compiler cache launcher path, or empty string."""
+  if not cc_wrapper:
+    return ""
+  is_posix = os.name != "nt"
+  try:
+    if is_posix:
+      tokens = shlex.split(cc_wrapper, posix=True)
+    else:
+      lex = shlex.shlex(cc_wrapper, posix=False)
+      lex.whitespace_split = True
+      lex.commenters = ""
+      lex.quotes = '"'
+      tokens = list(lex)
+  except ValueError:
+    return ""
+  if len(tokens) != 1:
+    return ""
+  exe = tokens[0]
+  if not is_posix:
+    if len(exe) >= 2 and exe[0] == '"' and exe[-1] == '"':
+      exe = exe[1:-1]
+    if '"' in exe or "%" in exe:
+      return ""
+  else:
+    if exe.startswith("~") or "$" in exe or "`" in exe:
+      return ""
+  # CMake parses CMAKE_<LANG>_COMPILER_LAUNCHER as a ';'-separated list.
+  if ";" in exe:
+    return ""
+  path_mod = posixpath if is_posix else ntpath
+  name = path_mod.basename(exe).lower()
+  if name.endswith(".exe"):
+    name = name[:-4]
+  if name not in ("ccache", "sccache"):
+    return ""
+  has_path = path_mod.sep in exe or "/" in exe or (
+      not is_posix and bool(ntpath.splitdrive(exe)[0])
+  )
+  if has_path:
+    is_abs = path_mod.isabs(exe) if is_posix else (
+        bool(ntpath.splitdrive(exe)[0]) and ntpath.isabs(exe)
+    )
+    resolved = path_mod.normpath(exe) if is_abs else path_mod.abspath(exe)
+    if not is_posix:
+      resolved = resolved.replace("\\", "/")
+    return resolved
+  return exe
+
+
+def get_compiler_launcher_args(launcher):
+  """Returns CMake compiler launcher flags, explicitly clearing them if empty."""
+  return [
+      f"-DCMAKE_C_COMPILER_LAUNCHER={launcher}",
+      f"-DCMAKE_CXX_COMPILER_LAUNCHER={launcher}",
+      f"-DCMAKE_OBJC_COMPILER_LAUNCHER={launcher}",
+      f"-DCMAKE_OBJCXX_COMPILER_LAUNCHER={launcher}",
+  ]
+
+
+def is_clang_compiler(cc, cxx):
+  """Returns True if both cc and cxx identify themselves as Clang."""
+  try:
+    for compiler in (cc, cxx):
+      out = subprocess.check_output([compiler, "--version"],
+                                    stderr=subprocess.STDOUT)
+      if b"clang" not in out.lower():
+        return False
+    return True
+  except (OSError, subprocess.CalledProcessError):
+    return False
+
+
+def should_normalize_compilation_dir(
+    launcher, target_os, cc, cxx, use_android_ndk=False
+):
+  """Returns True if -ffile-compilation-dir=. should be added for ccache sharing.
+
+  is_clang_compiler matches Clang on Linux and Darwin/iOS while excluding GCC.
+  When use_android_ndk is True, build_dawn.py uses the NDK's Clang toolchain
+  file instead of cc/cxx, so compiler probing is skipped.
+  """
+  return bool(launcher) and target_os != "Windows" and (
+      use_android_ndk or is_clang_compiler(cc, cxx)
+  )
 
 def add_next_batch_to_command(base_cmd, workset):
   if sys.platform != 'win32':

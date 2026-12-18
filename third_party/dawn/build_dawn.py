@@ -21,7 +21,9 @@ import sys
 
 from cmake_utils import (add_common_cmake_args, combine_into_library,
                          discover_dependencies, get_cmake_os_cpu,
-                         get_windows_settings, quote_if_needed, write_depfile,
+                         get_compiler_launcher_args, get_windows_settings,
+                         quote_if_needed, resolve_cc_wrapper,
+                         should_normalize_compilation_dir, write_depfile,
                          get_third_party_locations)
 
 
@@ -125,7 +127,9 @@ def main():
       # in a D3D only build.
       f"-DDAWN_ENABLE_SPIRV_VALIDATION={gn_bool_to_cmake(args.dawn_enable_vulkan)}",
   ]
+  launcher = resolve_cc_wrapper(args.cc_wrapper)
   configure_cmd += get_third_party_locations()
+  configure_cmd += get_compiler_launcher_args(launcher)
 
   if args.enable_rtti:
     configure_cmd.append("-DDAWN_ENABLE_RTTI=ON")
@@ -133,8 +137,17 @@ def main():
   if target_os == "Linux":
     configure_cmd.append("-DDAWN_USE_X11=ON")
 
-  cxx_flags = args.cxx_flags or []
-  ld_flags = args.ld_flags or []
+  cxx_flags = list(args.cxx_flags or [])
+  ld_flags = list(args.ld_flags or [])
+  normalize_comp_dir = should_normalize_compilation_dir(
+      launcher,
+      target_os,
+      args.cc,
+      args.cxx,
+      use_android_ndk=(target_os == "Android"),
+  )
+  if normalize_comp_dir:
+    cxx_flags.append("-ffile-compilation-dir=.")
 
   if target_os == "Windows":
     win_cfgs, win_cxx, win_ld = get_windows_settings(args)
@@ -189,6 +202,11 @@ def main():
 
   if target_os == "Darwin" or target_os == "iOS":
     configure_cmd.append(f"-DCMAKE_OSX_ARCHITECTURES={target_cpu}")
+    # Only pass -ffile-compilation-dir=. here rather than the full cxx_flags
+    # list so we do not alter existing ObjC/ObjC++ warning or sanitizer flags.
+    objc_flags = "-ffile-compilation-dir=." if normalize_comp_dir else ""
+    configure_cmd.append(f"-DCMAKE_OBJC_FLAGS={objc_flags}")
+    configure_cmd.append(f"-DCMAKE_OBJCXX_FLAGS={objc_flags}")
 
   env = os.environ.copy()
   # Don't write .pyc files, which can cause race conditions when building

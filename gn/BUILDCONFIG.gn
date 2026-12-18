@@ -21,6 +21,7 @@ declare_args() {
   ar = "ar"
   cc = "cc"
   cxx = "c++"
+  cc_wrapper = ""
 
   win_sdk = "C:/Program Files (x86)/Windows Kits/10"
   win_sdk_version = ""

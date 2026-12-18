@@ -5909,7 +5909,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         }
       ],
       "command": [
@@ -6002,7 +6002,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         }
       ],
       "command": [
@@ -6095,7 +6095,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         }
       ],
       "command": [
@@ -6188,7 +6188,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         }
       ],
       "command": [
@@ -6281,7 +6281,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         }
       ],
       "command": [
@@ -6374,7 +6374,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         }
       ],
       "command": [
@@ -6467,7 +6467,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         }
       ],
       "command": [
@@ -6523,6 +6523,10 @@
     "Build-Mac-Clang-arm64-Debug": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -6557,6 +6561,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -6606,6 +6615,10 @@
     "Build-Mac-Clang-arm64-Debug-ANGLE": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -6640,6 +6653,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -6689,6 +6707,10 @@
     "Build-Mac-Clang-arm64-Debug-ASAN": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -6723,6 +6745,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -6771,6 +6798,10 @@
     },
     "Build-Mac-Clang-arm64-Debug-ASAN_Graphite_Dawn_Metal": {
       "caches": [
+        {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
         {
           "name": "git",
           "path": "cache/git"
@@ -6831,6 +6862,11 @@
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
         },
         {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
+        },
+        {
           "name": "skia/bots/cmake_mac",
           "path": "cmake_mac",
           "version": "version:3"
@@ -6884,6 +6920,10 @@
     "Build-Mac-Clang-arm64-Debug-ASAN_Graphite_Native_Metal": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -6918,6 +6958,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -7046,6 +7091,10 @@
     "Build-Mac-Clang-arm64-Debug-AppleUnicode": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -7080,6 +7129,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -7128,6 +7182,10 @@
     },
     "Build-Mac-Clang-arm64-Debug-Graphite_Dawn_Metal": {
       "caches": [
+        {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
         {
           "name": "git",
           "path": "cache/git"
@@ -7186,6 +7244,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         },
         {
           "name": "skia/bots/cmake_mac",
@@ -7241,6 +7304,10 @@
     "Build-Mac-Clang-arm64-Debug-Graphite_Dawn_Metal_NoGPU": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "git",
           "path": "cache/git"
         },
@@ -7298,6 +7365,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         },
         {
           "name": "skia/bots/cmake_mac",
@@ -7353,6 +7425,10 @@
     "Build-Mac-Clang-arm64-Debug-Graphite_Dawn_Metal_NoPrecompile": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "git",
           "path": "cache/git"
         },
@@ -7410,6 +7486,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         },
         {
           "name": "skia/bots/cmake_mac",
@@ -7465,6 +7546,10 @@
     "Build-Mac-Clang-arm64-Debug-Graphite_Native_Metal": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -7499,6 +7584,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -7548,6 +7638,10 @@
     "Build-Mac-Clang-arm64-Debug-Graphite_Native_Metal_NoGPU": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -7582,6 +7676,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -7631,6 +7730,10 @@
     "Build-Mac-Clang-arm64-Debug-Graphite_Native_Metal_NoPrecompile": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -7665,6 +7768,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -7714,6 +7822,10 @@
     "Build-Mac-Clang-arm64-Debug-Metal": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -7748,6 +7860,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -7797,6 +7914,10 @@
     "Build-Mac-Clang-arm64-Debug-Slug": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -7831,6 +7952,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -7880,6 +8006,10 @@
     "Build-Mac-Clang-arm64-Debug-iOS": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -7914,6 +8044,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -7963,6 +8098,10 @@
     "Build-Mac-Clang-arm64-Debug-iOS18": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -7997,6 +8136,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -8046,6 +8190,10 @@
     "Build-Mac-Clang-arm64-Debug-iOS18_AppleUnicode": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -8080,6 +8228,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -8129,6 +8282,10 @@
     "Build-Mac-Clang-arm64-Debug-iOS18_Metal": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -8163,6 +8320,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -8212,6 +8374,10 @@
     "Build-Mac-Clang-arm64-Debug-iOS_Graphite_Native_Metal": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -8246,6 +8412,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -8295,6 +8466,10 @@
     "Build-Mac-Clang-arm64-Debug-iOS_Metal": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -8329,6 +8504,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -8378,6 +8558,10 @@
     "Build-Mac-Clang-arm64-Release": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -8412,6 +8596,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -8461,6 +8650,10 @@
     "Build-Mac-Clang-arm64-Release-ANGLE": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -8495,6 +8688,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -8543,6 +8741,10 @@
     },
     "Build-Mac-Clang-arm64-Release-Graphite_Dawn_Metal": {
       "caches": [
+        {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
         {
           "name": "git",
           "path": "cache/git"
@@ -8601,6 +8803,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         },
         {
           "name": "skia/bots/cmake_mac",
@@ -8656,6 +8863,10 @@
     "Build-Mac-Clang-arm64-Release-Graphite_Dawn_Metal_TestDrawListLayer": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "git",
           "path": "cache/git"
         },
@@ -8713,6 +8924,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         },
         {
           "name": "skia/bots/cmake_mac",
@@ -8768,6 +8984,10 @@
     "Build-Mac-Clang-arm64-Release-Graphite_Native_Metal": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -8802,6 +9022,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -8851,6 +9076,10 @@
     "Build-Mac-Clang-arm64-Release-Graphite_Native_Metal_TestDrawListLayer": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -8885,6 +9114,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -8934,6 +9168,10 @@
     "Build-Mac-Clang-arm64-Release-Metal": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -8968,6 +9206,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -9016,6 +9259,10 @@
     },
     "Build-Mac-Clang-arm64-Release-TSAN_Graphite_Dawn_Metal": {
       "caches": [
+        {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
         {
           "name": "git",
           "path": "cache/git"
@@ -9074,6 +9321,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         },
         {
           "name": "skia/bots/cmake_mac",
@@ -9129,6 +9381,10 @@
     "Build-Mac-Clang-arm64-Release-TSAN_Graphite_Native_Metal": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -9163,6 +9419,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -9212,6 +9473,10 @@
     "Build-Mac-Clang-arm64-Release-iOS": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -9246,6 +9511,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -9295,6 +9565,10 @@
     "Build-Mac-Clang-arm64-Release-iOS18": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -9329,6 +9603,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -9378,6 +9657,10 @@
     "Build-Mac-Clang-arm64-Release-iOS18_Metal": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -9412,6 +9695,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -9461,6 +9749,10 @@
     "Build-Mac-Clang-arm64-Release-iOS_Graphite_Native_Metal": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -9495,6 +9787,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -9544,6 +9841,10 @@
     "Build-Mac-Clang-arm64-Release-iOS_Metal": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -9578,6 +9879,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -9627,6 +9933,10 @@
     "Build-Mac-Clang-x64-Release-iOS": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -9661,6 +9971,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -9710,6 +10025,10 @@
     "Build-Mac-Clang-x86_64-Debug": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -9744,6 +10063,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -9793,6 +10117,10 @@
     "Build-Mac-Clang-x86_64-Debug-ANGLE": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -9827,6 +10155,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -9876,6 +10209,10 @@
     "Build-Mac-Clang-x86_64-Debug-ASAN": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -9910,6 +10247,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -9958,6 +10300,10 @@
     },
     "Build-Mac-Clang-x86_64-Debug-ASAN_Graphite_Dawn_Metal": {
       "caches": [
+        {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
         {
           "name": "git",
           "path": "cache/git"
@@ -10016,6 +10362,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         },
         {
           "name": "skia/bots/cmake_mac",
@@ -10071,6 +10422,10 @@
     "Build-Mac-Clang-x86_64-Debug-ASAN_Metal": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -10105,6 +10460,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -10153,6 +10513,10 @@
     },
     "Build-Mac-Clang-x86_64-Debug-Fontations": {
       "caches": [
+        {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
         {
           "name": "git",
           "path": "cache/git"
@@ -10219,6 +10583,11 @@
         {
           "name": "skia/bots/bazelisk_mac_arm64",
           "path": "bazelisk_mac_arm64",
+          "version": "version:2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
           "version": "version:2"
         }
       ],
@@ -10270,6 +10639,10 @@
     "Build-Mac-Clang-x86_64-Debug-Fontations_AppleUnicode": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "git",
           "path": "cache/git"
         },
@@ -10336,6 +10709,11 @@
           "name": "skia/bots/bazelisk_mac_arm64",
           "path": "bazelisk_mac_arm64",
           "version": "version:2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -10385,6 +10763,10 @@
     },
     "Build-Mac-Clang-x86_64-Debug-Graphite_Dawn_Metal": {
       "caches": [
+        {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
         {
           "name": "git",
           "path": "cache/git"
@@ -10443,6 +10825,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         },
         {
           "name": "skia/bots/cmake_mac",
@@ -10498,6 +10885,10 @@
     "Build-Mac-Clang-x86_64-Debug-Graphite_Native_Metal": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -10532,6 +10923,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -10581,6 +10977,10 @@
     "Build-Mac-Clang-x86_64-Debug-Metal": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -10615,6 +11015,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -10664,6 +11069,10 @@
     "Build-Mac-Clang-x86_64-Release": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -10698,6 +11107,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -10747,6 +11161,10 @@
     "Build-Mac-Clang-x86_64-Release-ANGLE": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -10781,6 +11199,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -10829,6 +11252,10 @@
     },
     "Build-Mac-Clang-x86_64-Release-Graphite_Dawn_Metal": {
       "caches": [
+        {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
         {
           "name": "git",
           "path": "cache/git"
@@ -10889,6 +11316,11 @@
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
         },
         {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
+        },
+        {
           "name": "skia/bots/cmake_mac",
           "path": "cmake_mac",
           "version": "version:3"
@@ -10942,6 +11374,10 @@
     "Build-Mac-Clang-x86_64-Release-Graphite_Native_Metal": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -10976,6 +11412,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -11025,6 +11466,10 @@
     "Build-Mac-Clang-x86_64-Release-Graphite_Native_Metal_TestDrawListLayer": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -11059,6 +11504,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -11108,6 +11558,10 @@
     "Build-Mac-Clang-x86_64-Release-Metal": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -11142,6 +11596,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -11191,6 +11650,10 @@
     "Build-Mac-Clang-x86_64-Release-TSAN": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -11225,6 +11688,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -11274,6 +11742,10 @@
     "Build-Mac-Clang-x86_64-Release-TSAN_Metal": {
       "caches": [
         {
+          "name": "ccache",
+          "path": "cache/ccache"
+        },
+        {
           "name": "vpython3",
           "path": "cache/vpython3"
         },
@@ -11308,6 +11780,11 @@
           "name": "infra/tools/mac_toolchain/${platform}",
           "path": "mac_toolchain",
           "version": "git_revision:0cb1e51344de158f72524c384f324465aebbcef2"
+        },
+        {
+          "name": "skia/bots/ccache_mac",
+          "path": "ccache_mac",
+          "version": "version:2"
         }
       ],
       "command": [
@@ -14272,7 +14749,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -14987,7 +15464,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -15077,7 +15554,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -15190,7 +15667,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -15286,7 +15763,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -15376,7 +15853,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -15466,7 +15943,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -15556,7 +16033,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -15678,7 +16155,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -15769,7 +16246,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -15859,7 +16336,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -15972,7 +16449,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -16068,7 +16545,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -16190,7 +16667,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -16313,7 +16790,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -16436,7 +16913,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -16559,7 +17036,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -16650,7 +17127,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -16740,7 +17217,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -16830,7 +17307,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -16926,7 +17403,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -17022,7 +17499,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_ubuntu_noble",
@@ -17118,7 +17595,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -17208,7 +17685,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -17298,7 +17775,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -17388,7 +17865,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -17478,7 +17955,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -17595,7 +18072,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -17684,7 +18161,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -17774,7 +18251,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -17864,7 +18341,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -17977,7 +18454,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -18073,7 +18550,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -18163,7 +18640,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -18284,7 +18761,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -18376,7 +18853,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -18498,7 +18975,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -18589,7 +19066,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -18702,7 +19179,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -18798,7 +19275,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -18888,7 +19365,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_ubuntu_noble",
@@ -19001,7 +19478,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -19090,7 +19567,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -19180,7 +19657,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -19270,7 +19747,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -19360,7 +19837,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -19450,7 +19927,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -19540,7 +20017,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -19630,7 +20107,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -19726,7 +20203,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -19822,7 +20299,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -19935,7 +20412,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -20031,7 +20508,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -20121,7 +20598,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -20211,7 +20688,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -20301,7 +20778,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -20391,7 +20868,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         }
       ],
       "command": [
@@ -20476,7 +20953,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         }
       ],
       "command": [
@@ -20561,7 +21038,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         }
       ],
       "command": [
@@ -20669,7 +21146,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/cmake_linux",
@@ -20760,7 +21237,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         }
       ],
       "command": [
@@ -20845,7 +21322,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         }
       ],
       "command": [
@@ -20930,7 +21407,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         }
       ],
       "command": [
@@ -21019,7 +21496,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         }
       ],
       "command": [
@@ -21112,7 +21589,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         }
       ],
       "command": [
@@ -21205,7 +21682,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         }
       ],
       "command": [
@@ -21298,7 +21775,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         }
       ],
       "command": [
@@ -21391,7 +21868,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         }
       ],
       "command": [
@@ -21484,7 +21961,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         }
       ],
       "command": [
@@ -21577,7 +22054,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         }
       ],
       "command": [
@@ -21689,7 +22166,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -21783,7 +22260,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",
@@ -21871,7 +22348,7 @@
         {
           "name": "skia/bots/ccache_linux",
           "path": "ccache_linux",
-          "version": "version:1"
+          "version": "version:2"
         },
         {
           "name": "skia/bots/clang_linux",

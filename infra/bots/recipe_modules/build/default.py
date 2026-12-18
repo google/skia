@@ -109,20 +109,26 @@ def get_compile_flags(api, checkout_root, out_dir, workdir):
       env['MACOSX_DEPLOYMENT_TARGET'] = '11.0'
 
   # ccache + clang-tidy.sh chokes on the argument list.
-  if api.vars.is_linux and 'Tidy' not in extra_tokens:
-    ccache = workdir.joinpath('ccache_linux', 'bin', 'ccache')
-    # As of 2020-02-07, the sum of each Debian10-Clang-x86
-    # non-flutter/android/chromebook build takes less than 75G cache space.
-    env['CCACHE_MAXSIZE'] = '75G'
+  if (api.vars.is_linux or os == 'Mac') and 'Tidy' not in extra_tokens:
+    if api.vars.is_linux:
+      ccache = workdir.joinpath('ccache_linux', 'bin', 'ccache')
+      # Compilers are unpacked from cipd with bogus timestamps, only contribute
+      # compiler content to hashes.
+      env['CCACHE_COMPILERCHECK'] = 'content'
+    else:
+      ccache = workdir.joinpath('ccache_mac', 'bin', 'ccache')
+      # On Mac, clang resolves to the /usr/bin/clang xcrun shim, so hashing its
+      # binary content wouldn't reflect Xcode version changes.
+      env['CCACHE_COMPILERCHECK'] = 'string:%s' % api.xcode.version
 
     args['cc_wrapper'] = '"%s"' % ccache
 
     env['CCACHE_DIR'] = workdir.joinpath('cache', 'ccache')
+    env['CCACHE_BASEDIR'] = workdir
     env['CCACHE_MAXFILES'] = '0'
-    # Compilers are unpacked from cipd with bogus timestamps, only contribute
-    # compiler content to hashes. If Ninja ever uses absolute paths to changing
-    # directories we'll also need to set a CCACHE_BASEDIR.
-    env['CCACHE_COMPILERCHECK'] = 'content'
+    env['CCACHE_MAXSIZE'] = '150G'
+    if compiler == 'Clang':
+      extra_cflags.append('-ffile-compilation-dir=.')
 
   if compiler == 'Clang' and api.vars.is_linux:
     cc  = clang_linux + '/bin/clang'
@@ -386,7 +392,11 @@ def compile_fn(api, checkout_root, out_dir):
     api.xcode.install()
     if any('iOS' in t for t in extra_tokens):
       ensure_file_path = api.build.resource('ios.ensure')
-      api.cipd.ensure(workdir, ensure_file_path, name='download provisioning profile')
+      # Ensure into a dedicated subdirectory so CIPD does not remove
+      # Swarming-installed packages (such as ccache_mac) from workdir.
+      api.cipd.ensure(workdir.joinpath('provisioning_profile_ios'),
+                      ensure_file_path,
+                      name='download provisioning profile')
 
   args, env, ccache = get_compile_flags(api, checkout_root, out_dir, workdir)
   gn_args = finalize_gn_flags(args)

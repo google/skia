@@ -80,6 +80,8 @@
       "--mount",
       "type=bind,source=[START_DIR]/cache/work/skia/out/Build-Debian11-GCC-x86_64-Release-NoGPU_Docker/Release,target=/OUT",
       "-e",
+      "CCACHE_BASEDIR=/SRC",
+      "-e",
       "CCACHE_COMPILERCHECK=content",
       "-e",
       "CCACHE_DIR=/SRC/cache/ccache",

@@ -50,10 +50,11 @@
     ],
     "cwd": "[START_DIR]/cache/work/skia",
     "env": {
+      "CCACHE_BASEDIR": "[START_DIR]",
       "CCACHE_COMPILERCHECK": "content",
       "CCACHE_DIR": "[START_DIR]/cache/ccache",
       "CCACHE_MAXFILES": "0",
-      "CCACHE_MAXSIZE": "75G",
+      "CCACHE_MAXSIZE": "150G",
       "CHROME_HEADLESS": "1",
       "PATH": "[START_DIR]/cache/work/skia/third_party/ninja:<PATH>:RECIPE_REPO[depot_tools]"
     },
@@ -64,14 +65,15 @@
       "[START_DIR]/cache/work/skia/bin/gn",
       "gen",
       "[START_DIR]/cache/work/skia/out/Build-Debian10-Clang-x86_64-Debug-FilteredICU/Debug",
-      "--args=cc=\"[START_DIR]/clang_linux/bin/clang\" cc_wrapper=\"[START_DIR]/ccache_linux/bin/ccache\" cxx=\"[START_DIR]/clang_linux/bin/clang++\" extra_cflags=[\"-B[START_DIR]/clang_linux/bin\", \"-DPLACEHOLDER_clang_linux_version=42\", \"-O1\"] extra_ldflags=[\"-B[START_DIR]/clang_linux/bin\", \"-fuse-ld=lld\", \"-L[START_DIR]/clang_linux/lib\"] is_trivial_abi=true link_pool_depth=2 skia_icu_filter_data=true skia_use_client_icu=true skia_use_libgrapheme=true target_cpu=\"x86_64\" werror=true"
+      "--args=cc=\"[START_DIR]/clang_linux/bin/clang\" cc_wrapper=\"[START_DIR]/ccache_linux/bin/ccache\" cxx=\"[START_DIR]/clang_linux/bin/clang++\" extra_cflags=[\"-ffile-compilation-dir=.\", \"-B[START_DIR]/clang_linux/bin\", \"-DPLACEHOLDER_clang_linux_version=42\", \"-O1\"] extra_ldflags=[\"-B[START_DIR]/clang_linux/bin\", \"-fuse-ld=lld\", \"-L[START_DIR]/clang_linux/lib\"] is_trivial_abi=true link_pool_depth=2 skia_icu_filter_data=true skia_use_client_icu=true skia_use_libgrapheme=true target_cpu=\"x86_64\" werror=true"
     ],
     "cwd": "[START_DIR]/cache/work/skia",
     "env": {
+      "CCACHE_BASEDIR": "[START_DIR]",
       "CCACHE_COMPILERCHECK": "content",
       "CCACHE_DIR": "[START_DIR]/cache/ccache",
       "CCACHE_MAXFILES": "0",
-      "CCACHE_MAXSIZE": "75G",
+      "CCACHE_MAXSIZE": "150G",
       "CHROME_HEADLESS": "1",
       "PATH": "[START_DIR]/cache/work/skia/third_party/ninja:<PATH>:RECIPE_REPO[depot_tools]"
     },
@@ -85,10 +87,11 @@
     ],
     "cwd": "[START_DIR]/cache/work/skia",
     "env": {
+      "CCACHE_BASEDIR": "[START_DIR]",
       "CCACHE_COMPILERCHECK": "content",
       "CCACHE_DIR": "[START_DIR]/cache/ccache",
       "CCACHE_MAXFILES": "0",
-      "CCACHE_MAXSIZE": "75G",
+      "CCACHE_MAXSIZE": "150G",
       "CHROME_HEADLESS": "1",
       "PATH": "[START_DIR]/cache/work/skia/third_party/ninja:<PATH>:RECIPE_REPO[depot_tools]"
     },
@@ -101,10 +104,11 @@
     ],
     "cwd": "[START_DIR]/cache/work/skia",
     "env": {
+      "CCACHE_BASEDIR": "[START_DIR]",
       "CCACHE_COMPILERCHECK": "content",
       "CCACHE_DIR": "[START_DIR]/cache/ccache",
       "CCACHE_MAXFILES": "0",
-      "CCACHE_MAXSIZE": "75G",
+      "CCACHE_MAXSIZE": "150G",
       "CHROME_HEADLESS": "1",
       "PATH": "[START_DIR]/cache/work/skia/third_party/ninja:<PATH>:RECIPE_REPO[depot_tools]"
     },
