@@ -24,6 +24,7 @@ To fix bugs, fix in the googlesource repo then run the autoroller.
 
 # pylint: disable=wrong-import-position
 import argparse
+import contextlib
 import errno
 import json
 import logging
@@ -31,10 +32,46 @@ import os
 import shutil
 import subprocess
 import sys
-
+import time
 import urllib.parse as urlparse
-
 from collections import namedtuple
+
+if sys.platform == 'win32':
+  import msvcrt
+
+  def _flock(fd):
+    try:
+      os.lseek(fd, 0, os.SEEK_SET)
+      msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+      return True
+    except OSError as exc:
+      if exc.errno != errno.EACCES:
+        raise
+      return False
+
+  def _funlock(fd):
+    os.lseek(fd, 0, os.SEEK_SET)
+    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+else:
+  import fcntl
+
+  _LOCK_RETRY_ERRNOS = (
+      errno.EAGAIN,
+      getattr(errno, 'EWOULDBLOCK', errno.EAGAIN),
+  )
+
+  def _flock(fd):
+    try:
+      fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+      return True
+    except OSError as exc:
+      if exc.errno not in _LOCK_RETRY_ERRNOS:
+        raise
+      return False
+
+  def _funlock(fd):
+    fcntl.flock(fd, fcntl.LOCK_UN)
 
 
 # The dependency entry for the recipe_engine in the client repo's recipes.cfg
@@ -152,6 +189,31 @@ def parse_args(argv):
   return None, args.package
 
 
+@contextlib.contextmanager
+def _repo_lock(repo_path):
+  """Acquires an exclusive advisory file lock for repo_path.
+
+  Must stay in sync with `repo_lock` in `recipe_engine/internal/fetch.py`
+  (especially the `<abspath(path)>.lock` path convention) so standalone
+  `recipes.py` and `GitBackend` serialize `recipe_engine` checkouts.
+  """
+  lock_path = os.path.abspath(repo_path) + '.lock'
+  os.makedirs(os.path.dirname(lock_path), exist_ok=True)
+  fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o666)
+  try:
+    if not _flock(fd):
+      logging.warning('Waiting for lock %s', lock_path)
+      time.sleep(0.1)
+      while not _flock(fd):
+        time.sleep(0.1)
+    try:
+      yield
+    finally:
+      _funlock(fd)
+  finally:
+    os.close(fd)
+
+
 def checkout_engine(engine_path, repo_root, recipes_cfg_path):
   """Checks out the recipe_engine repo pinned in recipes.cfg.
 
@@ -174,34 +236,35 @@ def checkout_engine(engine_path, repo_root, recipes_cfg_path):
     # Ensure that we have the recipe engine cloned.
     engine_path = os.path.join(recipes_path, '.recipe_deps', 'recipe_engine')
 
-    # Note: this logic mirrors the logic in recipe_engine/fetch.py
-    _git_check_call(['init', engine_path], stdout=subprocess.DEVNULL)
+    with _repo_lock(engine_path):
+      # Note: this logic mirrors the logic in recipe_engine/fetch.py
+      _git_check_call(['init', engine_path], stdout=subprocess.DEVNULL)
 
-    try:
-      _git_check_call(['rev-parse', '--verify', f'{revision}^{{commit}}'],
-                      cwd=engine_path,
-                      stdout=subprocess.DEVNULL,
-                      stderr=subprocess.DEVNULL)
-    except subprocess.CalledProcessError:
-      _git_check_call(['fetch', '--quiet', url, branch],
-                      cwd=engine_path,
-                      stdout=subprocess.DEVNULL)
-
-    try:
-      _git_check_call(['diff', '--quiet', revision], cwd=engine_path)
-    except subprocess.CalledProcessError:
-      index_lock = os.path.join(engine_path, '.git', 'index.lock')
       try:
-        os.remove(index_lock)
-      except OSError as exc:
-        if exc.errno != errno.ENOENT:
-          logging.warning('failed to remove %r, reset will fail: %s',
-                          index_lock, exc)
-      _git_check_call(['reset', '-q', '--hard', revision], cwd=engine_path)
+        _git_check_call(['rev-parse', '--verify', f'{revision}^{{commit}}'],
+                        cwd=engine_path,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL)
+      except subprocess.CalledProcessError:
+        _git_check_call(['fetch', '--quiet', url, branch],
+                        cwd=engine_path,
+                        stdout=subprocess.DEVNULL)
 
-    # If the engine has refactored/moved modules we need to clean all .pyc files
-    # or things will get squirrely.
-    _git_check_call(['clean', '-qxf'], cwd=engine_path)
+      try:
+        _git_check_call(['diff', '--quiet', revision], cwd=engine_path)
+      except subprocess.CalledProcessError:
+        index_lock = os.path.join(engine_path, '.git', 'index.lock')
+        try:
+          os.remove(index_lock)
+        except OSError as exc:
+          if exc.errno != errno.ENOENT:
+            logging.warning('failed to remove %r, reset will fail: %s',
+                            index_lock, exc)
+        _git_check_call(['reset', '-q', '--hard', revision], cwd=engine_path)
+
+      # If the engine has refactored/moved modules we need to clean all .pyc
+      # files or things will get squirrely.
+      _git_check_call(['clean', '-qxf'], cwd=engine_path)
 
   return engine_path
 
