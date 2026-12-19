@@ -531,6 +531,7 @@ filegroup(
         "TransferPixelsTest.cpp",
         "TriangulatingPathRendererTests.cpp",
         "VkBackendSurfaceTest.cpp",
+        "VkBufferTest.cpp",
         "VkWrapTests.cpp",
         "WrappedSurfaceCopyOnWriteTest.cpp",
         "crbug_500172224.cpp",
@@ -707,6 +708,7 @@ filegroup(
     testonly = True,
     srcs = [
         "graphite/VulkanBackendTextureTest.cpp",
+        "graphite/VulkanBufferTest.cpp",
         "graphite/VulkanDstReadRenderpassReuseTest.cpp",
         "graphite/VulkanOOMTest.cpp",
     ],

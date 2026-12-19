@@ -140,8 +140,6 @@ sk_sp<Buffer> VulkanBuffer::Make(const VulkanSharedContext* sharedContext,
     }
 
     auto allocator = sharedContext->memoryAllocator();
-    bool shouldPersistentlyMapCpuToGpu =
-        sharedContext->vulkanCaps().shouldPersistentlyMapCpuToGpuBuffers();
     // AllocBufferMemory
     auto checkResult = [sharedContext](VkResult result) {
         return sharedContext->checkVkResult(result);
@@ -150,7 +148,6 @@ sk_sp<Buffer> VulkanBuffer::Make(const VulkanSharedContext* sharedContext,
                                                 buffer,
                                                 skgpu::Protected(isProtected),
                                                 allocUsage,
-                                                shouldPersistentlyMapCpuToGpu,
                                                 checkResult,
                                                 &alloc)) {
         VULKAN_CALL(sharedContext->interface(),
@@ -174,6 +171,8 @@ sk_sp<Buffer> VulkanBuffer::Make(const VulkanSharedContext* sharedContext,
         return nullptr;
     }
 
+    const bool shouldPersistentlyMap = skgpu::VulkanMemory::ShouldPersistentlyMap(
+            allocUsage, sharedContext->vulkanCaps().shouldPersistentlyMapCpuToGpuBuffers());
     return sk_sp<Buffer>(new VulkanBuffer(sharedContext,
                                           size,
                                           type,
@@ -182,6 +181,7 @@ sk_sp<Buffer> VulkanBuffer::Make(const VulkanSharedContext* sharedContext,
                                           alloc,
                                           bufInfo.usage,
                                           Protected(isProtected),
+                                          shouldPersistentlyMap,
                                           label));
 }
 
@@ -193,6 +193,7 @@ VulkanBuffer::VulkanBuffer(const VulkanSharedContext* sharedContext,
                            const skgpu::VulkanAlloc& alloc,
                            const VkBufferUsageFlags usageFlags,
                            Protected isProtected,
+                           bool keepPersistentlyMapped,
                            std::string_view label)
         : Buffer(sharedContext,
                  size,
@@ -203,19 +204,22 @@ VulkanBuffer::VulkanBuffer(const VulkanSharedContext* sharedContext,
         , fAlloc(alloc)
         , fBufferUsageFlags(usageFlags)
         // We assume a buffer is used for CPU reads only in the case of GPU->CPU transfer buffers.
-        , fBufferUsedForCPURead(type == BufferType::kXferGpuToCpu) {
+        , fBufferUsedForCPURead(type == BufferType::kXferGpuToCpu)
+        , fKeepPersistentlyMapped(keepPersistentlyMapped && this->isMappable()) {
+    SkASSERT(!fKeepPersistentlyMapped || !fBufferUsedForCPURead);
     // Update the newly-created underlying GPU object's label to match the Resource's
     this->synchronizeBackendLabel();
 }
 
 void VulkanBuffer::freeGpuData() {
-    if (fMapPtr) {
-        this->internalUnmap(0, this->size());
+    const VulkanSharedContext* sharedContext = this->vulkanSharedContext();
+    if (fPersistentMapPtr || fMapPtr) {
+        SkASSERT(this->isMappable());
         fMapPtr = nullptr;
+        fPersistentMapPtr = nullptr;
+        skgpu::VulkanMemory::UnmapAlloc(sharedContext->memoryAllocator(), fAlloc);
     }
 
-    const VulkanSharedContext* sharedContext =
-            static_cast<const VulkanSharedContext*>(this->sharedContext());
     SkASSERT(fBuffer);
     SkASSERT(fAlloc.fMemory && fAlloc.fBackendMemory);
     VULKAN_CALL(sharedContext->interface(),
@@ -229,6 +233,12 @@ void VulkanBuffer::freeGpuData() {
 
 void VulkanBuffer::internalMap(size_t readOffset, size_t readSize) {
     SkASSERT(!fMapPtr);
+    if (fPersistentMapPtr) {
+        SkASSERT(fKeepPersistentlyMapped && this->isMappable() && !fBufferUsedForCPURead);
+        SkASSERT(readSize == 0);
+        fMapPtr = fPersistentMapPtr;
+        return;
+    }
     if (this->isMappable()) {
         SkASSERT(fAlloc.fSize > 0);
         SkASSERT(fAlloc.fSize >= readOffset + readSize);
@@ -240,8 +250,12 @@ void VulkanBuffer::internalMap(size_t readOffset, size_t readSize) {
             VULKAN_LOG_IF_NOT_SUCCESS(sharedContext, result, "skgpu::VulkanMemory::MapAlloc");
             return sharedContext->checkVkResult(result);
         };
-        fMapPtr = skgpu::VulkanMemory::MapAlloc(allocator, fAlloc, checkResult);
-        if (fMapPtr && readSize != 0) {
+        void* mappedPtr = skgpu::VulkanMemory::MapAlloc(allocator, fAlloc, checkResult);
+        fMapPtr = mappedPtr;
+        if (mappedPtr && fKeepPersistentlyMapped) {
+            fPersistentMapPtr = mappedPtr;
+        }
+        if (mappedPtr && readSize != 0) {
             auto checkResult_invalidate = [sharedContext, readOffset, readSize](VkResult result) {
                 VULKAN_LOG_IF_NOT_SUCCESS(sharedContext,
                                           result,
@@ -264,11 +278,13 @@ void VulkanBuffer::internalMap(size_t readOffset, size_t readSize) {
 
 void VulkanBuffer::internalUnmap(size_t flushOffset, size_t flushSize) {
     SkASSERT(fMapPtr && this->isMappable());
+    SkASSERT(!fKeepPersistentlyMapped || fPersistentMapPtr == fMapPtr);
 
     SkASSERT(fAlloc.fSize > 0);
     SkASSERT(fAlloc.fSize >= flushOffset + flushSize);
 
     const VulkanSharedContext* sharedContext = this->vulkanSharedContext();
+    auto allocator = sharedContext->memoryAllocator();
     auto checkResult = [sharedContext, flushOffset, flushSize](VkResult result) {
         VULKAN_LOG_IF_NOT_SUCCESS(sharedContext,
                                   result,
@@ -278,10 +294,10 @@ void VulkanBuffer::internalUnmap(size_t flushOffset, size_t flushSize) {
                                   flushSize);
         return sharedContext->checkVkResult(result);
     };
-
-    auto allocator = sharedContext->memoryAllocator();
     skgpu::VulkanMemory::FlushMappedAlloc(allocator, fAlloc, flushOffset, flushSize, checkResult);
-    skgpu::VulkanMemory::UnmapAlloc(allocator, fAlloc);
+    if (!fPersistentMapPtr) {
+        skgpu::VulkanMemory::UnmapAlloc(allocator, fAlloc);
+    }
 }
 
 void VulkanBuffer::onMap() {
@@ -294,6 +310,7 @@ void VulkanBuffer::onMap() {
 void VulkanBuffer::onUnmap() {
     SkASSERT(fBuffer);
     SkASSERT(this->isMapped());
+
     this->internalUnmap(0, fBufferUsedForCPURead ? 0 : this->size());
 }
 

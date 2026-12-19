@@ -15,6 +15,7 @@
 #include "include/private/gpu/vk/SkiaVulkan.h"
 #include "src/gpu/GpuRefCnt.h"
 #include "src/gpu/ganesh/GrGpuBuffer.h"
+#include "src/partition_alloc/raw_ptr.h"
 
 #include <cstddef>
 #include <string_view>
@@ -51,6 +52,7 @@ private:
                VkBuffer buffer,
                const skgpu::VulkanAlloc& alloc,
                const GrVkDescriptorSet* uniformDescriptorSet,
+               bool keepPersistentlyMapped,
                std::string_view label);
 
     bool isVkMappable() const { return fAlloc.fFlags & skgpu::VulkanAlloc::kMappable_Flag; }
@@ -76,6 +78,11 @@ private:
     skgpu::VulkanAlloc fAlloc;
 
     gr_rp<const GrVkDescriptorSet> fUniformDescriptorSet;
+
+    // When true, keep the first MapAlloc() alive until vkRelease() so repeated map()/unmap()
+    // cycles avoid redundant allocator calls while fMapPtr continues to track logical mapped state.
+    const bool fKeepPersistentlyMapped;
+    raw_ptr<void> fPersistentMapPtr = nullptr;
 
     using INHERITED = GrGpuBuffer;
 };

@@ -29,6 +29,7 @@ public:
         // visible. Setting this flag does not guarantee that we will allocate memory that respects
         // it, but we will try to prefer memory that can respect it.
         kLazyAllocation_AllocationPropertyFlag      = 0b0010,
+        // Deprecated: Skia no longer uses this flag and manages persistent mapping itself.
         // The allocation will be mapped immediately and stay mapped until it is destroyed. This
         // flag is only valid for buffers which are host visible (i.e. must have a usage other than
         // BufferUsage::kGpuOnly).

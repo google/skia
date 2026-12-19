@@ -407,6 +407,7 @@ graphite_dawn_tests_sources = [ "$_tests/graphite/DawnBackendTextureTest.cpp" ]
 graphite_metal_tests_sources = [ "$_tests/graphite/MtlBackendTextureTest.cc" ]
 graphite_vulkan_tests_sources = [
   "$_tests/graphite/VulkanBackendTextureTest.cpp",
+  "$_tests/graphite/VulkanBufferTest.cpp",
   "$_tests/graphite/VulkanDstReadRenderpassReuseTest.cpp",
   "$_tests/graphite/VulkanOOMTest.cpp",
 ]
@@ -564,6 +565,7 @@ ganesh_tests_sources = [
   "$_tests/TransferPixelsTest.cpp",
   "$_tests/TriangulatingPathRendererTests.cpp",
   "$_tests/VkBackendSurfaceTest.cpp",
+  "$_tests/VkBufferTest.cpp",
   "$_tests/VkWrapTests.cpp",
   "$_tests/WrappedSurfaceCopyOnWriteTest.cpp",
   "$_tests/crbug_500172224.cpp",

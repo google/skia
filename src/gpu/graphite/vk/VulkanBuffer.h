@@ -13,6 +13,7 @@
 #include "include/private/SkTArray.h"
 #include "src/gpu/graphite/buffer/Buffer.h"
 #include "src/gpu/graphite/vk/VulkanSharedContext.h"
+#include "src/partition_alloc/raw_ptr.h"
 
 #include <utility>
 
@@ -52,6 +53,7 @@ private:
                  const skgpu::VulkanAlloc&,
                  VkBufferUsageFlags,
                  Protected isProtected,
+                 bool keepPersistentlyMapped,
                  std::string_view label);
 
     void onMap() override;
@@ -85,6 +87,11 @@ private:
      *    the memory may not be cached).
      */
     bool fBufferUsedForCPURead = false;
+
+    // When true, keep the first MapAlloc() alive until freeGpuData() so repeated map()/unmap()
+    // cycles avoid redundant allocator calls while fMapPtr continues to track logical mapped state.
+    const bool fKeepPersistentlyMapped;
+    raw_ptr<void> fPersistentMapPtr = nullptr;
 };
 
 } // namespace skgpu::graphite

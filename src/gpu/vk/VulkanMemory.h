@@ -20,11 +20,15 @@ namespace VulkanMemory {
     using CheckResult = bool(VkResult);
     using CheckResultRef = skia_private::FunctionRef<CheckResult>;
 
+    // Returns true when Skia should keep a mappable buffer persistently mapped until destruction
+    // for the given buffer usage and caps setting.
+    bool ShouldPersistentlyMap(skgpu::VulkanMemoryAllocator::BufferUsage,
+                               bool shouldPersistentlyMapCpuToGpu);
+
     bool AllocBufferMemory(VulkanMemoryAllocator*,
                            VkBuffer buffer,
                            skgpu::Protected isProtected,
                            skgpu::VulkanMemoryAllocator::BufferUsage,
-                           bool shouldPersistentlyMapCpuToGpu,
                            const CheckResultRef&,
                            VulkanAlloc* alloc);
 

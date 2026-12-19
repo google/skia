@@ -37,14 +37,17 @@ GrVkBuffer::GrVkBuffer(GrVkGpu* gpu,
                        VkBuffer buffer,
                        const skgpu::VulkanAlloc& alloc,
                        const GrVkDescriptorSet* uniformDescriptorSet,
+                       bool keepPersistentlyMapped,
                        std::string_view label)
         : GrGpuBuffer(gpu, sizeInBytes, bufferType, accessPattern, label)
         , fBuffer(buffer)
         , fAlloc(alloc)
-        , fUniformDescriptorSet(uniformDescriptorSet) {
+        , fUniformDescriptorSet(uniformDescriptorSet)
+        , fKeepPersistentlyMapped(keepPersistentlyMapped && this->isVkMappable()) {
     // We always require dynamic buffers to be mappable
     SkASSERT(accessPattern != kDynamic_GrAccessPattern || this->isVkMappable());
     SkASSERT(bufferType != GrGpuBufferType::kUniform || uniformDescriptorSet);
+    SkASSERT(!fKeepPersistentlyMapped || bufferType != GrGpuBufferType::kXferGpuToCpu);
     this->registerWithCache(skgpu::Budgeted::kYes);
 }
 
@@ -159,11 +162,10 @@ sk_sp<GrVkBuffer> GrVkBuffer::Make(GrVkGpu* gpu,
         return nullptr;
     }
 
-    bool shouldPersistentlyMapCpuToGpu = gpu->vkCaps().shouldPersistentlyMapCpuToGpuBuffers();
-    auto checkResult = [gpu, allocUsage, shouldPersistentlyMapCpuToGpu](VkResult result) {
+    auto checkResult = [gpu, allocUsage](VkResult result) {
         GR_VK_LOG_IF_NOT_SUCCESS(gpu, result, "skgpu::VulkanMemory::AllocBufferMemory "
-                                 "(allocUsage:%d, shouldPersistentlyMapCpuToGpu:%d)",
-                                 (int)allocUsage, (int)shouldPersistentlyMapCpuToGpu);
+                                 "(allocUsage:%d)",
+                                 (int)allocUsage);
         return gpu->checkVkResult(result);
     };
     auto allocator = gpu->memoryAllocator();
@@ -171,7 +173,6 @@ sk_sp<GrVkBuffer> GrVkBuffer::Make(GrVkGpu* gpu,
                                                 buffer,
                                                 skgpu::Protected(isProtected),
                                                 allocUsage,
-                                                shouldPersistentlyMapCpuToGpu,
                                                 checkResult,
                                                 &alloc)) {
         VK_CALL(gpu, DestroyBuffer(gpu->device(), buffer, nullptr));
@@ -200,13 +201,23 @@ sk_sp<GrVkBuffer> GrVkBuffer::Make(GrVkGpu* gpu,
         }
     }
 
+    const bool shouldPersistentlyMap = skgpu::VulkanMemory::ShouldPersistentlyMap(
+            allocUsage, gpu->vkCaps().shouldPersistentlyMapCpuToGpuBuffers());
     return sk_sp<GrVkBuffer>(new GrVkBuffer(
             gpu, size, bufferType, accessPattern, buffer, alloc, uniformDescSet,
-            /*label=*/"MakeVkBuffer"));
+            shouldPersistentlyMap, /*label=*/"MakeVkBuffer"));
 }
 
 void GrVkBuffer::vkMap(size_t readOffset, size_t readSize) {
     SkASSERT(!fMapPtr);
+    if (fPersistentMapPtr) {
+        SkASSERT(fKeepPersistentlyMapped && this->isVkMappable());
+        SkASSERT(this->intendedType() != GrGpuBufferType::kXferGpuToCpu);
+        SkASSERT(this->internalHasNoCommandBufferUsages());
+        SkASSERT(readSize == 0);
+        fMapPtr = fPersistentMapPtr.get();
+        return;
+    }
     if (this->isVkMappable()) {
         // Not every buffer will use command buffer usage refs and instead the command buffer just
         // holds normal refs. Systems higher up in Ganesh should be making sure not to reuse a
@@ -222,8 +233,12 @@ void GrVkBuffer::vkMap(size_t readOffset, size_t readSize) {
             return gpu->checkVkResult(result);
         };
         auto allocator = gpu->memoryAllocator();
-        fMapPtr = skgpu::VulkanMemory::MapAlloc(allocator, fAlloc, checkResult_mapAlloc);
-        if (fMapPtr && readSize != 0) {
+        void* mappedPtr = skgpu::VulkanMemory::MapAlloc(allocator, fAlloc, checkResult_mapAlloc);
+        fMapPtr = mappedPtr;
+        if (mappedPtr && fKeepPersistentlyMapped) {
+            fPersistentMapPtr = mappedPtr;
+        }
+        if (mappedPtr && readSize != 0) {
             auto checkResult_invalidateMapAlloc = [gpu, readOffset, readSize](VkResult result) {
                 GR_VK_LOG_IF_NOT_SUCCESS(gpu, result, "skgpu::VulkanMemory::InvalidateMappedAlloc "
                                          "(readOffset:%zu, readSize:%zu)",
@@ -243,6 +258,7 @@ void GrVkBuffer::vkMap(size_t readOffset, size_t readSize) {
 
 void GrVkBuffer::vkUnmap(size_t flushOffset, size_t flushSize) {
     SkASSERT(fMapPtr && this->isVkMappable());
+    SkASSERT(!fKeepPersistentlyMapped || fPersistentMapPtr == fMapPtr);
 
     SkASSERT(fAlloc.fSize > 0);
     SkASSERT(fAlloc.fSize >= flushOffset + flushSize);
@@ -254,9 +270,11 @@ void GrVkBuffer::vkUnmap(size_t flushOffset, size_t flushSize) {
                                  flushOffset, flushSize);
         return gpu->checkVkResult(result);
     };
-    auto allocator = this->getVkGpu()->memoryAllocator();
+    auto allocator = gpu->memoryAllocator();
     skgpu::VulkanMemory::FlushMappedAlloc(allocator, fAlloc, flushOffset, flushSize, checkResult);
-    skgpu::VulkanMemory::UnmapAlloc(allocator, fAlloc);
+    if (!fPersistentMapPtr) {
+        skgpu::VulkanMemory::UnmapAlloc(allocator, fAlloc);
+    }
 }
 
 void GrVkBuffer::copyCpuDataToGpuBuffer(const void* src, size_t offset, size_t size) {
@@ -315,9 +333,11 @@ void GrVkBuffer::vkRelease() {
         return;
     }
 
-    if (fMapPtr) {
-        this->vkUnmap(0, this->size());
+    if (fPersistentMapPtr || fMapPtr) {
+        SkASSERT(this->isVkMappable());
         fMapPtr = nullptr;
+        fPersistentMapPtr = nullptr;
+        skgpu::VulkanMemory::UnmapAlloc(this->getVkGpu()->memoryAllocator(), fAlloc);
     }
 
     fUniformDescriptorSet.reset();
