@@ -35,7 +35,9 @@
 
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <functional>
+#include <limits>
 
 static skcms_TransferFunction trfn_pq_100() {
     skcms_TransferFunction trfn;
@@ -265,6 +267,227 @@ DEF_TEST(SkColorSpaceXformSteps, r) {
                 (t& 4) ? " true" : "false",
                 (t& 8) ? " true" : "false",
                 (t&16) ? " true" : "false");
+    }
+}
+
+DEF_TEST(SkColorSpaceXformSteps_SameColorSpace, r) {
+    sk_sp<SkColorSpace> srgb = SkColorSpace::MakeSRGB();
+    sk_sp<SkColorSpace> srgbLin = SkColorSpace::MakeSRGBLinear();
+    // Use Display P3 because SkColorSpace::MakeRGB snaps near-sRGB to sk_srgb_singleton().
+    sk_sp<SkColorSpace> p3a =
+            SkColorSpace::MakeRGB(SkNamedTransferFn::kSRGB, SkNamedGamut::kDisplayP3);
+    sk_sp<SkColorSpace> p3b =
+            SkColorSpace::MakeRGB(SkNamedTransferFn::kSRGB, SkNamedGamut::kDisplayP3);
+    REPORTER_ASSERT(r, p3a && p3b && p3a.get() != p3b.get());
+
+    sk_sp<SkColorSpace> pq203 = SkColorSpace::MakeRGB(trfn_pq_203(), SkNamedGamut::kRec2020);
+    sk_sp<SkColorSpace> hlg203 = SkColorSpace::MakeRGB(trfn_hlg_203(), SkNamedGamut::kRec2020);
+
+    // Non-standard HLG gamma whose float reciprocal does not round-trip to 1.0f; same-CS
+    // should cancel consistently whether srcAT == dstAT or srcAT != dstAT.
+    skcms_TransferFunction hlg17Fn;
+    skcms_TransferFunction_makeHLG(&hlg17Fn, 203.f, 1000.f, 1.7f);
+    sk_sp<SkColorSpace> hlg17a = SkColorSpace::MakeRGB(hlg17Fn, SkNamedGamut::kRec2020);
+    sk_sp<SkColorSpace> hlg17b = SkColorSpace::MakeRGB(hlg17Fn, SkNamedGamut::kRec2020);
+    REPORTER_ASSERT(r, hlg17a && hlg17b && hlg17a.get() != hlg17b.get());
+
+    struct Pair {
+        const char* name;
+        const SkColorSpace* src;
+        const SkColorSpace* dst;
+    };
+    const std::array<Pair, 11> samePairs = {{
+            {"null->null", nullptr, nullptr},
+            {"null->srgb", nullptr, srgb.get()},
+            {"srgb->null", srgb.get(), nullptr},
+            {"srgb->srgb", srgb.get(), srgb.get()},
+            {"srgbLin->srgbLin", srgbLin.get(), srgbLin.get()},
+            {"p3a->null", p3a.get(), nullptr},
+            {"p3a->p3a", p3a.get(), p3a.get()},
+            {"p3a->p3b", p3a.get(), p3b.get()},
+            {"pq203->pq203", pq203.get(), pq203.get()},
+            {"hlg203->hlg203", hlg203.get(), hlg203.get()},
+            {"hlg17a->hlg17b", hlg17a.get(), hlg17b.get()},
+    }};
+    struct ExpectedAlpha {
+        SkAlphaType srcAT;
+        SkAlphaType dstAT;
+        bool unpremul;
+        bool premul;
+    };
+    constexpr std::array<ExpectedAlpha, 16> kTruthTable = {{
+            {kUnknown_SkAlphaType, kUnknown_SkAlphaType, false, false},
+            {kUnknown_SkAlphaType, kOpaque_SkAlphaType, false, false},
+            {kUnknown_SkAlphaType, kPremul_SkAlphaType, false, true},
+            {kUnknown_SkAlphaType, kUnpremul_SkAlphaType, false, false},
+            {kOpaque_SkAlphaType, kUnknown_SkAlphaType, false, false},
+            {kOpaque_SkAlphaType, kOpaque_SkAlphaType, false, false},
+            {kOpaque_SkAlphaType, kPremul_SkAlphaType, false, false},
+            {kOpaque_SkAlphaType, kUnpremul_SkAlphaType, false, false},
+            {kPremul_SkAlphaType, kUnknown_SkAlphaType, true, false},
+            {kPremul_SkAlphaType, kOpaque_SkAlphaType, false, false},
+            {kPremul_SkAlphaType, kPremul_SkAlphaType, false, false},
+            {kPremul_SkAlphaType, kUnpremul_SkAlphaType, true, false},
+            {kUnpremul_SkAlphaType, kUnknown_SkAlphaType, false, false},
+            {kUnpremul_SkAlphaType, kOpaque_SkAlphaType, false, false},
+            {kUnpremul_SkAlphaType, kPremul_SkAlphaType, false, true},
+            {kUnpremul_SkAlphaType, kUnpremul_SkAlphaType, false, false},
+    }};
+
+    for (const Pair& pair : samePairs) {
+        skiatest::ReporterContext ctx(r, pair.name);
+        for (const ExpectedAlpha& e : kTruthTable) {
+            SkColorSpaceXformSteps steps(pair.src, e.srcAT, pair.dst, e.dstAT);
+            REPORTER_ASSERT(r, steps.fFlags.unpremul == e.unpremul);
+            REPORTER_ASSERT(r, !steps.fFlags.linearize);
+            REPORTER_ASSERT(r, !steps.fFlags.src_ootf);
+            REPORTER_ASSERT(r, !steps.fFlags.gamut_transform);
+            REPORTER_ASSERT(r, !steps.fFlags.dst_ootf);
+            REPORTER_ASSERT(r, !steps.fFlags.encode);
+            REPORTER_ASSERT(r, steps.fFlags.premul == e.premul);
+        }
+    }
+
+    // Null src resolves to sRGB and must not short-circuit when dst differs.
+    {
+        SkColorSpaceXformSteps steps(
+                nullptr, kUnpremul_SkAlphaType, p3a.get(), kPremul_SkAlphaType);
+        REPORTER_ASSERT(r, !steps.fFlags.unpremul);
+        REPORTER_ASSERT(r, steps.fFlags.linearize);
+        REPORTER_ASSERT(r, !steps.fFlags.src_ootf);
+        REPORTER_ASSERT(r, steps.fFlags.gamut_transform);
+        REPORTER_ASSERT(r, !steps.fFlags.dst_ootf);
+        REPORTER_ASSERT(r, steps.fFlags.encode);
+        REPORTER_ASSERT(r, steps.fFlags.premul);
+    }
+    {
+        SkColorSpaceXformSteps steps(
+                nullptr, kUnpremul_SkAlphaType, srgbLin.get(), kPremul_SkAlphaType);
+        REPORTER_ASSERT(r, !steps.fFlags.unpremul);
+        REPORTER_ASSERT(r, steps.fFlags.linearize);
+        REPORTER_ASSERT(r, !steps.fFlags.src_ootf);
+        REPORTER_ASSERT(r, !steps.fFlags.gamut_transform);
+        REPORTER_ASSERT(r, !steps.fFlags.dst_ootf);
+        REPORTER_ASSERT(r, !steps.fFlags.encode);
+        REPORTER_ASSERT(r, steps.fFlags.premul);
+    }
+}
+
+DEF_TEST(SkColorSpaceXformSteps_HDRInvariants, r) {
+    sk_sp<SkColorSpace> srgbLin = SkColorSpace::MakeSRGBLinear();
+    sk_sp<SkColorSpace> pq203 = SkColorSpace::MakeRGB(trfn_pq_203(), SkNamedGamut::kRec2020);
+    sk_sp<SkColorSpace> hlg203 = SkColorSpace::MakeRGB(trfn_hlg_203(), SkNamedGamut::kRec2020);
+
+    // Cross-CS HLG with matching luminance ratio and gamma=1.7f (whose float reciprocal does not
+    // round-trip to 1.0f) should cancel both OOTFs when the core is identity.
+    {
+        skcms_TransferFunction hlg17ScaledA, hlg17ScaledB;
+        skcms_TransferFunction_makeHLG(&hlg17ScaledA, 100.f, 1000.f, 1.7f);
+        skcms_TransferFunction_makeHLG(&hlg17ScaledB, 10.f, 100.f, 1.7f);
+        sk_sp<SkColorSpace> csA = SkColorSpace::MakeRGB(hlg17ScaledA, SkNamedGamut::kRec2020);
+        sk_sp<SkColorSpace> csB = SkColorSpace::MakeRGB(hlg17ScaledB, SkNamedGamut::kRec2020);
+        SkColorSpaceXformSteps steps(
+                csA.get(), kPremul_SkAlphaType, csB.get(), kPremul_SkAlphaType);
+        REPORTER_ASSERT(r, steps.fFlags.unpremul);
+        REPORTER_ASSERT(r, steps.fFlags.linearize);
+        REPORTER_ASSERT(r, !steps.fFlags.src_ootf);
+        REPORTER_ASSERT(r, !steps.fFlags.gamut_transform);
+        REPORTER_ASSERT(r, !steps.fFlags.dst_ootf);
+        REPORTER_ASSERT(r, steps.fFlags.encode);
+        REPORTER_ASSERT(r, steps.fFlags.premul);
+    }
+
+    // Same-TF cross-gamut HLG must preserve both OOTFs with distinct primary Y vectors.
+    {
+        sk_sp<SkColorSpace> p3Hlg = SkColorSpace::MakeRGB(trfn_hlg_203(), SkNamedGamut::kDisplayP3);
+        SkColorSpaceXformSteps steps(
+                hlg203.get(), kUnpremul_SkAlphaType, p3Hlg.get(), kUnpremul_SkAlphaType);
+        REPORTER_ASSERT(r, steps.fFlags.linearize);
+        REPORTER_ASSERT(r, steps.fFlags.src_ootf);
+        REPORTER_ASSERT(r, steps.fFlags.gamut_transform);
+        REPORTER_ASSERT(r, steps.fFlags.dst_ootf);
+        REPORTER_ASSERT(r, steps.fFlags.encode);
+        REPORTER_ASSERT(r, std::memcmp(steps.fSrcOotf, steps.fDstOotf, 3 * sizeof(float)) != 0);
+    }
+
+    // Verify precomputed HLG OOTF Y coefficients match Rec2020 gamut transform across gamuts.
+    {
+        sk_sp<SkColorSpace> rec2020Lin =
+                SkColorSpace::MakeRGB(SkNamedTransferFn::kLinear, SkNamedGamut::kRec2020);
+        constexpr std::array<float, 3> kYRec2020 = {0.262700f, 0.678000f, 0.059300f};
+        const std::array<skcms_Matrix3x3, 4> gamuts = {
+                SkNamedGamut::kRec2020,
+                SkNamedGamut::kSRGB,
+                SkNamedGamut::kDisplayP3,
+                SkNamedGamut::kAdobeRGB,
+        };
+        for (const skcms_Matrix3x3& gamut : gamuts) {
+            sk_sp<SkColorSpace> hlgCS = SkColorSpace::MakeRGB(trfn_hlg_203(), gamut);
+            SkColorSpaceXformSteps steps(
+                    hlgCS.get(), kUnpremul_SkAlphaType, srgbLin.get(), kUnpremul_SkAlphaType);
+            REPORTER_ASSERT(r, steps.fFlags.src_ootf);
+
+            skcms_Matrix3x3 toRec2020;
+            hlgCS->gamutTransformTo(rec2020Lin.get(), &toRec2020);
+            for (int i = 0; i < 3; ++i) {
+                float expected = 0.f;
+                for (int j = 0; j < 3; ++j) {
+                    expected += toRec2020.vals[j][i] * kYRec2020[j];
+                }
+                REPORTER_ASSERT(r, std::abs(steps.fSrcOotf[i] - expected) < 1e-6f);
+            }
+        }
+    }
+
+    // Verify precomputed PQ/HLG inverse transfer functions match skcms_TransferFunction_invert.
+    {
+        auto checkInv = [&](const sk_sp<SkColorSpace>& hdrCS) {
+            SkColorSpaceXformSteps fromHdr(
+                    hdrCS.get(), kUnpremul_SkAlphaType, srgbLin.get(), kUnpremul_SkAlphaType);
+            SkColorSpaceXformSteps toHdr(
+                    srgbLin.get(), kUnpremul_SkAlphaType, hdrCS.get(), kUnpremul_SkAlphaType);
+            REPORTER_ASSERT(r, fromHdr.fFlags.linearize && toHdr.fFlags.encode);
+            skcms_TransferFunction expectedInv;
+            REPORTER_ASSERT(r, skcms_TransferFunction_invert(&fromHdr.fSrcTF, &expectedInv));
+            REPORTER_ASSERT(r,
+                            std::memcmp(&toHdr.fDstTFInv, &expectedInv, sizeof(expectedInv)) == 0);
+        };
+        checkInv(pq203);
+        checkInv(hlg203);
+    }
+
+    // Same-gamut HDR luminance scaling produces an exact scaled diagonal matrix.
+    {
+        sk_sp<SkColorSpace> pq100 = SkColorSpace::MakeRGB(trfn_pq_100(), SkNamedGamut::kRec2020);
+        SkColorSpaceXformSteps steps(
+                pq203.get(), kUnpremul_SkAlphaType, pq100.get(), kUnpremul_SkAlphaType);
+        REPORTER_ASSERT(r, steps.fFlags.gamut_transform);
+        const float expectedScale = 100.f / 203.f;
+        for (int c = 0; c < 3; ++c) {
+            for (int row = 0; row < 3; ++row) {
+                float expected = (c == row) ? expectedScale : 0.f;
+                REPORTER_ASSERT(r, steps.fSrcToDstMatrix[3 * c + row] == expected);
+            }
+        }
+    }
+
+    // Regression test: NaN-bearing HDR transfer functions shared across different gamuts must not
+    // trip SK_DEBUG same-TF hash-collision assertions (see chromium:1113865).
+    {
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        skcms_TransferFunction pqNanFn, hlgNanFn;
+        skcms_TransferFunction_makePQ(&pqNanFn, nan);
+        skcms_TransferFunction_makeHLG(&hlgNanFn, 203.f, 1000.f, nan);
+        sk_sp<SkColorSpace> pqNan = SkColorSpace::MakeRGB(pqNanFn, SkNamedGamut::kRec2020);
+        sk_sp<SkColorSpace> pqNanSpin = pqNan->makeColorSpin();
+        sk_sp<SkColorSpace> hlgNanRec = SkColorSpace::MakeRGB(hlgNanFn, SkNamedGamut::kRec2020);
+        sk_sp<SkColorSpace> hlgNanP3 = SkColorSpace::MakeRGB(hlgNanFn, SkNamedGamut::kDisplayP3);
+        SkColorSpaceXformSteps pqSteps(
+                pqNan.get(), kUnpremul_SkAlphaType, pqNanSpin.get(), kUnpremul_SkAlphaType);
+        SkColorSpaceXformSteps hlgSteps(
+                hlgNanRec.get(), kUnpremul_SkAlphaType, hlgNanP3.get(), kUnpremul_SkAlphaType);
+        REPORTER_ASSERT(r, pqSteps.fFlags.gamut_transform);
+        REPORTER_ASSERT(r, hlgSteps.fFlags.gamut_transform);
     }
 }
 
