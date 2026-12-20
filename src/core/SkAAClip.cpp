@@ -17,6 +17,7 @@
 #include "include/private/SkMalloc.h"
 #include "include/private/SkMath.h"
 #include "include/private/SkOnlyStackAllocatable.h"
+#include "include/private/SkTArray.h"
 #include "include/private/SkTDArray.h"
 #include "include/private/SkTo.h"
 #include "src/core/SkBlitter.h"
@@ -24,7 +25,6 @@
 #include "src/core/SkMask.h"
 #include "src/core/SkPathPriv.h"
 #include "src/core/SkScan.h"
-#include "src/partition_alloc/raw_ptr_exclusion.h"
 
 #include <algorithm>
 #include <atomic>
@@ -257,37 +257,38 @@ class SkAAClip::Builder {
 
     class Blitter;
 
+    // Packed [count, alpha] RLE pair matching RunHead::data() byte layout.
+    struct Run {
+        uint8_t fCount;
+        uint8_t fAlpha;
+    };
+    static_assert(sizeof(Run) == 2 && alignof(Run) == 1);
+
     SkIRect fBounds;
     struct Row {
         int fY;
-        int fWidth;
-        // RAW_PTR_EXCLUSION: Rows live in an SkTDArray, which never runs
-        // constructors or destructors. A raw_ptr would start uninitialized
-        // and leak its BackupRefPtr reference.
-        RAW_PTR_EXCLUSION SkTDArray<uint8_t>* fData;
+        int fOffset;  // Index into fData where this row's runs start.
     };
-    SkTDArray<Row>  fRows;
-    Row* fCurrRow;
+    // ~2.5 KiB inline (64*8 B + 1024*2 B); avoids heap allocs for typical R<=31 rounded rects.
+    static constexpr int kInlineRows = 64;
+    static constexpr int kInlineRuns = 1024;
+    skia_private::STArray<kInlineRows, Row> fRows;
+    skia_private::STArray<kInlineRuns, Run> fData;
+    int fCurrRowWidth;
     int fPrevY;
     int fWidth;
     int fMinY;
 
 public:
     Builder(const SkIRect& bounds) : fBounds(bounds) {
+        fCurrRowWidth = 0;
         fPrevY = -1;
         fWidth = bounds.width();
-        fCurrRow = nullptr;
         fMinY = bounds.fTop;
     }
 
-    ~Builder() {
-        Row* row = fRows.begin();
-        Row* stop = fRows.end();
-        while (row < stop) {
-            delete row->fData;
-            row += 1;
-        }
-    }
+    Builder(const Builder&) = delete;
+    Builder& operator=(const Builder&) = delete;
 
     bool applyClipOp(SkAAClip* target, const SkAAClip& other, SkClipOp op);
     bool blitPath(SkAAClip* target, const SkPath& path, bool doAA);
@@ -305,43 +306,38 @@ private:
         x -= fBounds.left();
         y -= fBounds.top();
 
-        Row* row = fCurrRow;
         if (y != fPrevY) {
             SkASSERT(y > fPrevY);
             fPrevY = y;
-            row = this->flushRow(true);
-            row->fY = y;
-            row->fWidth = 0;
-            SkASSERT(row->fData);
-            SkASSERT(row->fData->empty());
-            fCurrRow = row;
+            this->flushRow(true);
+            fRows.back().fY = y;
+            fCurrRowWidth = 0;
+            SkASSERT(fRows.back().fOffset == fData.size());
         }
 
-        SkASSERT(row->fWidth <= x);
-        SkASSERT(row->fWidth < fBounds.width());
+        SkASSERT(fCurrRowWidth <= x);
+        SkASSERT(fCurrRowWidth < fBounds.width());
 
-        SkTDArray<uint8_t>& data = *row->fData;
-
-        int gap = x - row->fWidth;
+        int gap = x - fCurrRowWidth;
         if (gap) {
-            AppendRun(data, 0, gap);
-            row->fWidth += gap;
-            SkASSERT(row->fWidth < fBounds.width());
+            this->appendRun(0, gap);
+            fCurrRowWidth += gap;
+            SkASSERT(fCurrRowWidth < fBounds.width());
         }
 
-        AppendRun(data, alpha, count);
-        row->fWidth += count;
-        SkASSERT(row->fWidth <= fBounds.width());
+        this->appendRun(alpha, count);
+        fCurrRowWidth += count;
+        SkASSERT(fCurrRowWidth <= fBounds.width());
     }
 
     void addColumn(int x, int y, U8CPU alpha, int height) {
         SkASSERT(fBounds.contains(x, y + height - 1));
 
         this->addRun(x, y, alpha, 1);
-        this->flushRowH(fCurrRow);
+        this->flushRowH();
         y -= fBounds.fTop;
-        SkASSERT(y == fCurrRow->fY);
-        fCurrRow->fY = y + height - 1;
+        SkASSERT(y == fRows.back().fY);
+        fRows.back().fY = y + height - 1;
     }
 
     void addRectRun(int x, int y, int width, int height) {
@@ -350,11 +346,11 @@ private:
 
         // we assum the rect must be all we'll see for these scanlines
         // so we ensure our row goes all the way to our right
-        this->flushRowH(fCurrRow);
+        this->flushRowH();
 
         y -= fBounds.fTop;
-        SkASSERT(y == fCurrRow->fY);
-        fCurrRow->fY = y + height - 1;
+        SkASSERT(y == fRows.back().fY);
+        fRows.back().fY = y + height - 1;
     }
 
     void addAntiRectRun(int x, int y, int width, int height,
@@ -386,30 +382,22 @@ private:
             this->addRun(x + width, y, rightAlpha, 1);
         }
 
-        // if we never called addRun, we might not have a fCurrRow yet
-        if (fCurrRow) {
+        // if we never called addRun, we might not have a row yet
+        if (!fRows.empty()) {
             // we assume the rect must be all we'll see for these scanlines
             // so we ensure our row goes all the way to our right
-            this->flushRowH(fCurrRow);
+            this->flushRowH();
 
             y -= fBounds.fTop;
-            SkASSERT(y == fCurrRow->fY);
-            fCurrRow->fY = y + height - 1;
+            SkASSERT(y == fRows.back().fY);
+            fRows.back().fY = y + height - 1;
         }
     }
 
     bool finish(SkAAClip* target) {
         this->flushRow(false);
 
-        const Row* row = fRows.begin();
-        const Row* stop = fRows.end();
-
-        size_t dataSize = 0;
-        while (row < stop) {
-            dataSize += row->fData->size();
-            row += 1;
-        }
-
+        const size_t dataSize = fData.size_bytes();
         if (0 == dataSize) {
             return target->setEmpty();
         }
@@ -422,22 +410,25 @@ private:
         RunHead* head = RunHead::Alloc(fRows.size(), dataSize);
         YOffset* yoffset = head->yoffsets();
         uint8_t* data = head->data();
-        uint8_t* baseData = data;
+        memcpy(data, fData.data(), dataSize);
 
-        row = fRows.begin();
+        const Row* row = fRows.begin();
+        const Row* stop = fRows.end();
         SkDEBUGCODE(int prevY = row->fY - 1;)
         while (row < stop) {
             SkASSERT(prevY < row->fY);  // must be monotonic
             SkDEBUGCODE(prevY = row->fY);
 
+            const size_t byteOffset = SkToSizeT(row->fOffset) * sizeof(Run);
             yoffset->fY = row->fY - adjustY;
-            yoffset->fOffset = SkToU32(data - baseData);
+            yoffset->fOffset = SkToU32(byteOffset);
             yoffset += 1;
 
-            size_t n = row->fData->size();
-            memcpy(data, row->fData->begin(), n);
-            SkASSERT(compute_row_length(data, fBounds.width()) == n);
-            data += n;
+#ifdef SK_DEBUG
+            const int nextOffset = (row + 1 < stop) ? (row + 1)->fOffset : fData.size();
+            const size_t n = SkToSizeT(nextOffset - row->fOffset) * sizeof(Run);
+            SkASSERT(compute_row_length(data + byteOffset, fBounds.width()) == n);
+#endif
 
             row += 1;
         }
@@ -450,17 +441,12 @@ private:
 
     void dump() {
         this->validate();
-        int y;
-        for (y = 0; y < fRows.size(); ++y) {
+        for (int y = 0; y < fRows.size(); ++y) {
             const Row& row = fRows[y];
-            SkDebugf("Y:%3d W:%3d", row.fY, row.fWidth);
-            const SkTDArray<uint8_t>& data = *row.fData;
-            int count = data.size();
-            SkASSERT(!(count & 1));
-            const uint8_t* ptr = data.begin();
-            for (int x = 0; x < count; x += 2) {
-                SkDebugf(" [%3d:%02X]", ptr[0], ptr[1]);
-                ptr += 2;
+            const int end = (y + 1 < fRows.size()) ? fRows[y + 1].fOffset : fData.size();
+            SkDebugf("Y:%3d W:%3d", row.fY, fWidth);
+            for (int x = row.fOffset; x < end; ++x) {
+                SkDebugf(" [%3d:%02X]", fData[x].fCount, fData[x].fAlpha);
             }
             SkDebugf("\n");
         }
@@ -472,17 +458,14 @@ private:
         for (int i = 0; i < fRows.size(); ++i) {
             const Row& row = fRows[i];
             SkASSERT(prevY < row.fY);
-            SkASSERT(fWidth == row.fWidth);
-            int count = row.fData->size();
-            const uint8_t* ptr = row.fData->begin();
-            SkASSERT(!(count & 1));
+            const int end = (i + 1 < fRows.size()) ? fRows[i + 1].fOffset : fData.size();
+            SkASSERT(row.fOffset <= end);
             int w = 0;
-            for (int x = 0; x < count; x += 2) {
-                int n = ptr[0];
+            for (int x = row.fOffset; x < end; ++x) {
+                int n = fData[x].fCount;
                 SkASSERT(n > 0);
                 w += n;
                 SkASSERT(w <= fWidth);
-                ptr += 2;
             }
             SkASSERT(w == fWidth);
             prevY = row.fY;
@@ -490,59 +473,50 @@ private:
 #endif
     }
 
-    void flushRowH(Row* row) {
+    void flushRowH() {
+        SkASSERT(!fRows.empty());
         // flush current row if needed
-        if (row->fWidth < fWidth) {
-            AppendRun(*row->fData, 0, fWidth - row->fWidth);
-            row->fWidth = fWidth;
+        if (fCurrRowWidth < fWidth) {
+            this->appendRun(0, fWidth - fCurrRowWidth);
+            fCurrRowWidth = fWidth;
         }
     }
 
-    Row* flushRow(bool readyForAnother) {
-        Row* next = nullptr;
+    void flushRow(bool readyForAnother) {
         int count = fRows.size();
         if (count > 0) {
-            this->flushRowH(&fRows[count - 1]);
+            this->flushRowH();
         }
         if (count > 1) {
             // are our last two runs the same?
             Row* prev = &fRows[count - 2];
             Row* curr = &fRows[count - 1];
-            SkASSERT(prev->fWidth == fWidth);
-            SkASSERT(curr->fWidth == fWidth);
-            if (*prev->fData == *curr->fData) {
+            SkASSERT(fCurrRowWidth == fWidth);
+            const int prevLen = curr->fOffset - prev->fOffset;
+            const int currLen = fData.size() - curr->fOffset;
+            if (prevLen == currLen && 0 == memcmp(fData.data() + prev->fOffset,
+                                                  fData.data() + curr->fOffset,
+                                                  SkToSizeT(prevLen) * sizeof(Run))) {
                 prev->fY = curr->fY;
+                fData.pop_back_n(currLen);
                 if (readyForAnother) {
-                    curr->fData->clear();
-                    next = curr;
-                } else {
-                    delete curr->fData;
-                    fRows.removeShuffle(count - 1);
+                    return;
                 }
-            } else {
-                if (readyForAnother) {
-                    next = fRows.append();
-                    next->fData = new SkTDArray<uint8_t>;
-                }
-            }
-        } else {
-            if (readyForAnother) {
-                next = fRows.append();
-                next->fData = new SkTDArray<uint8_t>;
+                fRows.pop_back();
+                return;
             }
         }
-        return next;
+        if (readyForAnother) {
+            fRows.push_back(Row{0, fData.size()});
+        }
     }
 
-    static void AppendRun(SkTDArray<uint8_t>& data, U8CPU alpha, int count) {
+    void appendRun(U8CPU alpha, int count) {
+        SkASSERT(count > 0);
+        const uint8_t a = SkToU8(alpha);
         do {
-            int n = count;
-            if (n > 255) {
-                n = 255;
-            }
-            uint8_t* ptr = data.append(2);
-            ptr[0] = n;
-            ptr[1] = alpha;
+            int n = std::min(count, 255);
+            fData.push_back({SkToU8(n), a});
             count -= n;
         } while (count > 0);
     }

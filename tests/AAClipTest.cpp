@@ -500,3 +500,85 @@ DEF_TEST(AAClip_setPath_TallCurveDrift_DifferenceStaysInRow, reporter) {
     REPORTER_ASSERT(reporter,
                     wide.getBounds() == SkIRect::MakeLTRB(60, 0, 400, wideBounds.fBottom));
 }
+
+// Exercise SkAAClip::Builder inline-to-heap spills (both rows and flat run storage),
+// multi-segment (>255 px) runs, and vertical row deduplication.
+DEF_TEST(AAClip_Builder_SpillAndDedup, reporter) {
+    // 1. Sawtooth with >64 unique rows and >3000 runs (crosses both inline capacities and
+    //    forces heap growth). Verify exact BW parity with SkRegion and exact AA complement.
+    SkPathBuilder saw;
+    saw.moveTo(0, 0);
+    for (int x = 0; x < 200; x += 4) {
+        saw.lineTo(x + 2.3f + (x % 17) * 0.1f, 89.7f - (x % 7) * 0.5f);
+        saw.lineTo(x + 4.1f, 0.3f);
+    }
+    saw.close();
+    const SkPath sawPath = saw.detach();
+    const SkIRect sawBounds = {0, 0, 210, 90};
+
+    {
+        SkRegion rgn;
+        rgn.setPath(sawPath, SkRegion(sawBounds));
+        SkAAClip bwClip;
+        REPORTER_ASSERT(reporter, bwClip.setPath(sawPath, sawBounds, /*doAA=*/false));
+        REPORTER_ASSERT(reporter, rgn == bwClip);
+    }
+    {
+        SkAAClip aaClip;
+        REPORTER_ASSERT(reporter, aaClip.setPath(sawPath, sawBounds, /*doAA=*/true));
+        SkAAClip inv;
+        REPORTER_ASSERT(reporter, inv.setRect(sawBounds));
+        REPORTER_ASSERT(reporter, inv.op(aaClip, SkClipOp::kDifference));
+
+        SkMaskBuilder aaMask, invMask;
+        aaClip.copyToMask(&aaMask);
+        inv.copyToMask(&invMask);
+        SkAutoMaskFreeImage freeAA(aaMask.image());
+        SkAutoMaskFreeImage freeInv(invMask.image());
+        int mismatches = 0;
+        for (int y = sawBounds.fTop; y < sawBounds.fBottom; ++y) {
+            for (int x = sawBounds.fLeft; x < sawBounds.fRight; ++x) {
+                uint8_t a = aaMask.fBounds.contains(x, y) ? *aaMask.getAddr8(x, y) : 0;
+                uint8_t b = invMask.fBounds.contains(x, y) ? *invMask.getAddr8(x, y) : 0;
+                mismatches += (a + b != 0xFF);
+            }
+        }
+        REPORTER_ASSERT(reporter, mismatches == 0, "mismatches %d", mismatches);
+    }
+
+    // 2. Wide (>255 px) rounded rect clipped tightly inside its horizontal edges, exercising
+    //    multi-segment runs and vertical row deduplication at finish().
+    const SkPath wideRRect = SkPath::RRect(SkRect::MakeXYWH(0.25f, 0.25f, 600.5f, 200.5f), 20, 20);
+    const SkIRect tightClip = {15, 0, 585, 200};
+    SkAAClip clipped;
+    REPORTER_ASSERT(reporter, clipped.setPath(wideRRect, tightClip, /*doAA=*/true));
+    REPORTER_ASSERT(reporter, clipped.getBounds() == tightClip);
+    if (clipped.getBounds() != tightClip) {
+        return;
+    }
+    SkMaskBuilder mask;
+    clipped.copyToMask(&mask);
+    SkAutoMaskFreeImage freeMask(mask.image());
+    // Row y=0 sits on the fractional top edge (y=0.25) and has partial coverage.
+    for (int x : {100, 300, 500}) {
+        uint8_t a = *mask.getAddr8(x, 0);
+        REPORTER_ASSERT(reporter, a > 0 && a < 0xFF, "y=0 x=%d alpha=%u", x, a);
+    }
+    // Rows y=1..199 are fully covered across the clipped interior (x=15..584).
+    int nonOpaque = 0;
+    for (int y = 1; y < 200; ++y) {
+        for (int x = 15; x < 585; ++x) {
+            nonOpaque += (*mask.getAddr8(x, y) != 0xFF);
+        }
+    }
+    REPORTER_ASSERT(reporter, nonOpaque == 0, "nonOpaque %d", nonOpaque);
+
+    // 3. Difference of a spilled AA clip and a superset rect that cancels out must yield empty.
+    SkAAClip circleA;
+    REPORTER_ASSERT(reporter,
+                    circleA.setPath(SkPath::Circle(100, 100, 90), {0, 0, 200, 200}, true));
+    SkAAClip superset;
+    REPORTER_ASSERT(reporter, superset.setRect({0, 0, 200, 200}));
+    REPORTER_ASSERT(reporter, !circleA.op(superset, SkClipOp::kDifference));
+    REPORTER_ASSERT(reporter, circleA.isEmpty());
+}
