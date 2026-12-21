@@ -963,7 +963,7 @@ func (b *TaskBuilder) defaultSwarmDimensions() {
 			}
 		} else if b.Os("ChromeOS") {
 			deviceOS, ok := map[string]string{
-				"Cherry":   "16002.30.0",
+				"Cherry":   "16836.33.0",
 				"Guybrush": "16002.27.0",
 				"Octopus":  "16836.33.0",
 				"Corsola":  "16200.0.0",
