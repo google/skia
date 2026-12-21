@@ -122,6 +122,153 @@ DEF_TEST(SkPDF_JpegEmbedTest, r) {
     }
 }
 
+static sk_sp<SkData> pdf_with_cropped_image(sk_sp<SkData> encoded, int inset, int drawCount = 1) {
+    sk_sp<SkImage> image = SkImages::DeferredFromEncodedData(std::move(encoded));
+    if (!image) {
+        return nullptr;
+    }
+    SkDynamicMemoryWStream pdf;
+    auto document = SkPDF::MakeDocument(&pdf, SkPDF::JPEG::MetadataWithCallbacks());
+    SkCanvas* canvas = document->beginPage(612, 792);
+    const SkRect src =
+            SkRect::MakeXYWH(inset, inset, image->width() - 2 * inset, image->height() - 2 * inset);
+    for (int i = 0; i < drawCount; ++i) {
+        canvas->drawImageRect(image,
+                              src,
+                              SkRect::MakeXYWH(50, 50 + i * 10, 400, 400),
+                              SkSamplingOptions(),
+                              nullptr,
+                              SkCanvas::kStrict_SrcRectConstraint);
+    }
+    document->endPage();
+    document->close();
+    return pdf.detachAsData();
+}
+
+static bool contains_str(SkData* data, const char* str) {
+    sk_sp<SkData> needle = SkData::MakeWithoutCopy(str, strlen(str));
+    return is_subset_of(needle.get(), data);
+}
+
+/**
+ *  When a cropped image's encoded data cannot be embedded directly (not JPEG, or a JPEG that
+ *  needs re-encoding), the small encoded size must not make the PDF backend pick the whole
+ *  original over the subset, because the original would then be re-encoded in full.
+ */
+DEF_TEST(SkPDF_CroppedNonPassthroughImageUsesSubset, r) {
+    REQUIRE_PDF_DOCUMENT(SkPDF_CroppedNonPassthroughImageUsesSubset, r);
+    const char test[] = "SkPDF_CroppedNonPassthroughImageUsesSubset";
+    struct Case {
+        const char* resource;
+        const char* originalWidth;
+        const char* subsetWidth;
+        bool requireDecode;
+    };
+    static constexpr Case kCases[] = {
+            {"images/orientation/3_420.jpg", "/Width 100", "/Width 96", true},
+            {"images/color_wheel.png", "/Width 128", "/Width 124", false},
+    };
+    for (const Case& c : kCases) {
+        sk_sp<SkData> encoded = load_resource(r, test, c.resource);
+        if (!encoded) {
+            ERRORF(r, "Could not load %s", c.resource);
+            continue;
+        }
+        if (!SkImages::DeferredFromEncodedData(encoded)) {
+            if (c.requireDecode) {
+                ERRORF(r, "Could not decode %s", c.resource);
+            }
+            continue;
+        }
+        sk_sp<SkData> pdfData = pdf_with_cropped_image(encoded, /*inset=*/2);
+        REPORTER_ASSERT(r, pdfData);
+        if (!pdfData) {
+            continue;
+        }
+        REPORTER_ASSERT(r, !contains_str(pdfData.get(), c.originalWidth));
+        REPORTER_ASSERT(r, contains_str(pdfData.get(), c.subsetWidth));
+    }
+}
+
+/**
+ *  A cropped JPEG that can be embedded directly is still used whole when it is smaller than the
+ *  subset, including when the same crop is drawn repeatedly.
+ */
+DEF_TEST(SkPDF_CroppedJpegOriginalReused, r) {
+    REQUIRE_PDF_DOCUMENT(SkPDF_CroppedJpegOriginalReused, r);
+    sk_sp<SkData> jpegData =
+            load_resource(r, "SkPDF_CroppedJpegOriginalReused", "images/mandrill_512_q075.jpg");
+    if (!jpegData) {
+        REPORTER_ASSERT(r, false, "Could not load mandrill_512_q075.jpg");
+        return;
+    }
+
+    sk_sp<SkData> pdfData = pdf_with_cropped_image(jpegData, /*inset=*/32, /*drawCount=*/3);
+    REPORTER_ASSERT(r, pdfData);
+    if (!pdfData) {
+        return;
+    }
+    REPORTER_ASSERT(r, is_subset_of(jpegData.get(), pdfData.get()));
+    REPORTER_ASSERT(r, !contains_str(pdfData.get(), "/Width 448"));
+}
+
+/**
+ *  Once an image (passthrough JPEG or non-passthrough raster/PNG) has been embedded whole, later
+ *  crops of it reuse that object instead of adding a duplicate subset, even when the subset alone
+ *  would be smaller.
+ */
+DEF_TEST(SkPDF_CroppedImageReusesEmbeddedOriginal, r) {
+    REQUIRE_PDF_DOCUMENT(SkPDF_CroppedImageReusesEmbeddedOriginal, r);
+    const char test[] = "SkPDF_CroppedImageReusesEmbeddedOriginal";
+    struct Case {
+        const char* resource;
+        const char* originalWidth;
+        bool expectJpegPassthrough;
+        bool requireDecode;
+    };
+    static constexpr Case kCases[] = {
+            {"images/mandrill_512_q075.jpg", "/Width 512", true, true},
+            {"images/color_wheel.png", "/Width 128", false, false},
+    };
+    for (const Case& c : kCases) {
+        sk_sp<SkData> encoded = load_resource(r, test, c.resource);
+        if (!encoded) {
+            ERRORF(r, "Could not load %s", c.resource);
+            continue;
+        }
+        sk_sp<SkImage> image = SkImages::DeferredFromEncodedData(encoded);
+        if (!image) {
+            if (c.requireDecode) {
+                ERRORF(r, "Could not decode %s", c.resource);
+            }
+            continue;
+        }
+
+        SkDynamicMemoryWStream pdf;
+        auto document = SkPDF::MakeDocument(&pdf, SkPDF::JPEG::MetadataWithCallbacks());
+        SkCanvas* canvas = document->beginPage(612, 792);
+        canvas->drawImage(image, 0, 0);
+        canvas->drawImageRect(image,
+                              SkRect::MakeXYWH(16, 16, 16, 16),
+                              SkRect::MakeXYWH(0, 520, 64, 64),
+                              SkSamplingOptions(),
+                              nullptr,
+                              SkCanvas::kStrict_SrcRectConstraint);
+        document->endPage();
+        document->close();
+        sk_sp<SkData> pdfData = pdf.detachAsData();
+        REPORTER_ASSERT(r, pdfData);
+        if (!pdfData) {
+            continue;
+        }
+        if (c.expectJpegPassthrough) {
+            REPORTER_ASSERT(r, is_subset_of(encoded.get(), pdfData.get()));
+        }
+        REPORTER_ASSERT(r, contains_str(pdfData.get(), c.originalWidth));
+        REPORTER_ASSERT(r, !contains_str(pdfData.get(), "/Width 16"));
+    }
+}
+
 struct SkJFIFInfo {
     SkISize fSize;
     enum Type {

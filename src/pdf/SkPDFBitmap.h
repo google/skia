@@ -27,6 +27,12 @@ SkPDFIndirectReference SkPDFSerializeImage(const SkImage* img,
 
 size_t SkPDFSerializeImageSize(const SkImage* img, SkPDFDocument* doc, int encodingQuality);
 
+/**
+ * Returns the size of the image's encoded data if it can be embedded without re-encoding
+ * (currently only JPEG passthrough), otherwise 0.
+ */
+size_t SkPDFSerializeImagePassthroughSize(const SkImage* img, SkPDFDocument* doc);
+
 struct SkPDFIccProfileKey {
     sk_sp<const SkData> fData;
     int fChannels;

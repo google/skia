@@ -1816,12 +1816,21 @@ void SkPDFDevice::internalDrawImageRect(SkKeyedImage imageSubset,
     }
 
     bool useCroppedOriginal = false;
-    if (didSubset && canUseOriginal) {
-        size_t originalSize = SkPDFSerializeImageSize(
-            originalImage.image().get(), fDocument, fDocument->metadata().fEncodingQuality);
-        size_t subsetSize = SkPDFSerializeImageSize(
-            imageSubset.image().get(), fDocument, fDocument->metadata().fEncodingQuality);
-        if (originalSize <= subsetSize) {
+    // Reuse the original when it is already embedded in the document (zero extra bytes), or when
+    // it can be embedded via JPEG passthrough at no greater size than the re-encoded subset. If
+    // the subset is already in the document it costs nothing more.
+    if (didSubset && canUseOriginal && !fDocument->fPDFBitmapMap.find(imageSubset.key())) {
+        bool useOriginal = fDocument->fPDFBitmapMap.find(originalImage.key()) != nullptr;
+        if (!useOriginal) {
+            const size_t originalSize =
+                    SkPDFSerializeImagePassthroughSize(originalImage.image().get(), fDocument);
+            useOriginal = originalSize &&
+                          originalSize <= SkPDFSerializeImageSize(
+                                                  imageSubset.image().get(),
+                                                  fDocument,
+                                                  fDocument->metadata().fEncodingQuality);
+        }
+        if (useOriginal) {
             matrix = originalTransform;
             imageSubset = originalImage;
             useCroppedOriginal = true;

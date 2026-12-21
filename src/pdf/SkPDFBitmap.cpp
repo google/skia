@@ -289,10 +289,6 @@ size_t do_jpeg(sk_sp<const SkData> data,
                SkPDFDocument* doc,
                SkISize size,
                SkPDFIndirectReference ref) {
-    if (!ref) {
-        return data->size();
-    }
-
     SkPDF::DecodeJpegCallback decodeJPEG = doc->metadata().jpegDecoder;
     if (!decodeJPEG) {
         return 0;
@@ -313,6 +309,11 @@ size_t do_jpeg(sk_sp<const SkData> data,
             || !goodColorType
             || kTopLeft_SkEncodedOrigin != exifOrientation) {
         return 0;
+    }
+
+    if (!ref) {
+        // Size-only query: the data has been validated, so it would be embedded as-is.
+        return data->size();
     }
 
     int channels = yuv ? 3 : 1;
@@ -402,6 +403,19 @@ size_t serialize_image(const SkImage* img,
 
 size_t SkPDFSerializeImageSize(const SkImage* img, SkPDFDocument* doc, int encodingQuality) {
     return serialize_image(img, encodingQuality, doc, SkPDFIndirectReference());
+}
+
+size_t SkPDFSerializeImagePassthroughSize(const SkImage* img, SkPDFDocument* doc) {
+    SkASSERT(img);
+    SkASSERT(doc);
+    if (sk_sp<const SkData> data = img->refEncodedData()) {
+        return do_jpeg(std::move(data),
+                       img->colorSpace(),
+                       doc,
+                       img->dimensions(),
+                       SkPDFIndirectReference());
+    }
+    return 0;
 }
 
 SkPDFIndirectReference SkPDFSerializeImage(const SkImage* img,
