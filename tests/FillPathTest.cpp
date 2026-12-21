@@ -5,7 +5,10 @@
  * found in the LICENSE file.
  */
 
+#include "include/core/SkBitmap.h"
+#include "include/core/SkCanvas.h"
 #include "include/core/SkColor.h"
+#include "include/core/SkPaint.h"
 #include "include/core/SkPathBuilder.h"
 #include "include/core/SkPathTypes.h"
 #include "include/core/SkRect.h"
@@ -137,4 +140,58 @@ DEF_TEST(FillPath_CurveDrift_SpansStayInsideRectClip, reporter) {
     for (const DriftCase& c : kConvexDriftCases) {
         check_spans_inside_clip(reporter, c, SkResolveConvexity::kYes);
     }
+}
+
+// Exercises shallow-slope trapezoids spanning kQuickLen (127) boundaries on both real and additive
+// blitter paths, as well as the small <= 32x32 MaskAdditiveBlitter path.
+DEF_TEST(AAAFillPath_EdgeCases, reporter) {
+    SkBitmap bm;
+    bm.allocN32Pixels(260, 40);
+    SkCanvas canvas(bm);
+    SkPaint paint;
+    paint.setAntiAlias(true);
+    paint.setColor(SK_ColorBLACK);
+
+    // Shallow slopes crossing kQuickLen = 31 and 127 boundaries (both convex and concave).
+    for (float w : {30.0f, 31.0f, 32.0f, 126.0f, 127.0f, 128.0f, 240.0f}) {
+        const int midX = 4 + static_cast<int>(w * 0.5f);
+
+        bm.eraseColor(0);
+        SkPath shallowTri = SkPathBuilder()
+                                    .moveTo(4.25f, 10.3f)
+                                    .lineTo(4.25f + w, 11.1f)
+                                    .lineTo(4.25f + w * 0.5f, 20.7f)
+                                    .close()
+                                    .detach();
+        canvas.drawPath(shallowTri, paint);
+        REPORTER_ASSERT(reporter, SkColorGetA(bm.getColor(midX, 14)) == 0xFF);
+        REPORTER_ASSERT(reporter, SkColorGetA(bm.getColor(0, 0)) == 0);
+
+        // Concave notch with the same shallow top edge (exercises noRealBlitter=true path).
+        bm.eraseColor(0);
+        SkPath shallowConcave = SkPathBuilder()
+                                        .moveTo(4.25f, 10.3f)
+                                        .lineTo(4.25f + w, 11.1f)
+                                        .lineTo(4.25f + w * 0.7f, 20.7f)
+                                        .lineTo(4.25f + w * 0.5f, 14.2f)
+                                        .lineTo(4.25f + w * 0.3f, 20.7f)
+                                        .close()
+                                        .detach();
+        canvas.drawPath(shallowConcave, paint);
+        REPORTER_ASSERT(reporter, SkColorGetA(bm.getColor(midX, 12)) == 0xFF);
+        REPORTER_ASSERT(reporter, SkColorGetA(bm.getColor(midX, 18)) == 0);
+    }
+
+    // Small <= 32x32 mask path transitioning from fractional top row through full rows.
+    bm.eraseColor(0);
+    SkPath smallMask = SkPathBuilder()
+                               .moveTo(10.25f, 10.3f)
+                               .lineTo(25.75f, 10.3f)
+                               .lineTo(29.4f, 26.8f)
+                               .lineTo(12.1f, 26.8f)
+                               .close()
+                               .detach();
+    canvas.drawPath(smallMask, paint);
+    REPORTER_ASSERT(reporter, SkColorGetA(bm.getColor(19, 18)) == 0xFF);
+    REPORTER_ASSERT(reporter, SkColorGetA(bm.getColor(0, 0)) == 0);
 }

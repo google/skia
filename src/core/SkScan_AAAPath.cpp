@@ -16,6 +16,7 @@
 #include "include/private/SkMath.h"
 #include "include/private/SkOnlyStackAllocatable.h"
 #include "include/private/SkSafe32.h"
+#include "include/private/SkTemplates.h"
 #include "include/private/SkTo.h"
 #include "src/core/SkAlphaRuns.h"
 #include "src/core/SkAnalyticEdge.h"
@@ -102,9 +103,11 @@ class AdditiveBlitter : public SkBlitter {
 public:
     SK_ONLY_STACK_ALLOCATABLE;
 
+    explicit AdditiveBlitter(SkBlitter* realBlitter) : fRealBlitter(realBlitter) {}
+
     ~AdditiveBlitter() override {}
 
-    virtual SkBlitter* getRealBlitter(bool forceRealBlitter = false) = 0;
+    SkBlitter* getRealBlitter() const { return fRealBlitter; }
 
     virtual void blitAntiH(int x, int y, const SkAlpha antialias[], int len) = 0;
     virtual void blitAntiH(int x, int y, SkAlpha alpha)                = 0;
@@ -136,23 +139,23 @@ public:
     // Flush the additive alpha cache if floor(y) and floor(nextY) is different
     // (i.e., we'll start working on a new pixel row).
     virtual void flush_if_y_changed(SkFixed y, SkFixed nextY) = 0;
+
+protected:
+    // Acts as its own real blitter.
+    AdditiveBlitter() : fRealBlitter(this) {}
+
+private:
+    SkBlitter* const fRealBlitter;
 };
 
 // We need this mask blitter because it significantly accelerates small path filling.
 class MaskAdditiveBlitter : public AdditiveBlitter {
 public:
-    MaskAdditiveBlitter(SkBlitter*     realBlitter,
+    MaskAdditiveBlitter(SkBlitter* destBlitter,
                         const SkIRect& ir,
                         const SkIRect& clipBounds,
-                        bool           isInverse);
-    ~MaskAdditiveBlitter() override { fRealBlitter->blitMask(fMask, fClipRect); }
-
-    // Most of the time, we still consider this mask blitter as the real blitter
-    // so we can accelerate blitRect and others. But sometimes we want to return
-    // the absolute real blitter (e.g., when we fall back to the old code path).
-    SkBlitter* getRealBlitter(bool forceRealBlitter) override {
-        return forceRealBlitter ? fRealBlitter : this;
-    }
+                        bool isInverse);
+    ~MaskAdditiveBlitter() override { fDestBlitter->blitMask(fMask, fClipRect); }
 
     // Virtual function is slow. So don't use this. Directly add alpha to the mask instead.
     void blitAntiH(int x, int y, const SkAlpha antialias[], int len) override;
@@ -198,7 +201,7 @@ private:
     static const int kMAX_WIDTH   = 32;
     static const int kMAX_STORAGE = 1024;
 
-    SkBlitter* fRealBlitter;
+    SkBlitter* fDestBlitter;
     SkMaskBuilder fMask;
     SkIRect    fClipRect;
     // we add 2 because we can write 1 extra byte at either end due to precision error
@@ -208,15 +211,15 @@ private:
     int      fY;
 };
 
-MaskAdditiveBlitter::MaskAdditiveBlitter(SkBlitter*     realBlitter,
+MaskAdditiveBlitter::MaskAdditiveBlitter(SkBlitter* destBlitter,
                                          const SkIRect& ir,
                                          const SkIRect& clipBounds,
-                                         bool           isInverse)
-    : fRealBlitter(realBlitter)
-    , fMask((uint8_t*)fStorage + 1, ir, ir.width(), SkMask::kA8_Format)
-    , fRow(nullptr)
-    , fY(ir.fTop - 1)
-    {
+                                         bool isInverse)
+        : AdditiveBlitter()
+        , fDestBlitter(destBlitter)
+        , fMask(reinterpret_cast<uint8_t*>(fStorage) + 1, ir, ir.width(), SkMask::kA8_Format)
+        , fRow(nullptr)
+        , fY(ir.fTop - 1) {
     SkASSERT(CanHandleRect(ir));
     SkASSERT(!isInverse);
 
@@ -291,8 +294,6 @@ public:
 
     ~RunBasedAdditiveBlitter() override { this->flush(); }
 
-    SkBlitter* getRealBlitter(bool forceRealBlitter) override { return fRealBlitter; }
-
     void blitAntiH(int x, int y, const SkAlpha antialias[], int len) override;
     void blitAntiH(int x, int y, SkAlpha alpha) override;
     void blitAntiH(int x, int y, int width, SkAlpha alpha) override;
@@ -306,8 +307,6 @@ public:
     }
 
 protected:
-    SkBlitter* fRealBlitter;
-
     int fCurrY;  // Current y coordinate.
     int fWidth;  // Widest row of region to be blitted
     int fLeft;   // Leftmost x coordinate in any row
@@ -353,7 +352,7 @@ protected:
             }
             if (!fRuns.empty()) {
                 // SkDEBUGCODE(fRuns.dump();)
-                fRealBlitter->blitAntiH(fLeft, fCurrY, fRuns.fAlpha, fRuns.fRuns);
+                this->getRealBlitter()->blitAntiH(fLeft, fCurrY, fRuns.fAlpha, fRuns.fRuns);
                 this->advanceRuns();
                 fOffsetX = 0;
             }
@@ -369,12 +368,11 @@ protected:
     }
 };
 
-RunBasedAdditiveBlitter::RunBasedAdditiveBlitter(SkBlitter*     realBlitter,
+RunBasedAdditiveBlitter::RunBasedAdditiveBlitter(SkBlitter* realBlitter,
                                                  const SkIRect& ir,
                                                  const SkIRect& clipBounds,
-                                                 bool           isInverse) {
-    fRealBlitter = realBlitter;
-
+                                                 bool isInverse)
+        : AdditiveBlitter(realBlitter) {
     SkIRect sectBounds;
     if (isInverse) {
         // We use the clip bounds instead of the ir, since we may be asked to
@@ -613,57 +611,59 @@ static SkFixed approximate_intersection(SkFixed l1, SkFixed r1, SkFixed l2, SkFi
     return (std::max(l1, l2) + std::min(r1, r2)) / 2;
 }
 
-// Here we always send in l < SK_Fixed1, and the first alpha we want to compute is alphas[0]
-static void compute_alpha_above_line(SkAlpha* alphas,
-                                     SkFixed  l,
-                                     SkFixed  r,
-                                     SkFixed  dY,
-                                     SkAlpha  fullAlpha) {
+static void subtract_alpha(SkAlpha* alpha, SkAlpha delta) {
+    *alpha = (*alpha > delta) ? (*alpha - delta) : 0;
+}
+
+// Here we always send in l < SK_Fixed1, and the first alpha we want to update is alphas[0].
+// Masking with & 0xFF preserves the modulo-256 truncation of the fixed-point alpha approximations
+// (matching partial_triangle_to_alpha above).
+static void subtract_alpha_above_line(
+        SkAlpha* alphas, SkFixed l, SkFixed r, SkFixed dY, SkAlpha fullAlpha) {
     SkASSERT(l <= r);
     SkASSERT(l >> 16 == 0);
     int R = SkFixedCeilToInt(r);
     if (R == 0) {
         return;
     } else if (R == 1) {
-        alphas[0] = get_partial_alpha(((R << 17) - l - r) >> 9, fullAlpha);
+        subtract_alpha(&alphas[0], get_partial_alpha(((R << 17) - l - r) >> 9, fullAlpha));
     } else {
-        SkFixed first   = SK_Fixed1 - l;        // horizontal edge length of the left-most triangle
-        SkFixed last    = r - ((R - 1) << 16);  // horizontal edge length of the right-most triangle
+        SkFixed first = SK_Fixed1 - l;       // horizontal edge length of the left-most triangle
+        SkFixed last = r - ((R - 1) << 16);  // horizontal edge length of the right-most triangle
         SkFixed firstH  = SkFixedMul(first, dY);  // vertical edge of the left-most triangle
-        alphas[0]       = SkFixedMul(first, firstH) >> 9;  // triangle alpha
-        SkFixed alpha16 = Sk32_sat_add(firstH, dY >> 1);                // rectangle plus triangle
+        subtract_alpha(&alphas[0], SkToU8((SkFixedMul(first, firstH) >> 9) & 0xFF));
+        SkFixed alpha16 = Sk32_sat_add(firstH, dY >> 1);  // rectangle plus triangle
         for (int i = 1; i < R - 1; ++i) {
-            alphas[i] = alpha16 >> 8;
+            subtract_alpha(&alphas[i], SkToU8((alpha16 >> 8) & 0xFF));
             alpha16 = Sk32_sat_add(alpha16, dY);
         }
-        alphas[R - 1] = fullAlpha - partial_triangle_to_alpha(last, dY);
+        subtract_alpha(&alphas[R - 1],
+                       SkToU8((fullAlpha - partial_triangle_to_alpha(last, dY)) & 0xFF));
     }
 }
 
-// Here we always send in l < SK_Fixed1, and the first alpha we want to compute is alphas[0]
-static void compute_alpha_below_line(SkAlpha* alphas,
-                                     SkFixed  l,
-                                     SkFixed  r,
-                                     SkFixed  dY,
-                                     SkAlpha  fullAlpha) {
+// Here we always send in l < SK_Fixed1, and the first alpha we want to update is alphas[0]
+static void subtract_alpha_below_line(
+        SkAlpha* alphas, SkFixed l, SkFixed r, SkFixed dY, SkAlpha fullAlpha) {
     SkASSERT(l <= r);
     SkASSERT(l >> 16 == 0);
     int R = SkFixedCeilToInt(r);
     if (R == 0) {
         return;
     } else if (R == 1) {
-        alphas[0] = get_partial_alpha(trapezoid_to_alpha(l, r), fullAlpha);
+        subtract_alpha(&alphas[0], get_partial_alpha(trapezoid_to_alpha(l, r), fullAlpha));
     } else {
         SkFixed first   = SK_Fixed1 - l;        // horizontal edge length of the left-most triangle
         SkFixed last    = r - ((R - 1) << 16);  // horizontal edge length of the right-most triangle
-        SkFixed lastH   = SkFixedMul(last, dY);          // vertical edge of the right-most triangle
-        alphas[R - 1]   = SkFixedMul(last, lastH) >> 9;  // triangle alpha
-        SkFixed alpha16 = Sk32_sat_add(lastH, dY >> 1);             // rectangle plus triangle
+        SkFixed lastH = SkFixedMul(last, dY);   // vertical edge of the right-most triangle
+        subtract_alpha(&alphas[R - 1], SkToU8((SkFixedMul(last, lastH) >> 9) & 0xFF));
+        SkFixed alpha16 = Sk32_sat_add(lastH, dY >> 1);  // rectangle plus triangle
         for (int i = R - 2; i > 0; i--) {
-            alphas[i] = (alpha16 >> 8) & 0xFF;
+            subtract_alpha(&alphas[i], SkToU8((alpha16 >> 8) & 0xFF));
             alpha16 = Sk32_sat_add(alpha16, dY);
         }
-        alphas[0] = fullAlpha - partial_triangle_to_alpha(first, dY);
+        subtract_alpha(&alphas[0],
+                       SkToU8((fullAlpha - partial_triangle_to_alpha(first, dY)) & 0xFF));
     }
 }
 
@@ -744,6 +744,7 @@ static void blit_aaa_trapezoid_row(AdditiveBlitter* blitter,
                                    bool             noRealBlitter) {
     int L = SkFixedFloorToInt(ul), R = SkFixedCeilToInt(lr);
     int len = R - L;
+    SkASSERT(len > 0);
 
     if (len == 1) {
         SkAlpha alpha = trapezoid_to_alpha(ur - ul, lr - ll);
@@ -751,24 +752,10 @@ static void blit_aaa_trapezoid_row(AdditiveBlitter* blitter,
         return;
     }
 
-    const int kQuickLen = 31;
-    alignas(2) char quickMemory[(sizeof(SkAlpha) * 2 + sizeof(int16_t)) * (kQuickLen + 1)];
-    SkAlpha*  alphas;
-
-    if (len <= kQuickLen) {
-        alphas = (SkAlpha*)quickMemory;
-    } else {
-        alphas = new SkAlpha[(len + 1) * (sizeof(SkAlpha) * 2 + sizeof(int16_t))];
-    }
-
-    SkAlpha* tempAlphas = alphas + len + 1;
-    int16_t* runs       = (int16_t*)(alphas + (len + 1) * 2);
-
-    for (int i = 0; i < len; ++i) {
-        runs[i]   = 1;
-        alphas[i] = fullAlpha;
-    }
-    runs[len] = 0;
+    constexpr int kQuickLen = 127;
+    skia_private::AutoSTMalloc<kQuickLen, SkAlpha> alphasStorage(len);
+    SkAlpha* alphas = alphasStorage.get();
+    memset(alphas, fullAlpha, len);
 
     int uL = SkFixedFloorToInt(ul);
     int lL = SkFixedCeilToInt(ll);
@@ -777,56 +764,43 @@ static void blit_aaa_trapezoid_row(AdditiveBlitter* blitter,
         SkFixed second = ll - ul - first;
         SkAlpha a1     = fullAlpha - partial_triangle_to_alpha(first, lDY);
         SkAlpha a2     = partial_triangle_to_alpha(second, lDY);
-        alphas[0]      = alphas[0] > a1 ? alphas[0] - a1 : 0;
-        alphas[1]      = alphas[1] > a2 ? alphas[1] - a2 : 0;
-    } else {
-        compute_alpha_below_line(
-                tempAlphas + uL - L, ul - SkIntToFixed(uL), ll - SkIntToFixed(uL), lDY, fullAlpha);
-        for (int i = uL; i < lL; ++i) {
-            if (alphas[i - L] > tempAlphas[i - L]) {
-                alphas[i - L] -= tempAlphas[i - L];
-            } else {
-                alphas[i - L] = 0;
-            }
-        }
+        subtract_alpha(&alphas[0], a1);
+        subtract_alpha(&alphas[1], a2);
+    } else if (uL < lL) {
+        subtract_alpha_below_line(
+                alphas + uL - L, ul - SkIntToFixed(uL), ll - SkIntToFixed(uL), lDY, fullAlpha);
     }
 
     int uR = SkFixedFloorToInt(ur);
     int lR = SkFixedCeilToInt(lr);
     if (uR + 2 == lR) {  // We only need to compute two triangles, accelerate this special case
-        SkFixed first   = SkIntToFixed(uR) + SK_Fixed1 - ur;
-        SkFixed second  = lr - ur - first;
-        SkAlpha a1      = partial_triangle_to_alpha(first, rDY);
-        SkAlpha a2      = fullAlpha - partial_triangle_to_alpha(second, rDY);
-        alphas[len - 2] = alphas[len - 2] > a1 ? alphas[len - 2] - a1 : 0;
-        alphas[len - 1] = alphas[len - 1] > a2 ? alphas[len - 1] - a2 : 0;
-    } else {
-        compute_alpha_above_line(
-                tempAlphas + uR - L, ur - SkIntToFixed(uR), lr - SkIntToFixed(uR), rDY, fullAlpha);
-        for (int i = uR; i < lR; ++i) {
-            if (alphas[i - L] > tempAlphas[i - L]) {
-                alphas[i - L] -= tempAlphas[i - L];
-            } else {
-                alphas[i - L] = 0;
-            }
-        }
+        SkFixed first = SkIntToFixed(uR) + SK_Fixed1 - ur;
+        SkFixed second = lr - ur - first;
+        SkAlpha a1 = partial_triangle_to_alpha(first, rDY);
+        SkAlpha a2 = fullAlpha - partial_triangle_to_alpha(second, rDY);
+        subtract_alpha(&alphas[len - 2], a1);
+        subtract_alpha(&alphas[len - 1], a2);
+    } else if (uR < lR) {
+        subtract_alpha_above_line(
+                alphas + uR - L, ur - SkIntToFixed(uR), lr - SkIntToFixed(uR), rDY, fullAlpha);
     }
 
     if (maskRow) {
         for (int i = 0; i < len; ++i) {
             safely_add_alpha(&maskRow[L + i], alphas[i]);
         }
-    } else {
-        if (fullAlpha == 0xFF && !noRealBlitter) {
-            // Real blitter is faster than RunBasedAdditiveBlitter
-            blitter->getRealBlitter()->blitAntiH(L, y, alphas, runs);
-        } else {
-            blitter->blitAntiH(L, y, alphas, len);
+    } else if (fullAlpha == 0xFF && !noRealBlitter) {
+        // Real blitter is faster than RunBasedAdditiveBlitter.
+        // +1 for run terminator.
+        skia_private::AutoSTMalloc<kQuickLen + 1, int16_t> runsStorage(len + 1);
+        int16_t* runs = runsStorage.get();
+        for (int i = 0; i < len; ++i) {
+            runs[i] = 1;
         }
-    }
-
-    if (len > kQuickLen) {
-        delete[] alphas;
+        runs[len] = 0;
+        blitter->getRealBlitter()->blitAntiH(L, y, alphas, runs);
+    } else {
+        blitter->blitAntiH(L, y, alphas, len);
     }
 }
 
