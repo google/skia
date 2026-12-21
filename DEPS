@@ -73,7 +73,7 @@ deps = {
   # vulkan-deps is a meta-repo containing several interdependent Khronos Vulkan repositories.
   # When the vulkan-deps revision is updated, those repos (spirv-headers, spirv-tools, vulkan-*)
   # should be updated as well.
-  "third_party/externals/vulkan-deps"            : "https://chromium.googlesource.com/vulkan-deps@0371c014431df0efa30043aa993f4f66add4fab9",
+  "third_party/externals/vulkan-deps"            : "https://chromium.googlesource.com/vulkan-deps@fb63f66428db38210ea18d0742385bc630d3bc5c",
   "third_party/externals/spirv-headers"          : "https://chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Headers@ce4f29cd5a7b810166292fcf2bb0f7fb9918c60e",
   "third_party/externals/spirv-tools"            : "https://chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Tools@97524272e2ed43bb8787f09c3101ea05f981f067",
   "third_party/externals/vello"                  : "https://skia.googlesource.com/external/github.com/linebender/vello.git@3ee3bea02164c5a816fe6c16ef4e3a810edb7620",
