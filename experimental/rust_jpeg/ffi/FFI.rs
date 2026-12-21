@@ -178,6 +178,7 @@ mod ffi {
         fn supports_streaming_full_decode(self: &Reader) -> bool;
         fn supports_streaming_incremental_decode(self: &Reader) -> bool;
         fn supports_direct_packed_output(self: &Reader) -> bool;
+        fn estimated_working_memory_bytes(self: &Reader) -> u64;
         fn full_image_buffer_capacity_for_testing(self: &Reader) -> u64;
         fn reset_decode_state(self: &mut Reader);
 
@@ -620,6 +621,7 @@ pub struct Reader {
     output_format: PackedOutputFormat,
     supports_streaming_full_decode: bool,
     single_scan: bool,
+    working_memory_bytes: u64,
     image_data: Vec<u8>,
     image_data_loaded: bool,
     /// Append-only stable output prefix. May be less than height for truncated images.
@@ -677,6 +679,64 @@ fn decoded_row_slice(
     image_data.get(start..end)
 }
 
+fn estimate_working_memory_bytes(
+    width: u32,
+    height: u32,
+    mcu_width: u32,
+    mcu_height: u32,
+    component_count: u32,
+    planes: &[RawPlaneInfo; 4],
+    is_progressive: bool,
+    single_scan: bool,
+) -> u64 {
+    let strip_bytes_per_col: u64 = if component_count == 1 { 8 } else { 34 };
+    let mut total = u64::from(width).saturating_mul(strip_bytes_per_col);
+    if !is_progressive && single_scan {
+        return total;
+    }
+
+    // Progressive scans hold full-frame i16 DCT blocks; multi-scan sequential
+    // JPEGs hold full-frame i32 DCT blocks in zune-jpeg.
+    let block_bytes: u64 = 64 * if is_progressive { 2 } else { 4 };
+    let count = (component_count as usize).min(planes.len());
+    if count <= 1 {
+        let blocks = u64::from(width.div_ceil(8))
+            .checked_mul(u64::from(height.div_ceil(8)))
+            .and_then(|v| v.checked_mul(block_bytes));
+        return match blocks {
+            Some(bytes) => total.saturating_add(bytes),
+            None => u64::MAX,
+        };
+    }
+
+    let is_interleaved = mcu_width > 8 || mcu_height > 8;
+    let mcu_x = u64::from(if is_interleaved {
+        width.div_ceil(mcu_width)
+    } else {
+        width.div_ceil(8)
+    });
+    let mcu_y = u64::from(if is_interleaved {
+        height.div_ceil(mcu_height)
+    } else {
+        height.div_ceil(8)
+    });
+    let Some(mcus) = mcu_x.checked_mul(mcu_y) else {
+        return u64::MAX;
+    };
+
+    for plane in &planes[..count] {
+        let comp_bytes = mcus
+            .checked_mul(u64::from(plane.horizontal_sampling_factor))
+            .and_then(|v| v.checked_mul(u64::from(plane.vertical_sampling_factor)))
+            .and_then(|v| v.checked_mul(block_bytes));
+        match comp_bytes {
+            Some(bytes) => total = total.saturating_add(bytes),
+            None => return u64::MAX,
+        }
+    }
+    total
+}
+
 fn validate_stream_length(stream_length: u64) -> DecodingResult {
     match usize::try_from(stream_length) {
         Ok(capacity) if capacity <= MAX_DECODE_IMAGE_BYTES => DecodingResult::Success,
@@ -707,6 +767,7 @@ impl Reader {
             output_format: PackedOutputFormat::Source,
             supports_streaming_full_decode: false,
             single_scan: false,
+            working_memory_bytes: 0,
             image_data: Vec::new(),
             image_data_loaded: false,
             valid_rows: 0,
@@ -944,6 +1005,9 @@ impl Reader {
             return DecodingResult::MemoryError;
         }
 
+        let is_progressive = decoder
+            .info()
+            .is_some_and(|info| info.sof.is_progressive());
         // A single scan's SOS has 8 + 2 * components bytes including its marker.
         // Match zune's header cursor as well, so scanner disagreements stay buffered.
         let header_end = decoder.inner_reader().position().ok();
@@ -953,6 +1017,16 @@ impl Reader {
                 && header_end
                     == Some(u64::from(segment.offset) + 8 + 2 * u64::from(raw_component_count))
         });
+        self.working_memory_bytes = estimate_working_memory_bytes(
+            width,
+            height,
+            self.mcu_width,
+            self.mcu_height,
+            raw_component_count,
+            &raw_plane_info,
+            is_progressive,
+            self.single_scan,
+        );
         self.width = width;
         self.height = height;
         self.color = color;
@@ -1378,6 +1452,10 @@ impl Reader {
 
     pub fn supports_direct_packed_output(&self) -> bool {
         matches!(self.orig_color_space, ZuneColorSpace::YCbCr)
+    }
+
+    pub fn estimated_working_memory_bytes(&self) -> u64 {
+        self.working_memory_bytes
     }
 
     pub fn full_image_buffer_capacity_for_testing(&self) -> u64 {
@@ -3167,5 +3245,43 @@ mod tests {
             assert!(matches!(reader.set_output_scale(2), DecodingResult::Success));
             assert!(matches!(reader.read_image_data(), DecodingResult::Success));
         }
+    }
+
+    #[test]
+    fn test_estimate_working_memory_bytes() {
+        let mut planes_420 = [RawPlaneInfo::default(); 4];
+        planes_420[0] = RawPlaneInfo {
+            horizontal_sampling_factor: 2,
+            vertical_sampling_factor: 2,
+            ..Default::default()
+        };
+        planes_420[1] = RawPlaneInfo {
+            horizontal_sampling_factor: 1,
+            vertical_sampling_factor: 1,
+            ..Default::default()
+        };
+        planes_420[2] = planes_420[1];
+
+        // Single-scan sequential only allocates MCU-row strip buffers.
+        assert_eq!(
+            estimate_working_memory_bytes(128, 128, 16, 16, 3, &planes_420, false, true),
+            128 * 34
+        );
+        assert_eq!(
+            estimate_working_memory_bytes(128, 128, 8, 8, 1, &planes_420, false, true),
+            128 * 8
+        );
+
+        // Progressive 4:2:0 2000x1500: strip + 6 blocks/MCU * 64 * 2 bytes.
+        assert_eq!(
+            estimate_working_memory_bytes(2000, 1500, 16, 16, 3, &planes_420, true, false),
+            2000 * 34 + (125 * 94) * (4 + 1 + 1) * 64 * 2
+        );
+
+        // Multi-scan sequential holds i32 (4-byte) coefficients per DCT block.
+        assert_eq!(
+            estimate_working_memory_bytes(64, 64, 16, 16, 3, &planes_420, false, false),
+            64 * 34 + (4 * 4) * (4 + 1 + 1) * 64 * 4
+        );
     }
 }

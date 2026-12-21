@@ -76,6 +76,9 @@ private:
     bool supportsStreamingFullDecodeForTesting() const {
         return fReader->supports_streaming_full_decode();
     }
+    uint64_t estimatedWorkingMemoryBytesForTesting() const {
+        return fReader->estimated_working_memory_bytes();
+    }
     uint64_t fullImageBufferCapacityForTesting() const {
         return fReader->full_image_buffer_capacity_for_testing();
     }
@@ -108,6 +111,9 @@ private:
     bool onSkipScanlines(int countLines) override;
 
     // Helper methods
+    bool allocateDecodeBudget(const SkImageInfo& dstInfo,
+                              bool bufferedFrame,
+                              bool usesScanlineBuffer);
     Result performFullDecode(const SkImageInfo& dstInfo,
                              void* dst,
                              size_t dstRowStride,

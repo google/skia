@@ -108,6 +108,9 @@ public:
     static bool SupportsStreamingFullDecode(const SkJpegRustCodec& codec) {
         return codec.supportsStreamingFullDecodeForTesting();
     }
+    static uint64_t EstimatedWorkingMemoryBytes(const SkJpegRustCodec& codec) {
+        return codec.estimatedWorkingMemoryBytesForTesting();
+    }
     static uint64_t FullImageBufferCapacity(const SkJpegRustCodec& codec) {
         return codec.fullImageBufferCapacityForTesting();
     }
@@ -3390,11 +3393,71 @@ DEF_TEST(RustJpegCodec_ScaledScanlineSkipAndBudget, r) {
             }
         }
         assert_row_padding_untouched(r, actual, info, stride);
+        const auto& rustCodec = static_cast<const SkJpegRustCodec&>(*codec);
+        const size_t workingBytes =
+                SkJpegRustCodecTestPriv::EstimatedWorkingMemoryBytes(rustCodec);
+        const size_t frameBytes = static_cast<size_t>(info.width()) * info.height() * 3;
+        const size_t scanlineBytes =
+                static_cast<size_t>(std::min(info.height(), 36)) * info.width() * 3;
         SkCodec::Options options;
-        options.fMaxDecodeMemory = info.width() * info.height() * 3 - 1;
+        options.fMaxDecodeMemory = workingBytes + frameBytes + scanlineBytes - 1;
         REPORTER_ASSERT(r, codec->startScanlineDecode(info, &options) == SkCodec::kOutOfMemory);
         ++options.fMaxDecodeMemory;
         REPORTER_ASSERT_SUCCESSFUL_CODEC_RESULT(r, codec->startScanlineDecode(info, &options));
+    }
+}
+
+DEF_TEST(RustJpegCodec_DecodeMemoryBudget, r) {
+    struct TestCase {
+        const char* path;
+        size_t oomBudget;
+        size_t okBudget;
+    };
+    static constexpr TestCase kCases[] = {
+            // 4:2:0 progressive (2000x1500): ~9.1 MB coeff + 9.0 MB packed frame.
+            {"images/crbug999986.jpeg", 8 * 1024 * 1024, 20 * 1024 * 1024},
+            // 4:4:4 progressive (512x512): ~1.6 MB coeff + 0.77 MB packed frame.
+            {"images/brickwork-texture.jpg", 1200 * 1024, 3 * 1024 * 1024},
+            // Grayscale progressive (128x128): ~34 KB coeff + 16 KB packed frame.
+            {"images/grayscale.jpg", 20 * 1024, 80 * 1024},
+            // Baseline single-scan (128x128): ~4.4 KB strip (+ optional scanline batch).
+            {"images/color_wheel.jpg", 64, 32 * 1024},
+    };
+    for (const auto& tc : kCases) {
+        skiatest::ReporterContext context(r, tc.path);
+        sk_sp<SkData> data = GetResourceAsData(tc.path);
+        REPORTER_ASSERT(r, data);
+        if (!data) {
+            continue;
+        }
+        auto codec = decode_rust_jpeg_data(data);
+        REPORTER_ASSERT(r, codec);
+        if (!codec) {
+            continue;
+        }
+        const SkImageInfo info = codec->getInfo().makeColorType(kN32_SkColorType);
+        std::vector<uint8_t> pixels(info.computeMinByteSize());
+
+        SkCodec::Options opts;
+        opts.fMaxDecodeMemory = tc.oomBudget;
+        REPORTER_ASSERT(r,
+                        codec->getPixels(info, pixels.data(), info.minRowBytes(), &opts) ==
+                                SkCodec::kOutOfMemory);
+        REPORTER_ASSERT(r,
+                        codec->startIncrementalDecode(
+                                info, pixels.data(), info.minRowBytes(), &opts) ==
+                                SkCodec::kOutOfMemory);
+        REPORTER_ASSERT(r, codec->startScanlineDecode(info, &opts) == SkCodec::kOutOfMemory);
+
+        opts.fMaxDecodeMemory = tc.okBudget;
+        REPORTER_ASSERT_SUCCESSFUL_CODEC_RESULT(
+                r, codec->getPixels(info, pixels.data(), info.minRowBytes(), &opts));
+        REPORTER_ASSERT_SUCCESSFUL_CODEC_RESULT(
+                r,
+                codec->startIncrementalDecode(info, pixels.data(), info.minRowBytes(), &opts));
+        REPORTER_ASSERT_SUCCESSFUL_CODEC_RESULT(r, codec->incrementalDecode());
+        REPORTER_ASSERT_SUCCESSFUL_CODEC_RESULT(r, codec->startScanlineDecode(info, &opts));
+        REPORTER_ASSERT(r, codec->getScanlines(pixels.data(), 1, info.minRowBytes()) == 1);
     }
 }
 

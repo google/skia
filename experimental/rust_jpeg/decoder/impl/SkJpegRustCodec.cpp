@@ -718,6 +718,29 @@ void SkJpegRustCodec::swizzleRow(const uint8_t* srcRow, void* dstRow) {
     }
 }
 
+bool SkJpegRustCodec::allocateDecodeBudget(const SkImageInfo& dstInfo,
+                                           bool bufferedFrame,
+                                           bool usesScanlineBuffer) {
+    SkSafeMath safe;
+    size_t total = safe.castTo<size_t>(fReader->estimated_working_memory_bytes());
+    if (bufferedFrame) {
+        const size_t frameBytes = safe.mul(fReader->row_bytes(), fReader->output_height());
+        total = safe.add(total, frameBytes);
+    }
+    if (usesScanlineBuffer) {
+        const size_t batchRows =
+                static_cast<size_t>(std::min(dstInfo.height(), kMaxScanlineBatchRows));
+        const size_t scanlineBytes = safe.mul(fReader->row_bytes(), batchRows);
+        total = safe.add(total, scanlineBytes);
+    }
+    if (this->xformOnDecode()) {
+        const size_t xformBytes =
+                safe.mul(safe.castTo<size_t>(dstInfo.width()), sizeof(uint32_t));
+        total = safe.add(total, xformBytes);
+    }
+    return safe.ok() && this->allocateFromBudget(total);
+}
+
 SkCodec::Result SkJpegRustCodec::onGetPixels(const SkImageInfo& info,
                                              void* dst,
                                              size_t dstRowStride,
@@ -730,6 +753,12 @@ SkCodec::Result SkJpegRustCodec::onGetPixels(const SkImageInfo& info,
         return result;
     }
     fDirectPackedOutput = this->shouldUseDirectPackedOutput(info, options);
+    const bool streaming = fReader->supports_streaming_full_decode();
+    if (!this->allocateDecodeBudget(info,
+                                    /*bufferedFrame=*/!streaming,
+                                    /*usesScanlineBuffer=*/streaming && !fDirectPackedOutput)) {
+        return kOutOfMemory;
+    }
 
     result = fDirectPackedOutput ? kSuccess : this->initializeSwizzler(info, options);
     if (result != kSuccess) {
@@ -862,6 +891,11 @@ SkCodec::Result SkJpegRustCodec::onStartIncrementalDecode(const SkImageInfo& dst
     const bool useScanlines = dstInfo.colorType() == kN32_SkColorType &&
                               fReader->supports_streaming_incremental_decode();
     fDirectPackedOutput = useScanlines && this->shouldUseDirectPackedOutput(dstInfo, options);
+    if (!this->allocateDecodeBudget(dstInfo,
+                                    /*bufferedFrame=*/!useScanlines,
+                                    /*usesScanlineBuffer=*/useScanlines && !fDirectPackedOutput)) {
+        return kOutOfMemory;
+    }
     result = fDirectPackedOutput ? kSuccess : this->initializeSwizzler(dstInfo, options);
     if (result != kSuccess) {
         return result;
@@ -1012,15 +1046,14 @@ SkCodec::Result SkJpegRustCodec::onStartScanlineDecode(const SkImageInfo& dstInf
     if (result != kSuccess) {
         return result;
     }
-    if (dstInfo.dimensions() != this->dimensions()) {
-        SkSafeMath safe;
-        const size_t frameBytes = safe.mul(fReader->row_bytes(), fReader->output_height());
-        if (!safe.ok() || !this->allocateFromBudget(frameBytes)) {
-            return kOutOfMemory;
-        }
-    }
     fSwizzleRowCount = 0;
     fDirectPackedOutput = this->shouldUseDirectPackedOutput(dstInfo, options);
+    const bool scaled = dstInfo.dimensions() != this->dimensions();
+    if (!this->allocateDecodeBudget(dstInfo,
+                                    /*bufferedFrame=*/scaled,
+                                    /*usesScanlineBuffer=*/!fDirectPackedOutput)) {
+        return kOutOfMemory;
+    }
     result = fDirectPackedOutput ? kSuccess : this->initializeSwizzler(dstInfo, options);
     if (result != kSuccess) {
         return result;
