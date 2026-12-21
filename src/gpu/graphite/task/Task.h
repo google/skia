@@ -13,6 +13,7 @@
 #include "include/core/SkRefCnt.h"
 #include "include/private/SkLog.h"
 #include "include/private/SkOnlyStackAllocatable.h"
+#include "src/core/SkTHash.h"
 #include "src/gpu/Token.h"
 #include "src/gpu/graphite/DebugUtils.h"
 #include "src/gpu/graphite/RuntimeEffectDictionary.h"
@@ -65,12 +66,19 @@ public:
     // Returns true on success; false on failure.
     virtual Status addCommands(Context*, CommandBuffer*, ReplayTargetData) = 0;
 
+    // Set of composite tasks (e.g. DrawTask) already visited by a TaskList::visitProxies() call
+    // that runs before prepareResources() has removed duplicate task references. Leaf tasks are
+    // never inserted, so flat task lists neither hash nor allocate.
+    using VisitedTasks = skia_private::THashSet<const Task*>;
+
     // Visit all pipelines or proxies until `visitor` returns false to end early. By default assume
     // the task uses none. Because these are functions are virtual, they cannot be templated.
     //
     // WARNING: These visit functions will visit all tasks and their children, including revisiting
     // anything that was added multiple times. Ideally the task graph should be visited after
     // prepareResources() has been called because that will clean out cycles and re-references.
+    // Callers that must traverse proxies before prepareResources() can pass a VisitedTasks set to
+    // TaskList::visitProxies() to skip already-visited composite tasks.
     virtual bool visitPipelines(const std::function<bool(const GraphicsPipeline*)>& visitor) {
         return true;
     }
@@ -94,6 +102,19 @@ public:
 
     virtual const char* getTaskName() const { return "Base Task (unknown type)"; }
 #endif
+
+private:
+    friend class TaskList;
+
+    // Called by TaskList::visitProxies() when a visited set is provided to deduplicate shared
+    // composite tasks (e.g. DrawTask) before prepareResources(). Distinctly named from
+    // visitProxies() so leaf subclasses overriding the 2-arg form do not hit GCC
+    // -Woverloaded-virtual or C++ name hiding.
+    virtual bool onVisitProxies(const std::function<bool(const TextureProxy*)>& visitor,
+                                bool readsOnly,
+                                VisitedTasks&) {
+        return this->visitProxies(visitor, readsOnly);
+    }
 };
 
 } // namespace skgpu::graphite

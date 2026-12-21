@@ -143,15 +143,22 @@ bool DrawContext::readsTexture(const TextureProxy* texture) const {
     if (fPendingDraws->samplesTexture(texture)) {
         return true;
     }
+    if (!fCurrentDrawTask->hasTasks()) {
+        return false;
+    }
 
-    // visitProxies() before calling prepareResources() can revisit tasks in the general case
-    // (e.g. processing everything in the root task list). In this case, the only tasks being
-    // visited are pending tasks so their graph complexity should be minimal.
-    bool notFound = fCurrentDrawTask->visitProxies(
-        [texture](const TextureProxy* other) {
-            // Return true to continue visiting, i.e. when we haven't found `texture` yet.
-            return texture != other;
-        }, /*readsOnly=*/true);
+    // visitProxies() before calling prepareResources() can revisit shared DrawTasks exponentially
+    // in diamond DAGs (e.g. finalized scratch devices sampled by several draws or layers), so
+    // track visited child DrawTasks for this query. The root is uniquely owned and never shared,
+    // so walk its children directly instead of inserting it into `visited`.
+    Task::VisitedTasks visited;
+    bool notFound = fCurrentDrawTask->fChildTasks.visitProxies(
+            [texture](const TextureProxy* other) {
+                // Return true to continue visiting, i.e. when we haven't found `texture` yet.
+                return texture != other;
+            },
+            /*readsOnly=*/true,
+            &visited);
 
     return !notFound; // double negation means its found in a pending child task
 }

@@ -12,16 +12,34 @@
 #include "include/core/SkImageInfo.h"
 #include "include/core/SkPaint.h"
 #include "include/core/SkRect.h"
+#include "include/core/SkRefCnt.h"
 #include "include/core/SkSurface.h"
+#include "include/core/SkSurfaceProps.h"
 #include "include/effects/SkBlurMaskFilter.h"
 #include "include/effects/SkImageFilters.h"
+#include "include/gpu/GpuTypes.h"
 #include "include/gpu/graphite/Context.h"
 #include "include/gpu/graphite/Recorder.h"
 #include "include/gpu/graphite/Recording.h"
 #include "include/gpu/graphite/Surface.h"
+#include "src/gpu/SkBackingFit.h"
+#include "src/gpu/graphite/Caps.h"
+#include "src/gpu/graphite/Device.h"
+#include "src/gpu/graphite/Image_Graphite.h"
+#include "src/gpu/graphite/RecorderPriv.h"
+#include "src/gpu/graphite/ResourceTypes.h"
+#include "src/gpu/graphite/Surface_Graphite.h"
+#include "src/gpu/graphite/TextureProxy.h"
+#include "src/gpu/graphite/draw/DrawContext.h"
+#include "src/gpu/graphite/task/CopyTask.h"
+#include "src/gpu/graphite/task/DrawTask.h"
+#include "src/gpu/graphite/task/Task.h"
 #include "tests/Test.h"
 
-#include "src/gpu/graphite/Surface_Graphite.h"
+#include <functional>
+#include <memory>
+#include <string_view>
+#include <utility>
 
 using namespace skgpu::graphite;
 
@@ -627,4 +645,193 @@ DEF_GRAPHITE_TEST_FOR_RENDERING_CONTEXTS(NotifyInUseTestAbandonedOpenLayerDoesNo
 
     REPORTER_ASSERT(reporter, snap_and_insert(context, env.fRecorder.get()));
     assert_pixel_color(reporter, activeSurface.get(), 48, 48, SK_ColorGREEN);
+}
+
+namespace {
+
+class CountingProxyTask final : public Task {
+public:
+    CountingProxyTask(sk_sp<TextureProxy> proxy, int* count, bool* lastReadsOnly = nullptr)
+            : fProxy(std::move(proxy)), fCount(count), fLastReadsOnly(lastReadsOnly) {}
+
+    Status prepareResources(ResourceProvider*,
+                            ScratchResourceManager*,
+                            sk_sp<const RuntimeEffectDictionary>) override {
+        return Status::kSuccess;
+    }
+
+    Status addCommands(Context*, CommandBuffer*, ReplayTargetData) override {
+        return Status::kSuccess;
+    }
+
+    bool visitProxies(const std::function<bool(const TextureProxy*)>& visitor,
+                      bool readsOnly) override {
+        ++(*fCount);
+        if (fLastReadsOnly) {
+            *fLastReadsOnly = readsOnly;
+        }
+        return visitor(fProxy.get());
+    }
+
+private:
+    sk_sp<TextureProxy> fProxy;
+    int* fCount;
+    bool* fLastReadsOnly;
+};
+
+sk_sp<TextureProxy> make_test_scratch_proxy(Recorder* recorder, std::string_view label) {
+    const Caps* caps = recorder->priv().caps();
+    TextureInfo texInfo =
+            caps->getDefaultSampledTextureInfo(kRGBA_8888_SkColorType,
+                                               skgpu::Mipmapped::kNo,
+                                               skgpu::Protected(caps->protectedSupport()),
+                                               skgpu::Renderable::kYes);
+    return TextureProxy::Make(caps,
+                              recorder->priv().resourceProvider(),
+                              {16, 16},
+                              texInfo,
+                              skgpu::Budgeted::kYes,
+                              label);
+}
+
+sk_sp<DrawContext> make_test_draw_context(const Recorder* recorder, sk_sp<TextureProxy> target) {
+    SkColorInfo colorInfo{kRGBA_8888_SkColorType, kPremul_SkAlphaType, nullptr};
+    return DrawContext::Make(
+            recorder->priv().caps(), std::move(target), {16, 16}, colorInfo, {}, false);
+}
+
+sk_sp<Task> wrap_in_draw_task(Recorder* recorder, const sk_sp<Task>& child, int repeats) {
+    sk_sp<DrawContext> dc =
+            make_test_draw_context(recorder, make_test_scratch_proxy(recorder, "DiamondNode"));
+    for (int i = 0; i < repeats; ++i) {
+        dc->recordDependency(child);
+    }
+    return dc->snapDrawTask();
+}
+
+}  // namespace
+
+// Regression test for b/590567951: DrawContext::readsTexture() must visit each shared DrawTask at
+// most once rather than traversing diamond DAGs exponentially before prepareResources().
+DEF_GRAPHITE_TEST_FOR_ALL_CONTEXTS(DrawContextReadsTextureDiamondDag,
+                                   reporter,
+                                   context,
+                                   CtsEnforcement::kNextRelease) {
+    std::unique_ptr<Recorder> recorder = context->makeRecorder();
+    sk_sp<TextureProxy> leafProxy = make_test_scratch_proxy(recorder.get(), "Leaf");
+    sk_sp<TextureProxy> afterProxy = make_test_scratch_proxy(recorder.get(), "After");
+    sk_sp<TextureProxy> copySrcProxy = make_test_scratch_proxy(recorder.get(), "CopySrc");
+    sk_sp<TextureProxy> dstProxy = make_test_scratch_proxy(recorder.get(), "Dst");
+    sk_sp<DrawContext> rootDC =
+            make_test_draw_context(recorder.get(), make_test_scratch_proxy(recorder.get(), "Root"));
+
+    // Empty DrawContext returns false immediately.
+    REPORTER_ASSERT(reporter, !rootDC->readsTexture(dstProxy.get()));
+
+    // Depth-20 binary diamond (2^20 = 1,048,576 paths without memoization).
+    int leafVisits = 0;
+    bool lastReadsOnly = false;
+    sk_sp<Task> diamond =
+            wrap_in_draw_task(recorder.get(),
+                              sk_make_sp<CountingProxyTask>(leafProxy, &leafVisits, &lastReadsOnly),
+                              /*repeats=*/1);
+    for (int d = 0; d < 20; ++d) {
+        diamond = wrap_in_draw_task(recorder.get(), diamond, /*repeats=*/2);
+    }
+    rootDC->recordDependency(diamond);
+    rootDC->recordDependency(
+            sk_make_sp<DrawTask>(make_test_scratch_proxy(recorder.get(), "EmptyChild")));
+    rootDC->recordDependency(CopyTextureToTextureTask::Make(
+            copySrcProxy, SkIRect::MakeWH(16, 16), dstProxy, {0, 0}));
+
+    int afterVisits = 0;
+    rootDC->recordDependency(wrap_in_draw_task(
+            recorder.get(), sk_make_sp<CountingProxyTask>(afterProxy, &afterVisits), 1));
+
+    // Miss (and CopyTask dst ignored under readsOnly=true): each shared DrawTask visited once.
+    REPORTER_ASSERT(reporter, !rootDC->readsTexture(dstProxy.get()));
+    REPORTER_ASSERT(reporter, leafVisits == 1);
+    REPORTER_ASSERT(reporter, afterVisits == 1);
+    REPORTER_ASSERT(reporter, lastReadsOnly);
+
+    // Positive match on CopyTask src and trailing sibling after the diamond.
+    leafVisits = afterVisits = 0;
+    REPORTER_ASSERT(reporter, rootDC->readsTexture(copySrcProxy.get()));
+    REPORTER_ASSERT(reporter, leafVisits == 1);
+    REPORTER_ASSERT(reporter, afterVisits == 0);
+
+    leafVisits = afterVisits = 0;
+    REPORTER_ASSERT(reporter, rootDC->readsTexture(afterProxy.get()));
+    REPORTER_ASSERT(reporter, leafVisits == 1);
+    REPORTER_ASSERT(reporter, afterVisits == 1);
+
+    // Match inside the diamond stops early before visiting trailing siblings.
+    leafVisits = afterVisits = 0;
+    REPORTER_ASSERT(reporter, rootDC->readsTexture(leafProxy.get()));
+    REPORTER_ASSERT(reporter, leafVisits == 1);
+    REPORTER_ASSERT(reporter, afterVisits == 0);
+}
+
+// End-to-end check that Device::hasPendingReads() detects and flushes a transitive dependency
+// behind a depth-10 diamond of finalized scratch surfaces.
+DEF_GRAPHITE_TEST_FOR_RENDERING_CONTEXTS(NotifyInUseTestScratchDiamond,
+                                         reporter,
+                                         context,
+                                         CtsEnforcement::kNextRelease) {
+    if (context->supportsProtectedContent()) {
+        return;
+    }
+
+    std::unique_ptr<Recorder> recorder = context->makeRecorder();
+    SkImageInfo info = SkImageInfo::Make(16, 16, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
+    auto makeSurface = [&](std::string_view label, skgpu::Budgeted budgeted) {
+        return Surface::Make(recorder.get(),
+                             info,
+                             label,
+                             budgeted,
+                             skgpu::Mipmapped::kNo,
+                             SkBackingFit::kExact,
+                             nullptr);
+    };
+
+    sk_sp<Surface> source = makeSurface("Source", skgpu::Budgeted::kNo);
+    const TextureProxy* sourceProxy = source->target().proxy();
+    source->getCanvas()->clear(SkColors::kBlue);
+
+    // Build a depth-10 diamond of finalized scratch surfaces plus a sibling reading `source`.
+    sk_sp<Surface> s0 = makeSurface("Scratch0", skgpu::Budgeted::kYes);
+    s0->getCanvas()->clear(SkColors::kRed);
+    sk_sp<Image> img = s0->asImage();
+    s0.reset();
+    for (int i = 0; i < 10; ++i) {
+        sk_sp<Surface> si = makeSurface("ScratchStep", skgpu::Budgeted::kYes);
+        si->getCanvas()->drawImage(img, 0, 0);
+        si->getCanvas()->drawImage(img, 1, 0);
+        img = si->asImage();
+        si.reset();
+    }
+    sk_sp<Surface> reader = makeSurface("Reader", skgpu::Budgeted::kYes);
+    reader->getCanvas()->drawImage(source->asImage(), 0, 0);
+    sk_sp<Image> readerImg = reader->asImage();
+    reader.reset();
+
+    sk_sp<Device> consumerDevice = Device::Make(recorder.get(),
+                                                info,
+                                                skgpu::Budgeted::kNo,
+                                                skgpu::Mipmapped::kNo,
+                                                SkBackingFit::kExact,
+                                                SkSurfaceProps{},
+                                                LoadOp::kClear,
+                                                "Consumer");
+    sk_sp<Surface> consumer = sk_make_sp<Surface>(consumerDevice);
+    consumer->getCanvas()->drawImage(img, 0, 0);
+    consumer->getCanvas()->drawImage(readerImg, 0, 0);
+
+    REPORTER_ASSERT(reporter, consumerDevice->hasPendingReads(sourceProxy));
+    source->getCanvas()->clear(SkColors::kGreen);
+    source.reset();
+    REPORTER_ASSERT(reporter, !consumerDevice->hasPendingReads(sourceProxy));
+
+    REPORTER_ASSERT(reporter, snap_and_insert(context, recorder.get()));
+    assert_pixel_color(reporter, consumer.get(), 8, 8, SK_ColorBLUE);
 }

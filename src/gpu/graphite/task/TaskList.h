@@ -47,7 +47,11 @@ public:
 
     bool visitPipelines(const std::function<bool(const GraphicsPipeline*)>& visitor);
 
-    bool visitProxies(const std::function<bool(const TextureProxy*)>& visitor, bool readsOnly);
+    // If `visited` is non-null, skips already-visited composite child tasks (e.g. DrawTask) to
+    // avoid exponential revisits when traversing an unprepared task graph.
+    bool visitProxies(const std::function<bool(const TextureProxy*)>& visitor,
+                      bool readsOnly,
+                      Task::VisitedTasks* visited = nullptr);
 
     SK_DUMP_TASKS_CODE(
             void visit(const std::function<void(const Task* task, bool isLast)>& visitor) const;)

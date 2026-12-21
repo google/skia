@@ -57,4 +57,16 @@ Task::Status DrawTask::addCommands(Context* ctx,
     return fChildTasks.addCommands(ctx, commandBuffer, replayTarget);
 }
 
+bool DrawTask::onVisitProxies(const std::function<bool(const TextureProxy*)>& visitor,
+                              bool readsOnly,
+                              VisitedTasks& visited) {
+    if (!fChildTasks.hasTasks() || visited.contains(this)) {
+        // Either nothing to visit, or this task's subgraph was already fully visited without
+        // `visitor` stopping early, so visiting it again cannot change the result.
+        return true;
+    }
+    visited.add(this);
+    return fChildTasks.visitProxies(visitor, readsOnly, &visited);
+}
+
 } // namespace skgpu::graphite

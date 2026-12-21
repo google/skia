@@ -75,10 +75,19 @@ bool TaskList::visitPipelines(const std::function<bool(const GraphicsPipeline*)>
 }
 
 bool TaskList::visitProxies(const std::function<bool(const TextureProxy*)>& visitor,
-                            bool readsOnly) {
-    Status status = this->visitTasks([&](const sk_sp<Task>& task) {
-        return task->visitProxies(visitor, readsOnly) ? Status::kSuccess : Status::kFail;
-    });
+                            bool readsOnly,
+                            Task::VisitedTasks* visited) {
+    Status status;
+    if (visited) {
+        status = this->visitTasks([&](const sk_sp<Task>& task) {
+            return task->onVisitProxies(visitor, readsOnly, *visited) ? Status::kSuccess
+                                                                      : Status::kFail;
+        });
+    } else {
+        status = this->visitTasks([&](const sk_sp<Task>& task) {
+            return task->visitProxies(visitor, readsOnly) ? Status::kSuccess : Status::kFail;
+        });
+    }
     // Map back to simple bool (treat kDiscard as true too, no pipelines to visit means all
     // pipelines were visited).
     return status != Status::kFail;
