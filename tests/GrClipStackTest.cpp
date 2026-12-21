@@ -1918,7 +1918,11 @@ DEF_TEST(ClipStack_PreApply, r) {
     cs.save();
     cs.clipRect(SkMatrix::I(), fracRect, GrAA::kNo, SkClipOp::kIntersect);
     result = cs.preApply(SkRect::Make(kDeviceBounds), GrAA::kNo);
+#if defined(SK_GANESH_LEGACY_FRACTIONAL_NONAA_CLIP_RECT)
+    const SkRect expectedFracRect = fracRect;
+#else
     const SkRect expectedFracRect = {10.f, 10.f, 40.f, 12.f};
+#endif
     REPORTER_ASSERT(r,
                     result.fEffect == GrClip::Effect::kClipped && result.fAA == GrAA::kNo &&
                             result.fIsRRect &&
@@ -2429,6 +2433,7 @@ DEF_GANESH_TEST_FOR_RENDERING_CONTEXTS(ClipStack_MixedAA, r, ctxInfo,
 #endif
 }
 
+#if !defined(SK_GANESH_LEGACY_FRACTIONAL_NONAA_CLIP_RECT)
 // Verifies that draws clipped by both a stencil-masked concave path and a fractional non-AA
 // clipRect (or subpixel AA bloat) do not sample stale stencil clip bits outside scissorBounds.
 // Addresses crbug.com/586384038.
@@ -2590,3 +2595,4 @@ DEF_GANESH_TEST_FOR_RENDERING_CONTEXTS(ClipStack_StencilMaskScissor,
         }
     }
 }
+#endif
