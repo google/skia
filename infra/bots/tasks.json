@@ -1351,287 +1351,344 @@
     "Perf-Android-Clang-AndroidOne-GPU-Mali400MP2-arm-Release-All-Android": {
       "tasks": [
         "Perf-Android-Clang-AndroidOne-GPU-Mali400MP2-arm-Release-All-Android"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-AndroidOne-GPU-Mali400MP2-arm-Release-All-Android_SkottieTracing": {
       "tasks": [
         "Perf-Android-Clang-AndroidOne-GPU-Mali400MP2-arm-Release-All-Android_SkottieTracing"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-GalaxyS24-GPU-Adreno750-arm64-Release-All-Android": {
       "tasks": [
         "Perf-Android-Clang-GalaxyS24-GPU-Adreno750-arm64-Release-All-Android"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-GalaxyS24-GPU-Adreno750-arm64-Release-All-Android_Vulkan": {
       "tasks": [
         "Perf-Android-Clang-GalaxyS24-GPU-Adreno750-arm64-Release-All-Android_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-GalaxyS25Plus-GPU-Adreno830-arm64-Release-All-Android": {
       "tasks": [
         "Perf-Android-Clang-GalaxyS25Plus-GPU-Adreno830-arm64-Release-All-Android"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-GalaxyS25Plus-GPU-Adreno830-arm64-Release-All-Android_Vulkan": {
       "tasks": [
         "Perf-Android-Clang-GalaxyS25Plus-GPU-Adreno830-arm64-Release-All-Android_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-GalaxyS7_G930FD-GPU-MaliT880-arm64-Release-All-Android": {
       "tasks": [
         "Perf-Android-Clang-GalaxyS7_G930FD-GPU-MaliT880-arm64-Release-All-Android"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-JioNext-CPU-SnapdragonQM215-arm-Release-All-Android": {
       "tasks": [
         "Perf-Android-Clang-JioNext-CPU-SnapdragonQM215-arm-Release-All-Android"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Mokey-CPU-Cortex-arm64-Release-All-Android": {
       "tasks": [
         "Perf-Android-Clang-Mokey-CPU-Cortex-arm64-Release-All-Android"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Mokey-GPU-MaliG52-arm64-Release-All-Android": {
       "tasks": [
         "Perf-Android-Clang-Mokey-GPU-MaliG52-arm64-Release-All-Android"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-MokeyGo32-CPU-Cortex-arm-Release-All-Android": {
       "tasks": [
         "Perf-Android-Clang-MokeyGo32-CPU-Cortex-arm-Release-All-Android"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-MokeyGo32-GPU-MaliG52-arm-Release-All-Android": {
       "tasks": [
         "Perf-Android-Clang-MokeyGo32-GPU-MaliG52-arm-Release-All-Android"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-MotoG73-GPU-BXM_8_256-arm64-Release-All-Android": {
       "tasks": [
         "Perf-Android-Clang-MotoG73-GPU-BXM_8_256-arm64-Release-All-Android"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-P30-GPU-MaliG76-arm64-Release-All-Android": {
       "tasks": [
         "Perf-Android-Clang-P30-GPU-MaliG76-arm64-Release-All-Android"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-P30-GPU-MaliG76-arm64-Release-All-Android_Vulkan": {
       "tasks": [
         "Perf-Android-Clang-P30-GPU-MaliG76-arm64-Release-All-Android_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel3a-GPU-Adreno615-arm64-Release-All-Android": {
       "tasks": [
         "Perf-Android-Clang-Pixel3a-GPU-Adreno615-arm64-Release-All-Android"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel3a-GPU-Adreno615-arm64-Release-All-Android_Vulkan": {
       "tasks": [
         "Perf-Android-Clang-Pixel3a-GPU-Adreno615-arm64-Release-All-Android_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel4-CPU-Snapdragon855-arm64-Release-All-Android_Wuffs": {
       "tasks": [
         "Perf-Android-Clang-Pixel4-CPU-Snapdragon855-arm64-Release-All-Android_Wuffs"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel4-GPU-Adreno640-arm64-Release-All-Android": {
       "tasks": [
         "Perf-Android-Clang-Pixel4-GPU-Adreno640-arm64-Release-All-Android"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel4-GPU-Adreno640-arm64-Release-All-Android_Vulkan": {
       "tasks": [
         "Perf-Android-Clang-Pixel4-GPU-Adreno640-arm64-Release-All-Android_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel5-GPU-Adreno620-arm64-Release-All-Android": {
       "tasks": [
         "Perf-Android-Clang-Pixel5-GPU-Adreno620-arm64-Release-All-Android"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel5-GPU-Adreno620-arm64-Release-All-Android_Graphite_Native_Vulkan": {
       "tasks": [
         "Perf-Android-Clang-Pixel5-GPU-Adreno620-arm64-Release-All-Android_Graphite_Native_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel5-GPU-Adreno620-arm64-Release-All-Android_Graphite_Native_Vulkan_TestDrawListLayer": {
       "tasks": [
         "Perf-Android-Clang-Pixel5-GPU-Adreno620-arm64-Release-All-Android_Graphite_Native_Vulkan_TestDrawListLayer"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel5-GPU-Adreno620-arm64-Release-All-Android_Vulkan": {
       "tasks": [
         "Perf-Android-Clang-Pixel5-GPU-Adreno620-arm64-Release-All-Android_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel6-GPU-MaliG78-arm64-Release-All-Android": {
       "tasks": [
         "Perf-Android-Clang-Pixel6-GPU-MaliG78-arm64-Release-All-Android"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel6-GPU-MaliG78-arm64-Release-All-Android_Graphite_Dawn_GLES": {
       "tasks": [
         "Perf-Android-Clang-Pixel6-GPU-MaliG78-arm64-Release-All-Android_Graphite_Dawn_GLES"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel6-GPU-MaliG78-arm64-Release-All-Android_Graphite_Dawn_Vulkan": {
       "tasks": [
         "Perf-Android-Clang-Pixel6-GPU-MaliG78-arm64-Release-All-Android_Graphite_Dawn_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel6-GPU-MaliG78-arm64-Release-All-Android_Graphite_Dawn_Vulkan_TestDrawListLayer": {
       "tasks": [
         "Perf-Android-Clang-Pixel6-GPU-MaliG78-arm64-Release-All-Android_Graphite_Dawn_Vulkan_TestDrawListLayer"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel6-GPU-MaliG78-arm64-Release-All-Android_Graphite_Native_Vulkan": {
       "tasks": [
         "Perf-Android-Clang-Pixel6-GPU-MaliG78-arm64-Release-All-Android_Graphite_Native_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel6-GPU-MaliG78-arm64-Release-All-Android_Graphite_Native_Vulkan_TestDrawListLayer": {
       "tasks": [
         "Perf-Android-Clang-Pixel6-GPU-MaliG78-arm64-Release-All-Android_Graphite_Native_Vulkan_TestDrawListLayer"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel6-GPU-MaliG78-arm64-Release-All-Android_Vulkan": {
       "tasks": [
         "Perf-Android-Clang-Pixel6-GPU-MaliG78-arm64-Release-All-Android_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel7-GPU-MaliG710-arm64-Release-All-Android": {
       "tasks": [
         "Perf-Android-Clang-Pixel7-GPU-MaliG710-arm64-Release-All-Android"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel7-GPU-MaliG710-arm64-Release-All-Android_Graphite_Dawn_GLES": {
       "tasks": [
         "Perf-Android-Clang-Pixel7-GPU-MaliG710-arm64-Release-All-Android_Graphite_Dawn_GLES"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel7-GPU-MaliG710-arm64-Release-All-Android_Graphite_Dawn_Vulkan": {
       "tasks": [
         "Perf-Android-Clang-Pixel7-GPU-MaliG710-arm64-Release-All-Android_Graphite_Dawn_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel7-GPU-MaliG710-arm64-Release-All-Android_Graphite_Dawn_Vulkan_TestDrawListLayer": {
       "tasks": [
         "Perf-Android-Clang-Pixel7-GPU-MaliG710-arm64-Release-All-Android_Graphite_Dawn_Vulkan_TestDrawListLayer"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel7-GPU-MaliG710-arm64-Release-All-Android_Graphite_Native_Vulkan": {
       "tasks": [
         "Perf-Android-Clang-Pixel7-GPU-MaliG710-arm64-Release-All-Android_Graphite_Native_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel7-GPU-MaliG710-arm64-Release-All-Android_Graphite_Native_Vulkan_TestDrawListLayer": {
       "tasks": [
         "Perf-Android-Clang-Pixel7-GPU-MaliG710-arm64-Release-All-Android_Graphite_Native_Vulkan_TestDrawListLayer"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel7-GPU-MaliG710-arm64-Release-All-Android_Vulkan": {
       "tasks": [
         "Perf-Android-Clang-Pixel7-GPU-MaliG710-arm64-Release-All-Android_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel7Pro-GPU-MaliG710-arm64-Release-All-Android": {
       "tasks": [
         "Perf-Android-Clang-Pixel7Pro-GPU-MaliG710-arm64-Release-All-Android"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel7Pro-GPU-MaliG710-arm64-Release-All-Android_Graphite_Dawn_GLES": {
       "tasks": [
         "Perf-Android-Clang-Pixel7Pro-GPU-MaliG710-arm64-Release-All-Android_Graphite_Dawn_GLES"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel7Pro-GPU-MaliG710-arm64-Release-All-Android_Graphite_Dawn_Vulkan": {
       "tasks": [
         "Perf-Android-Clang-Pixel7Pro-GPU-MaliG710-arm64-Release-All-Android_Graphite_Dawn_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel7Pro-GPU-MaliG710-arm64-Release-All-Android_Graphite_Native_Vulkan": {
       "tasks": [
         "Perf-Android-Clang-Pixel7Pro-GPU-MaliG710-arm64-Release-All-Android_Graphite_Native_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel7Pro-GPU-MaliG710-arm64-Release-All-Android_Vulkan": {
       "tasks": [
         "Perf-Android-Clang-Pixel7Pro-GPU-MaliG710-arm64-Release-All-Android_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel9-GPU-MaliG715-arm64-Release-All-Android": {
       "tasks": [
         "Perf-Android-Clang-Pixel9-GPU-MaliG715-arm64-Release-All-Android"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel9-GPU-MaliG715-arm64-Release-All-Android_Graphite_Dawn_Vulkan": {
       "tasks": [
         "Perf-Android-Clang-Pixel9-GPU-MaliG715-arm64-Release-All-Android_Graphite_Dawn_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel9-GPU-MaliG715-arm64-Release-All-Android_Graphite_Dawn_Vulkan_TestDrawListLayer": {
       "tasks": [
         "Perf-Android-Clang-Pixel9-GPU-MaliG715-arm64-Release-All-Android_Graphite_Dawn_Vulkan_TestDrawListLayer"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel9-GPU-MaliG715-arm64-Release-All-Android_Graphite_Native_Vulkan": {
       "tasks": [
         "Perf-Android-Clang-Pixel9-GPU-MaliG715-arm64-Release-All-Android_Graphite_Native_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel9-GPU-MaliG715-arm64-Release-All-Android_Graphite_Native_Vulkan_TestDrawListLayer": {
       "tasks": [
         "Perf-Android-Clang-Pixel9-GPU-MaliG715-arm64-Release-All-Android_Graphite_Native_Vulkan_TestDrawListLayer"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android-Clang-Pixel9-GPU-MaliG715-arm64-Release-All-Android_Vulkan": {
       "tasks": [
         "Perf-Android-Clang-Pixel9-GPU-MaliG715-arm64-Release-All-Android_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android12-Clang-Pixel5-GPU-Adreno620-arm64-Release-All-Android": {
       "tasks": [
         "Perf-Android12-Clang-Pixel5-GPU-Adreno620-arm64-Release-All-Android"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Android12-Clang-Pixel5-GPU-Adreno620-arm64-Release-All-Android_Vulkan": {
       "tasks": [
         "Perf-Android12-Clang-Pixel5-GPU-Adreno620-arm64-Release-All-Android_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-ChromeOS-Clang-Cherry-GPU-MaliG57-arm64-Release-All": {
       "tasks": [
         "Perf-ChromeOS-Clang-Cherry-GPU-MaliG57-arm64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-ChromeOS-Clang-Corsola-GPU-MaliG52-arm64-Release-All": {
       "tasks": [
         "Perf-ChromeOS-Clang-Corsola-GPU-MaliG52-arm64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-ChromeOS-Clang-Guybrush-GPU-RadeonVega3-x86_64-Release-All": {
       "tasks": [
         "Perf-ChromeOS-Clang-Guybrush-GPU-RadeonVega3-x86_64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-ChromeOS-Clang-Octopus-GPU-IntelUHDGraphics600-x86_64-Release-All": {
       "tasks": [
         "Perf-ChromeOS-Clang-Octopus-GPU-IntelUHDGraphics600-x86_64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-ChromeOS-Clang-Rauru-GPU-MT8196-arm64-Release-All": {
       "tasks": [
         "Perf-ChromeOS-Clang-Rauru-GPU-MT8196-arm64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-ChromeOS-Clang-Trogdor-GPU-Adreno618-arm64-Release-All": {
       "tasks": [
         "Perf-ChromeOS-Clang-Trogdor-GPU-Adreno618-arm64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Mac13-Clang-MacBookPro15.3-GPU-AppleM3-arm64-Debug-All": {
       "tasks": [
@@ -1651,167 +1708,200 @@
     "Perf-Mac13-Clang-MacBookPro15.3-GPU-AppleM3-arm64-Release-All": {
       "tasks": [
         "Perf-Mac13-Clang-MacBookPro15.3-GPU-AppleM3-arm64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Mac13-Clang-MacBookPro15.3-GPU-AppleM3-arm64-Release-All-Metal": {
       "tasks": [
         "Perf-Mac13-Clang-MacBookPro15.3-GPU-AppleM3-arm64-Release-All-Metal"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Mac14-Clang-MacMini8.1-GPU-IntelUHDGraphics630-x86_64-Release-All": {
       "tasks": [
         "Perf-Mac14-Clang-MacMini8.1-GPU-IntelUHDGraphics630-x86_64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Mac14-Clang-MacMini8.1-GPU-IntelUHDGraphics630-x86_64-Release-All-Graphite_Dawn_Metal": {
       "tasks": [
         "Perf-Mac14-Clang-MacMini8.1-GPU-IntelUHDGraphics630-x86_64-Release-All-Graphite_Dawn_Metal"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Mac14-Clang-MacMini9.1-GPU-AppleM1-arm64-Release-All": {
       "tasks": [
         "Perf-Mac14-Clang-MacMini9.1-GPU-AppleM1-arm64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Mac14-Clang-MacMini9.1-GPU-AppleM1-arm64-Release-All-Graphite_Dawn_Metal": {
       "tasks": [
         "Perf-Mac14-Clang-MacMini9.1-GPU-AppleM1-arm64-Release-All-Graphite_Dawn_Metal"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Mac14-Clang-MacMini9.1-GPU-AppleM1-arm64-Release-All-Graphite_Dawn_Metal_TestDrawListLayer": {
       "tasks": [
         "Perf-Mac14-Clang-MacMini9.1-GPU-AppleM1-arm64-Release-All-Graphite_Dawn_Metal_TestDrawListLayer"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Mac14-Clang-MacMini9.1-GPU-AppleM1-arm64-Release-All-Graphite_Native_Metal": {
       "tasks": [
         "Perf-Mac14-Clang-MacMini9.1-GPU-AppleM1-arm64-Release-All-Graphite_Native_Metal"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Mac14-Clang-MacMini9.1-GPU-AppleM1-arm64-Release-All-Graphite_Native_Metal_TestDrawListLayer": {
       "tasks": [
         "Perf-Mac14-Clang-MacMini9.1-GPU-AppleM1-arm64-Release-All-Graphite_Native_Metal_TestDrawListLayer"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Mac15-Clang-MacBookPro15.1-CPU-AppleIntel-x86_64-Release-All": {
       "tasks": [
         "Perf-Mac15-Clang-MacBookPro15.1-CPU-AppleIntel-x86_64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Mac15-Clang-MacBookPro15.1-GPU-IntelUHDGraphics630-x86_64-Release-All": {
       "tasks": [
         "Perf-Mac15-Clang-MacBookPro15.1-GPU-IntelUHDGraphics630-x86_64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Mac15-Clang-MacBookPro15.1-GPU-IntelUHDGraphics630-x86_64-Release-All-Graphite_Native_Metal": {
       "tasks": [
         "Perf-Mac15-Clang-MacBookPro15.1-GPU-IntelUHDGraphics630-x86_64-Release-All-Graphite_Native_Metal"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Mac15-Clang-MacBookPro15.1-GPU-IntelUHDGraphics630-x86_64-Release-All-Graphite_Native_Metal_TestDrawListLayer": {
       "tasks": [
         "Perf-Mac15-Clang-MacBookPro15.1-GPU-IntelUHDGraphics630-x86_64-Release-All-Graphite_Native_Metal_TestDrawListLayer"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Mac15-Clang-MacBookPro15.1-GPU-IntelUHDGraphics630-x86_64-Release-All-Metal": {
       "tasks": [
         "Perf-Mac15-Clang-MacBookPro15.1-GPU-IntelUHDGraphics630-x86_64-Release-All-Metal"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Mac15-Clang-MacMini16.10-GPU-AppleM4-arm64-Release-All": {
       "tasks": [
         "Perf-Mac15-Clang-MacMini16.10-GPU-AppleM4-arm64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Mac15-Clang-MacMini16.10-GPU-AppleM4-arm64-Release-All-Graphite_Dawn_Metal": {
       "tasks": [
         "Perf-Mac15-Clang-MacMini16.10-GPU-AppleM4-arm64-Release-All-Graphite_Dawn_Metal"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Mac15-Clang-MacMini16.10-GPU-AppleM4-arm64-Release-All-Graphite_Native_Metal": {
       "tasks": [
         "Perf-Mac15-Clang-MacMini16.10-GPU-AppleM4-arm64-Release-All-Graphite_Native_Metal"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Ubuntu24.04-Clang-Golo-CPU-AVX2-x86_64-Release-All": {
       "tasks": [
         "Perf-Ubuntu24.04-Clang-Golo-CPU-AVX2-x86_64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Ubuntu24.04-Clang-Golo-CPU-AVX2-x86_64-Release-All-BonusConfigs": {
       "tasks": [
         "Perf-Ubuntu24.04-Clang-Golo-CPU-AVX2-x86_64-Release-All-BonusConfigs"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Ubuntu24.04-Clang-Golo-CPU-AVX2-x86_64-Release-All-ColorSpaces": {
       "tasks": [
         "Perf-Ubuntu24.04-Clang-Golo-CPU-AVX2-x86_64-Release-All-ColorSpaces"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Ubuntu24.04-Clang-Golo-GPU-QuadroP400-x86_64-Release-All": {
       "tasks": [
         "Perf-Ubuntu24.04-Clang-Golo-GPU-QuadroP400-x86_64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Ubuntu24.04-Clang-Golo-GPU-QuadroP400-x86_64-Release-All-DMSAAStats": {
       "tasks": [
         "Perf-Ubuntu24.04-Clang-Golo-GPU-QuadroP400-x86_64-Release-All-DMSAAStats"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Ubuntu24.04-Clang-Golo-GPU-QuadroP400-x86_64-Release-All-Vulkan": {
       "tasks": [
         "Perf-Ubuntu24.04-Clang-Golo-GPU-QuadroP400-x86_64-Release-All-Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Ubuntu24.04-Clang-NUC11TZi5-CPU-AVX2-x86_64-Release-All": {
       "tasks": [
         "Perf-Ubuntu24.04-Clang-NUC11TZi5-CPU-AVX2-x86_64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Ubuntu24.04-Clang-NUC11TZi5-CPU-AVX2-x86_64-Release-All-BonusConfigs": {
       "tasks": [
         "Perf-Ubuntu24.04-Clang-NUC11TZi5-CPU-AVX2-x86_64-Release-All-BonusConfigs"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Ubuntu24.04-Clang-NUC11TZi5-CPU-AVX2-x86_64-Release-All-ColorSpaces": {
       "tasks": [
         "Perf-Ubuntu24.04-Clang-NUC11TZi5-CPU-AVX2-x86_64-Release-All-ColorSpaces"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Ubuntu24.04-Clang-NUC11TZi5-GPU-IntelIrisXe-x86_64-Release-All": {
       "tasks": [
         "Perf-Ubuntu24.04-Clang-NUC11TZi5-GPU-IntelIrisXe-x86_64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Ubuntu24.04-Clang-NUC11TZi5-GPU-IntelIrisXe-x86_64-Release-All-Graphite_Native_Vulkan": {
       "tasks": [
         "Perf-Ubuntu24.04-Clang-NUC11TZi5-GPU-IntelIrisXe-x86_64-Release-All-Graphite_Native_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Ubuntu24.04-Clang-NUC11TZi5-GPU-IntelIrisXe-x86_64-Release-All-Vulkan": {
       "tasks": [
         "Perf-Ubuntu24.04-Clang-NUC11TZi5-GPU-IntelIrisXe-x86_64-Release-All-Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Ubuntu24.04-Clang-NUC5PPYH-GPU-IntelHD405-x86_64-Release-All": {
       "tasks": [
         "Perf-Ubuntu24.04-Clang-NUC5PPYH-GPU-IntelHD405-x86_64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Ubuntu24.04-Clang-NUC5PPYH-GPU-IntelHD405-x86_64-Release-All-ASAN_Vulkan": {
       "tasks": [
         "Perf-Ubuntu24.04-Clang-NUC5PPYH-GPU-IntelHD405-x86_64-Release-All-ASAN_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Ubuntu24.04-Clang-NUC5PPYH-GPU-IntelHD405-x86_64-Release-All-Vulkan": {
       "tasks": [
         "Perf-Ubuntu24.04-Clang-NUC5PPYH-GPU-IntelHD405-x86_64-Release-All-Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Ubuntu24.04-Clang-ThinkCenter-GPU-RadeonVega8-x86_64-Release-All-Vulkan": {
       "tasks": [
         "Perf-Ubuntu24.04-Clang-ThinkCenter-GPU-RadeonVega8-x86_64-Release-All-Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Ubuntu26.04-Clang-FalconRAK-GPU-IntelArcB570-x86_64-Debug-All-Graphite_Dawn_Vulkan": {
       "tasks": [
@@ -1831,17 +1921,20 @@
     "Perf-Win11-Clang-AlphaR2-GPU-RadeonR9M470X-x86_64-Release-All-ANGLE": {
       "tasks": [
         "Perf-Win11-Clang-AlphaR2-GPU-RadeonR9M470X-x86_64-Release-All-ANGLE"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-AlphaR2-GPU-RadeonR9M470X-x86_64-Release-All-Graphite_Dawn_D3D11": {
       "tasks": [
         "Perf-Win11-Clang-AlphaR2-GPU-RadeonR9M470X-x86_64-Release-All-Graphite_Dawn_D3D11"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-AlphaR2-GPU-RadeonR9M470X-x86_64-Release-All-Graphite_Dawn_D3D12": {
       "tasks": [
         "Perf-Win11-Clang-AlphaR2-GPU-RadeonR9M470X-x86_64-Release-All-Graphite_Dawn_D3D12"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-FalconRAK-GPU-IntelArcB570-x86_64-Debug-All-ANGLE": {
       "tasks": [
@@ -1866,232 +1959,278 @@
     "Perf-Win11-Clang-GCE-CPU-AVX2-x86_64-Release-All": {
       "tasks": [
         "Perf-Win11-Clang-GCE-CPU-AVX2-x86_64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-Golo-GPU-QuadroP400-x86_64-Release-All": {
       "tasks": [
         "Perf-Win11-Clang-Golo-GPU-QuadroP400-x86_64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-Golo-GPU-QuadroP400-x86_64-Release-All-ANGLE": {
       "tasks": [
         "Perf-Win11-Clang-Golo-GPU-QuadroP400-x86_64-Release-All-ANGLE"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-Golo-GPU-QuadroP400-x86_64-Release-All-Vulkan": {
       "tasks": [
         "Perf-Win11-Clang-Golo-GPU-QuadroP400-x86_64-Release-All-Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-NUC11TZi5-GPU-IntelIrisXe-x86_64-Release-All-ANGLE": {
       "tasks": [
         "Perf-Win11-Clang-NUC11TZi5-GPU-IntelIrisXe-x86_64-Release-All-ANGLE"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-NUC11TZi5-GPU-IntelIrisXe-x86_64-Release-All-Graphite_Dawn_D3D11": {
       "tasks": [
         "Perf-Win11-Clang-NUC11TZi5-GPU-IntelIrisXe-x86_64-Release-All-Graphite_Dawn_D3D11"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-NUC11TZi5-GPU-IntelIrisXe-x86_64-Release-All-Graphite_Dawn_Vulkan": {
       "tasks": [
         "Perf-Win11-Clang-NUC11TZi5-GPU-IntelIrisXe-x86_64-Release-All-Graphite_Dawn_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-NUC11TZi5-GPU-IntelIrisXe-x86_64-Release-All-Graphite_Native_Vulkan": {
       "tasks": [
         "Perf-Win11-Clang-NUC11TZi5-GPU-IntelIrisXe-x86_64-Release-All-Graphite_Native_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-NUC11TZi5-GPU-IntelIrisXe-x86_64-Release-All-Vulkan": {
       "tasks": [
         "Perf-Win11-Clang-NUC11TZi5-GPU-IntelIrisXe-x86_64-Release-All-Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-NUC13Pro-GPU-IntelArc140V-x86_64-Release-All-ANGLE": {
       "tasks": [
         "Perf-Win11-Clang-NUC13Pro-GPU-IntelArc140V-x86_64-Release-All-ANGLE"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-NUC13Pro-GPU-IntelArc140V-x86_64-Release-All-Graphite_Dawn_D3D11": {
       "tasks": [
         "Perf-Win11-Clang-NUC13Pro-GPU-IntelArc140V-x86_64-Release-All-Graphite_Dawn_D3D11"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-NUC13Pro-GPU-IntelArc140V-x86_64-Release-All-Graphite_Native_Vulkan": {
       "tasks": [
         "Perf-Win11-Clang-NUC13Pro-GPU-IntelArc140V-x86_64-Release-All-Graphite_Native_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-NUC13Pro-GPU-IntelArc140V-x86_64-Release-All-Vulkan": {
       "tasks": [
         "Perf-Win11-Clang-NUC13Pro-GPU-IntelArc140V-x86_64-Release-All-Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-NUC9i7QN-GPU-RTX3060-x86_64-Release-All": {
       "tasks": [
         "Perf-Win11-Clang-NUC9i7QN-GPU-RTX3060-x86_64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-NUC9i7QN-GPU-RTX3060-x86_64-Release-All-ANGLE": {
       "tasks": [
         "Perf-Win11-Clang-NUC9i7QN-GPU-RTX3060-x86_64-Release-All-ANGLE"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-NUC9i7QN-GPU-RTX3060-x86_64-Release-All-Graphite_Dawn_D3D11": {
       "tasks": [
         "Perf-Win11-Clang-NUC9i7QN-GPU-RTX3060-x86_64-Release-All-Graphite_Dawn_D3D11"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-NUC9i7QN-GPU-RTX3060-x86_64-Release-All-Graphite_Dawn_D3D12": {
       "tasks": [
         "Perf-Win11-Clang-NUC9i7QN-GPU-RTX3060-x86_64-Release-All-Graphite_Dawn_D3D12"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-NUC9i7QN-GPU-RTX3060-x86_64-Release-All-Graphite_Dawn_Vulkan": {
       "tasks": [
         "Perf-Win11-Clang-NUC9i7QN-GPU-RTX3060-x86_64-Release-All-Graphite_Dawn_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-NUC9i7QN-GPU-RTX3060-x86_64-Release-All-Graphite_Native_Vulkan": {
       "tasks": [
         "Perf-Win11-Clang-NUC9i7QN-GPU-RTX3060-x86_64-Release-All-Graphite_Native_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-NUC9i7QN-GPU-RTX3060-x86_64-Release-All-Vulkan": {
       "tasks": [
         "Perf-Win11-Clang-NUC9i7QN-GPU-RTX3060-x86_64-Release-All-Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-NUCD34010WYKH-GPU-IntelHD4400-x86_64-Release-All-ANGLE": {
       "tasks": [
         "Perf-Win11-Clang-NUCD34010WYKH-GPU-IntelHD4400-x86_64-Release-All-ANGLE"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-NUCD34010WYKH-GPU-IntelHD4400-x86_64-Release-All-Graphite_Dawn_D3D11": {
       "tasks": [
         "Perf-Win11-Clang-NUCD34010WYKH-GPU-IntelHD4400-x86_64-Release-All-Graphite_Dawn_D3D11"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-OptiPlex7010-GPU-IntelUHDGraphics770-x86_64-Release-All-ANGLE": {
       "tasks": [
         "Perf-Win11-Clang-OptiPlex7010-GPU-IntelUHDGraphics770-x86_64-Release-All-ANGLE"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-OptiPlex7010-GPU-IntelUHDGraphics770-x86_64-Release-All-Graphite_Dawn_D3D11": {
       "tasks": [
         "Perf-Win11-Clang-OptiPlex7010-GPU-IntelUHDGraphics770-x86_64-Release-All-Graphite_Dawn_D3D11"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-OptiPlex7010-GPU-IntelUHDGraphics770-x86_64-Release-All-Graphite_Dawn_D3D12": {
       "tasks": [
         "Perf-Win11-Clang-OptiPlex7010-GPU-IntelUHDGraphics770-x86_64-Release-All-Graphite_Dawn_D3D12"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-OptiPlex7010-GPU-IntelUHDGraphics770-x86_64-Release-All-Graphite_Dawn_Vulkan": {
       "tasks": [
         "Perf-Win11-Clang-OptiPlex7010-GPU-IntelUHDGraphics770-x86_64-Release-All-Graphite_Dawn_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-OptiPlex7010-GPU-IntelUHDGraphics770-x86_64-Release-All-Graphite_Native_Vulkan": {
       "tasks": [
         "Perf-Win11-Clang-OptiPlex7010-GPU-IntelUHDGraphics770-x86_64-Release-All-Graphite_Native_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-OptiPlex7010-GPU-IntelUHDGraphics770-x86_64-Release-All-Vulkan": {
       "tasks": [
         "Perf-Win11-Clang-OptiPlex7010-GPU-IntelUHDGraphics770-x86_64-Release-All-Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-ThinkCenter-GPU-RadeonVega8-x86_64-Release-All-ANGLE": {
       "tasks": [
         "Perf-Win11-Clang-ThinkCenter-GPU-RadeonVega8-x86_64-Release-All-ANGLE"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-Clang-ThinkCenter-GPU-RadeonVega8-x86_64-Release-All-Graphite_Dawn_D3D11": {
       "tasks": [
         "Perf-Win11-Clang-ThinkCenter-GPU-RadeonVega8-x86_64-Release-All-Graphite_Dawn_D3D11"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-MSVC-Golo-GPU-QuadroP400-x86_64-Release-All": {
       "tasks": [
         "Perf-Win11-MSVC-Golo-GPU-QuadroP400-x86_64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-MSVC-Golo-GPU-QuadroP400-x86_64-Release-All-Graphite_Dawn_D3D11": {
       "tasks": [
         "Perf-Win11-MSVC-Golo-GPU-QuadroP400-x86_64-Release-All-Graphite_Dawn_D3D11"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-MSVC-Golo-GPU-QuadroP400-x86_64-Release-All-Graphite_Dawn_D3D12": {
       "tasks": [
         "Perf-Win11-MSVC-Golo-GPU-QuadroP400-x86_64-Release-All-Graphite_Dawn_D3D12"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-MSVC-Golo-GPU-QuadroP400-x86_64-Release-All-Graphite_Dawn_Vulkan": {
       "tasks": [
         "Perf-Win11-MSVC-Golo-GPU-QuadroP400-x86_64-Release-All-Graphite_Dawn_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-MSVC-Golo-GPU-QuadroP400-x86_64-Release-All-Graphite_Native_Vulkan": {
       "tasks": [
         "Perf-Win11-MSVC-Golo-GPU-QuadroP400-x86_64-Release-All-Graphite_Native_Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-Win11-MSVC-Golo-GPU-QuadroP400-x86_64-Release-All-Vulkan": {
       "tasks": [
         "Perf-Win11-MSVC-Golo-GPU-QuadroP400-x86_64-Release-All-Vulkan"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-iOS-Clang-iPadPro-GPU-PowerVRGT7800-arm64-Release-All": {
       "tasks": [
         "Perf-iOS-Clang-iPadPro-GPU-PowerVRGT7800-arm64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-iOS-Clang-iPadPro-GPU-PowerVRGT7800-arm64-Release-All-Metal": {
       "tasks": [
         "Perf-iOS-Clang-iPadPro-GPU-PowerVRGT7800-arm64-Release-All-Metal"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-iOS-Clang-iPhone7-GPU-PowerVRGT7600-arm64-Release-All": {
       "tasks": [
         "Perf-iOS-Clang-iPhone7-GPU-PowerVRGT7600-arm64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-iOS-Clang-iPhone7-GPU-PowerVRGT7600-arm64-Release-All-Metal": {
       "tasks": [
         "Perf-iOS-Clang-iPhone7-GPU-PowerVRGT7600-arm64-Release-All-Metal"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-iOS-Clang-iPhone8-GPU-AppleA11-arm64-Release-All": {
       "tasks": [
         "Perf-iOS-Clang-iPhone8-GPU-AppleA11-arm64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-iOS-Clang-iPhone8-GPU-AppleA11-arm64-Release-All-Metal": {
       "tasks": [
         "Perf-iOS-Clang-iPhone8-GPU-AppleA11-arm64-Release-All-Metal"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-iOS18-Clang-iPhone11-GPU-AppleA13-arm64-Release-All": {
       "tasks": [
         "Perf-iOS18-Clang-iPhone11-GPU-AppleA13-arm64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-iOS18-Clang-iPhone11-GPU-AppleA13-arm64-Release-All-Metal": {
       "tasks": [
         "Perf-iOS18-Clang-iPhone11-GPU-AppleA13-arm64-Release-All-Metal"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-iOS18-Clang-iPhone15Pro-GPU-AppleA17-arm64-Release-All": {
       "tasks": [
         "Perf-iOS18-Clang-iPhone15Pro-GPU-AppleA17-arm64-Release-All"
-      ]
+      ],
+      "trigger": "main"
     },
     "Perf-iOS18-Clang-iPhone15Pro-GPU-AppleA17-arm64-Release-All-Metal": {
       "tasks": [
         "Perf-iOS18-Clang-iPhone15Pro-GPU-AppleA17-arm64-Release-All-Metal"
-      ]
+      ],
+      "trigger": "main"
     },
     "Test-Android-Clang-AndroidOne-GPU-Mali400MP2-arm-Debug-All-Android": {
       "tasks": [
