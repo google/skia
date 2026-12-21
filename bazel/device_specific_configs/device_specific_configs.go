@@ -96,15 +96,6 @@ func (d Config) TestRunnerArgs() []string {
 //
 // TODO(lovisolo): Populate field SwarmingDimensions for all configs.
 var Configs = map[string]Config{
-	"AlphaR2": {
-		Name: "AlphaR2",
-		Keys: map[string]string{
-			"arch":  "x86_64",
-			"model": "AlphaR2",
-			"os":    "Win10",
-		},
-		GPU: "RadeonR9M470X",
-	},
 	"AndroidOne": {
 		Name: "AndroidOne",
 		Keys: map[string]string{

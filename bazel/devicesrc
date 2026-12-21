@@ -1,18 +1,5 @@
 # GENERATED FILE - Please do not edit.
 
-test:AlphaR2 --strategy=TestRunner=local
-test:AlphaR2 --test_arg=--device-specific-bazel-config
-test:AlphaR2 --test_arg=AlphaR2
-test:AlphaR2 --test_arg=--key
-test:AlphaR2 --test_arg=arch
-test:AlphaR2 --test_arg=x86_64
-test:AlphaR2 --test_arg=model
-test:AlphaR2 --test_arg=AlphaR2
-test:AlphaR2 --test_arg=os
-test:AlphaR2 --test_arg=Win10
-test:AlphaR2 --test_arg=--gpuName
-test:AlphaR2 --test_arg=RadeonR9M470X
-
 test:AndroidOne --strategy=TestRunner=local
 test:AndroidOne --test_arg=--device-specific-bazel-config
 test:AndroidOne --test_arg=AndroidOne

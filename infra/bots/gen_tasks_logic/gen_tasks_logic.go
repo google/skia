@@ -1063,7 +1063,6 @@ func (b *TaskBuilder) defaultSwarmDimensions() {
 					"IntelIrisXe":         "8086:9a49-31.0.101.5333",
 					"IntelUHDGraphics770": "8086:a780-31.0.101.5333",
 					"RadeonHD7770":        "1002:683d-26.20.13031.18002",
-					"RadeonR9M470X":       "1002:6646-21.19.136.0",
 					"QuadroP400":          "10de:1cb3-31.0.15.5222",
 					"RadeonVega6":         "1002:1636-31.0.14057.5006",
 					"RadeonVega8":         "1002:1638-31.0.21916.2",

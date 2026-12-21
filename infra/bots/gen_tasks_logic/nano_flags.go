@@ -285,13 +285,6 @@ func (b *TaskBuilder) nanobenchFlags(doUpload bool) {
 		match = append(match, "~^draw_coverage")
 		match = append(match, "~^compositing_images")
 	}
-	if b.ExtraConfig("Graphite") && b.ExtraConfig("Dawn") {
-		if b.MatchOs("Win10") && b.MatchGpu("RadeonR9M470X") {
-			// The Dawn Win10 Radeon allocates too many Vulkan resources in bulk rect tests (b/318725123)
-			match = append(match, "~bulkrect_1000_grid_uniqueimages")
-			match = append(match, "~bulkrect_1000_random_uniqueimages")
-		}
-	}
 
 	if b.Model(DONT_REDUCE_OPS_TASK_SPLITTING_MODELS...) {
 		args = append(args, "--dontReduceOpsTaskSplitting", "true")

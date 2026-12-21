@@ -780,7 +780,7 @@ func (b *TaskBuilder) dmFlags(internalHardwareLabel string) {
 
 		// skbug.com/40040327 - these devices render this test incorrectly
 		// when opList splitting reduction is enabled
-		if b.GPU() && b.ExtraConfig("Vulkan") && (b.GPU("RadeonR9M470X", "RadeonHD7770")) {
+		if b.GPU() && b.ExtraConfig("Vulkan") && b.GPU("RadeonHD7770") {
 			skip(ALL, "tests", ALL, "VkDrawableImportTest")
 		}
 		if b.ExtraConfig("Vulkan") && !b.ExtraConfig("Graphite") {
@@ -1513,29 +1513,6 @@ func (b *TaskBuilder) dmFlags(internalHardwareLabel string) {
 	if b.GPU("QuadroP400") && b.MatchOs("Win10") && b.MatchModel("Golo") {
 		// Times out with driver 30.0.15.1179
 		skip("vkmsaa4", "gm", ALL, "shadow_utils")
-	}
-
-	if b.GPU("RadeonR9M470X") && !b.ExtraConfig("Graphite") {
-		// Currently, RadeonR9M470X implies Win11/AlphaR2
-		if b.ExtraConfig("ANGLE") {
-			// skbug.com/40045379 - ANGLE D3D9 ES2 has flaky texture sampling that leads to fuzzy diff errors
-			skip(ALL, "tests", ALL, "FilterResult")
-			// skbug.com/40044914 - Flaky failures on ANGLE D3D9 ES2
-			skip(ALL, "tests", ALL, "SkRuntimeEffectSimple_Ganesh")
-			skip(ALL, "tests", ALL, "TestSweepGradientZeroXGanesh")
-
-			// b/438680092
-			skip(ALL, "tests", ALL, "SkSLPrefixExpressionsES2_Ganesh")
-			skip(ALL, "tests", ALL, "SkSLForLoopMultipleInitES3_Ganesh")
-			skip(ALL, "tests", ALL, "SkSLLoopFloat_Ganesh")
-		} else if b.ExtraConfig("Vulkan") {
-			// No suppressions for Vulkan yet
-		} else {
-			// b/438680092
-			skip(ALL, "tests", ALL, "SkSLPrefixExpressionsES2_Ganesh")
-			skip(ALL, "tests", ALL, "SkSLForLoopMultipleInitES3_Ganesh")
-			skip(ALL, "tests", ALL, "SkSLLoopFloat_Ganesh")
-		}
 	}
 
 	if b.ExtraConfig("Vulkan") && b.GPU("RadeonVega6") {
