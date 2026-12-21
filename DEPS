@@ -115,7 +115,7 @@ deps = {
     'condition': 'False',
   },
 
-  '_agents/chromium-shared': 'https://chromium.googlesource.com/chromium/agents/@2f419303f81de8374612a0bb8df7acb35ba9699e',
+  '_agents/chromium-shared': 'https://chromium.googlesource.com/chromium/agents/@451a9c0cf8eac664987038d71e8fa38bcbffb61d',
 
   '_agents/chromium-internal': {
     'url': 'https://chrome-internal.googlesource.com/chrome/agents-internal/@260154eeff77dcb4d30fed7036bdf4e6d98fdf8a',
