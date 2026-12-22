@@ -1560,7 +1560,7 @@ $pure half4 sdf_text_lcd_coverage_fn(float2 textureCoords,
         // The smoothstep falloff compensates for the non-linear sRGB response curve. If we are
         // doing gamma-correct rendering (to an sRGB or F16 buffer), then we actually want
         // distance mapped linearly to coverage, so use a linear step:
-        return half4(saturate((dist + approxFragWidth / (2.0 * approxFragWidth))), 1);
+        return half4(saturate((dist + approxFragWidth) / (2.0 * approxFragWidth)), 1);
     } else {
         return half4(smoothstep(half3(-approxFragWidth), half3(approxFragWidth), dist), 1);
     }
