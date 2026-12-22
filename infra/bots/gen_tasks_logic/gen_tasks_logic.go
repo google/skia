@@ -786,7 +786,7 @@ func (b *jobBuilder) deriveCompileTaskName() string {
 			task_os = DEFAULT_OS_LINUX_GCE
 		} else if b.Os("ChromeOS") {
 			ec = append([]string{"Chromebook", "GLES"}, ec...)
-			task_os = UBUNTU_22_04_OS
+			task_os = UBUNTU_24_04_OS
 		} else if b.MatchOs("iOS") {
 			ec = append([]string{task_os}, ec...)
 			task_os = "Mac"
@@ -963,11 +963,11 @@ func (b *TaskBuilder) defaultSwarmDimensions() {
 			}
 		} else if b.Os("ChromeOS") {
 			deviceOS, ok := map[string]string{
-				"Cherry":   "16002.30.0",
-				"Guybrush": "16002.27.0",
-				"Octopus":  "16002.21.0",
-				"Corsola":  "16200.0.0",
-				"Rauru":    "16503.10.0",
+				"Cherry":   "16836.33.0",
+				"Guybrush": "16836.33.0",
+				"Octopus":  "16836.33.0",
+				"Corsola":  "16836.33.0",
+				"Rauru":    "16836.33.0",
 				"Trogdor":  "16002.26.0",
 			}[b.Parts["model"]]
 			if !ok {
