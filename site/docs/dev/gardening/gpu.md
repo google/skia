@@ -46,7 +46,7 @@ Also, whenever a gardener figures out how to accomplish a gardenly task (e.g. ru
 View current and upcoming rotations
 -----------------------------------
 
-The list of GPU Gardeners is specified [here](https://rotations.corp.google.com/rotation/6176639586140160).
+The list of GPU Gardeners is specified [here](https://oncall.corp.google.com/skia-gpu-gardener).
 The gardeners widget on the [status page](https://status.skia.org) also displays the current gardeners.
 
 
@@ -54,7 +54,7 @@ The gardeners widget on the [status page](https://status.skia.org) also displays
 How to swap rotation shifts
 ---------------------------
 
-If you need to swap shifts with someone (because you are out sick or on vacation), please get approval from the person you want to swap with and directly make the swap via the [rotations page](https://rotations.corp.google.com/rotation/6176639586140160).
+If you need to swap shifts with someone (because you are out sick or on vacation), please get approval from the person you want to swap with and make the swap via [go/swap](http://go/swap) (or by editing the rotation config linked from the [Oncallator page](https://oncall.corp.google.com/skia-gpu-gardener)).
 
 
 <a name="tips"></a>

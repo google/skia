@@ -77,7 +77,7 @@ rotations
 ---
 
 The list of Android Gardeners is specified
-[here](https://rotations.corp.google.com/rotation/5296436538245120). The
+[here](https://oncall.corp.google.com/skia-android-gardener). The
 gardeners widget on the [status page](https://status.skia.org) also displays the
 current gardeners.
 
@@ -86,6 +86,6 @@ current gardeners.
 ---
 
 If you need to swap shifts with someone (because you are out sick or on
-vacation), please get approval from the person you want to swap with and
-directly make the swap via the
-[rotations page](https://rotations.corp.google.com/rotation/5296436538245120).
+vacation), please get approval from the person you want to swap with and make
+the swap via [go/swap](http://go/swap) (or by editing the rotation config linked
+from the [Oncallator page](https://oncall.corp.google.com/skia-android-gardener)).

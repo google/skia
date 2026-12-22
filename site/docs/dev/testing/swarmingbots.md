@@ -92,7 +92,7 @@ and compiling code within the Skolo. See more info in the [Skolo maintenance
 doc][remote access] remote access section.
 
 [current infra gardener]:
-  https://rotations.corp.google.com/rotation/4617277386260480
+  https://oncall.corp.google.com/skia-infra-gardener
 [remote access]:
   https://docs.google.com/document/d/1zTR1YtrIFBo-fRWgbUgvJNVJ-s_4_sNjTrHIoX2vulo/edit#heading=h.v77cmwbwc5la
 [infra bug]:

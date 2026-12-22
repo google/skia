@@ -223,9 +223,9 @@ current gardeners.
 ---
 
 If you need to swap shifts with someone (because you are out sick or on
-vacation), please get approval from the person you want to swap with and
-directly make the swap via the
-[rotations page](http://go/skia-gardener-rotation).
+vacation), please get approval from the person you want to swap with and make
+the swap via [go/swap](http://go/swap) (or by editing the rotation config linked
+from the [Oncallator page](http://go/skia-gardener-rotation)).
 
 <a name="tips"></a>
 
