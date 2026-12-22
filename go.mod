@@ -1,6 +1,6 @@
 module go.skia.org/skia
 
-go 1.27.4
+go 1.27.5
 
 require (
 	cloud.google.com/go/storage v1.55.0
@@ -14,8 +14,7 @@ require (
 	github.com/trietmn/go-wiki v1.0.1
 	github.com/vektra/mockery/v2 v2.53.6
 	go.chromium.org/luci v0.0.0-20251208084510-e9565e513ef0
-	go.skia.org/infra v0.0.0-20261216212403-e4646c2824a2
-	golang.org/x/oauth2 v0.36.0
+	go.skia.org/infra v0.0.0-20261222045134-e6ab703ac52f
 	google.golang.org/api v0.248.0
 	google.golang.org/protobuf v1.36.12
 )
@@ -149,6 +148,7 @@ require (
 	golang.org/x/exp/typeparams v0.0.0-20231108232855-2478ac86f678 // indirect
 	golang.org/x/mod v0.41.0 // indirect
 	golang.org/x/net v0.59.0 // indirect
+	golang.org/x/oauth2 v0.36.0 // indirect
 	golang.org/x/sync v0.23.0 // indirect
 	golang.org/x/sys v0.48.0 // indirect
 	golang.org/x/telemetry v0.0.0-20260924152758-ed294f943157 // indirect

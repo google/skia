@@ -22,15 +22,12 @@ import (
 	"strings"
 	"time"
 
-	"go.skia.org/infra/go/auth"
 	"go.skia.org/infra/go/cas/rbe"
 	"go.skia.org/infra/go/cipd"
-	"go.skia.org/infra/go/httputils"
 	swarmingv2 "go.skia.org/infra/go/swarming/v2"
 	"go.skia.org/infra/task_scheduler/go/orphaned_tasks_machines"
 	"go.skia.org/infra/task_scheduler/go/specs"
 	"go.skia.org/skia/bazel/device_specific_configs"
-	"golang.org/x/oauth2/google"
 )
 
 const (
@@ -2217,14 +2214,12 @@ func warnForOrphanedTasks(b *builder) {
 	const swarmingServer = "chromium-swarm.appspot.com" // TODO(borent): Don't hard-code.
 
 	ctx := context.Background()
-	ts, err := google.DefaultTokenSource(ctx, auth.ScopeUserinfoEmail)
+	swarm, err := swarmingv2.NewDefaultClient(ctx, swarmingServer)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "WARNING: Failed to check that all tasks have associated machines: %s\n", err)
 		return
 	}
-	c := httputils.DefaultClientConfig().WithTokenSource(ts).Client()
-	swarm := swarmingv2.NewDefaultClient(c, swarmingServer)
-	report, err := orphaned_tasks_machines.GenerateReport(context.Background(), b.Config(), swarm)
+	report, err := orphaned_tasks_machines.GenerateReport(ctx, b.Config(), swarm)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "WARNING: Failed to check that all tasks have associated machines: %s\n", err)
 		return
