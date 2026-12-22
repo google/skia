@@ -238,11 +238,6 @@ sk_sp<const GrGLInterface> GrGLMakeAssembledGLESInterface(void *ctx, GrGLGetProc
         GET_PROC(GetTexLevelParameteriv);
     }
 
-    if (extensions.has("GL_EXT_multi_draw_indirect")) {
-        GET_PROC_SUFFIX(MultiDrawArraysIndirect, EXT);
-        GET_PROC_SUFFIX(MultiDrawElementsIndirect, EXT);
-    }
-
     if (glVer >= GR_GL_VER(3,2)) {
         GET_PROC(TexBuffer);
     } else if (extensions.has("GL_OES_texture_buffer")) {

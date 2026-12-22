@@ -959,7 +959,7 @@ func (b *TaskBuilder) defaultSwarmDimensions() {
 				"Octopus":  "16836.33.0",
 				"Corsola":  "16836.33.0",
 				"Rauru":    "16836.33.0",
-				"Trogdor":  "16002.26.0",
+				"Trogdor":  "16836.33.0",
 			}[b.Parts["model"]]
 			if !ok {
 				log.Fatalf("Entry %q not found in ChromeOS mapping.", b.Parts["model"])

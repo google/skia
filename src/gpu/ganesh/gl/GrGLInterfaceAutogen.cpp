@@ -380,9 +380,7 @@ bool GrGLInterface::validate() const {
 
     if ((GR_IS_GR_GL(fStandard) && (
           (glVer >= GR_GL_VER(4,3)) ||
-          fExtensions.has("GL_ARB_multi_draw_indirect"))) ||
-       (GR_IS_GR_GL_ES(fStandard) && (
-          fExtensions.has("GL_EXT_multi_draw_indirect")))) {
+          fExtensions.has("GL_ARB_multi_draw_indirect")))) {
         if (!fFunctions.fMultiDrawArraysIndirect ||
             !fFunctions.fMultiDrawElementsIndirect) {
             RETURN_FALSE_INTERFACE;

@@ -33531,7 +33531,7 @@
         "Housekeeper-PerCommit-IsolateSkImage"
       ],
       "dimensions": [
-        "device_os:16002.26.0",
+        "device_os:16836.33.0",
         "device_type:trogdor",
         "os:ChromeOS",
         "pool:Skia"
@@ -48346,7 +48346,7 @@
         "Housekeeper-PerCommit-IsolateSkImage"
       ],
       "dimensions": [
-        "device_os:16002.26.0",
+        "device_os:16836.33.0",
         "device_type:trogdor",
         "os:ChromeOS",
         "pool:Skia"
@@ -48428,7 +48428,7 @@
         "Housekeeper-PerCommit-IsolateSkImage"
       ],
       "dimensions": [
-        "device_os:16002.26.0",
+        "device_os:16836.33.0",
         "device_type:trogdor",
         "os:ChromeOS",
         "pool:Skia"

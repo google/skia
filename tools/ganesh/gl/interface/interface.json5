@@ -246,7 +246,7 @@
   {
     "GL":    [{"min_version": [4, 3], "ext": "<core>"},
               {/*    else if      */  "ext": "GL_ARB_multi_draw_indirect"}],
-    "GLES":  [{"ext": "GL_EXT_multi_draw_indirect"}],
+    "GLES":  null, // Ganesh does not support indirect draws on ES.
     "WebGL": null,
 
     "functions": [
