@@ -294,12 +294,6 @@
     "name": "Build-Mac-Clang-x86_64-Release-TSAN_Metal"
   },
   {
-    "name": "Build-Ubuntu22.04-Clang-x86_64-Debug-Chromebook_GLES"
-  },
-  {
-    "name": "Build-Ubuntu22.04-Clang-x86_64-Release-Chromebook_GLES"
-  },
-  {
     "name": "Build-Ubuntu24.04-Clang-arm-Debug-Android",
     "cq_config": {}
   },
