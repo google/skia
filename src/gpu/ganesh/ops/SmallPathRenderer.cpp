@@ -38,6 +38,7 @@
 #include "src/gpu/BufferWriter.h"
 #include "src/gpu/MaskFormat.h"
 #include "src/gpu/ganesh/GrAppliedClip.h"
+#include "src/gpu/ganesh/GrAtlasTypes.h"
 #include "src/gpu/ganesh/GrAuditTrail.h"
 #include "src/gpu/ganesh/GrBuffer.h"
 #include "src/gpu/ganesh/GrCaps.h"
@@ -574,19 +575,22 @@ private:
 
         // set up texture coordinates
         auto texCoords = VertexWriter::TriStripFromUVs(shapeData->fAtlasLocator.getUVs());
+        GrIRect16 texBounds = shapeData->fAtlasLocator.getPaddedBounds(
+                fUsesDistanceField ? SK_DistanceFieldPad : 0);
 
         if (fUsesDistanceField) {
             SkPoint3 out[4];
             ctm.mapPointsToHomogeneous(out, translatedBounds.toQuad());
 
-            vertices << out[0] << color << texCoords.l << texCoords.t;
-            vertices << out[3] << color << texCoords.l << texCoords.b;
-            vertices << out[1] << color << texCoords.r << texCoords.t;
-            vertices << out[2] << color << texCoords.r << texCoords.b;
+            vertices << out[0] << color << texCoords.l << texCoords.t << texBounds;
+            vertices << out[3] << color << texCoords.l << texCoords.b << texBounds;
+            vertices << out[1] << color << texCoords.r << texCoords.t << texBounds;
+            vertices << out[2] << color << texCoords.r << texCoords.b << texBounds;
         } else {
             vertices.writeQuad(VertexWriter::TriStripFromRect(translatedBounds),
                                color,
-                               texCoords);
+                               texCoords,
+                               texBounds);
         }
     }
 

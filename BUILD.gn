@@ -2576,6 +2576,8 @@ if (skia_enable_tools) {
         "tools/gpu/ProtectedUtils.h",
         "tools/gpu/YUVUtils.cpp",
         "tools/gpu/YUVUtils.h",
+        "tools/text/gpu/TextBlobTools.cpp",
+        "tools/text/gpu/TextBlobTools.h",
       ]
 
       libs = []
@@ -2652,7 +2654,6 @@ if (skia_enable_tools) {
           "tools/ganesh/TestOps.cpp",
           "tools/ganesh/TestOps.h",
           "tools/ganesh/mock/MockTestContext.cpp",
-          "tools/text/gpu/TextBlobTools.cpp",
         ]
         if (skia_use_gl) {
           sources += [ "tools/ganesh/gl/GLTestContext.cpp" ]

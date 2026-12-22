@@ -166,9 +166,22 @@ private:
 // This information is handed directly as is from fUVs. This encoding has the nice property
 // that width = fUVs[2] - fUVs[0]; the page encoding in the top bits subtracts to zero.
 class GrAtlasLocator {
+    static constexpr int16_t kCoordMask = 0x1FFF;
 public:
     std::array<uint16_t, 4> getUVs() const {
         return fUVs;
+    }
+
+    // Returns the unencoded atlas bounds outset by `padding` (the inverse of insetSrc).
+    GrIRect16 getPaddedBounds(int padding) const {
+        SkASSERT(padding >= 0);
+        int16_t l = SkToS16((fUVs[0] & kCoordMask) - padding);
+        int16_t t = SkToS16(fUVs[1] - padding);
+        int16_t r = SkToS16((fUVs[2] & kCoordMask) + padding);
+        int16_t b = SkToS16(fUVs[3] + padding);
+        SkASSERT(!fPlotLocator.isValid() || (l >= 0 && t >= 0));
+        SkASSERT(l <= r && t <= b);
+        return {l, t, r, b};
     }
 
     void invalidatePlotLocator() { fPlotLocator.makeInvalid(); }
@@ -183,7 +196,7 @@ public:
     uint64_t genID() const { return fPlotLocator.genID(); }
 
     SkIPoint topLeft() const {
-        return {fUVs[0] & 0x1FFF, fUVs[1]};
+        return {fUVs[0] & kCoordMask, fUVs[1]};
     }
 
     SkPoint widthHeight() const {
@@ -214,13 +227,13 @@ public:
         fPlotLocator = p;
         SkASSERT(fPlotLocator.pageIndex() <= 3);
         uint16_t page = fPlotLocator.pageIndex() << 13;
-        fUVs[0] = (fUVs[0] & 0x1FFF) | page;
-        fUVs[2] = (fUVs[2] & 0x1FFF) | page;
+        fUVs[0] = (fUVs[0] & kCoordMask) | page;
+        fUVs[2] = (fUVs[2] & kCoordMask) | page;
     }
 
     void updateRect(GrIRect16 rect) {
         SkASSERT(rect.fLeft <= rect.fRight);
-        SkASSERT(rect.fRight <= 0x1FFF);
+        SkASSERT(rect.fRight <= kCoordMask);
         fUVs[0] = (fUVs[0] & 0xE000) | rect.fLeft;
         fUVs[1] = rect.fTop;
         fUVs[2] = (fUVs[2] & 0xE000) | rect.fRight;
