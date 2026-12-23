@@ -2800,6 +2800,23 @@ bool skcms_Transform(const void*             src,
     }
     // TODO: more careful alias rejection (like, dst == src + 1)?
 
+    // Fast path for identity-profile 8888 -> 888 byte packing without float32 conversion.
+    if (srcProfile == dstProfile &&
+        srcAlpha != skcms_AlphaFormat_PremulAsEncoded &&
+        dstAlpha != skcms_AlphaFormat_PremulAsEncoded &&
+        format_family(srcFmt) == format_family(skcms_PixelFormat_RGBA_8888) &&
+        format_family(dstFmt) == format_family(skcms_PixelFormat_RGB_888)) {
+        const bool swap_rb = (srcFmt & 1) != (dstFmt & 1);
+        auto fn = baseline::transform_8888_to_888;
+        #if !defined(SKCMS_DISABLE_HSW)
+            if (cpu_type() != CpuType::Baseline) {
+                fn = hsw::transform_8888_to_888;
+            }
+        #endif
+        fn((const uint8_t*)src, (uint8_t*)dst, n, swap_rb);
+        return true;
+    }
+
     Op          program[SKCMS_MAX_PROGRAM_OPS];
     const void* context[SKCMS_MAX_PROGRAM_OPS];
 

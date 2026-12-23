@@ -149,11 +149,31 @@ static constexpr int SKCMS_MAX_PROGRAM_OPS = 64;
 
 /** Interface */
 
+static inline void transform_8888_to_888_scalar(const uint8_t* src, uint8_t* dst,
+                                                int n, bool swap_rb) {
+    const int r = swap_rb ? 2 : 0,
+              b = swap_rb ? 0 : 2;
+#if defined(__clang__)
+    // Keep small-n tails scalar; Clang otherwise emits ~1 KiB of dead vectorized epilogue.
+    #pragma clang loop vectorize(disable)
+#endif
+    for (int i = 0; i < n; ++i) {
+        const uint8_t c0 = src[r], c1 = src[1], c2 = src[b];
+        dst[0] = c0;
+        dst[1] = c1;
+        dst[2] = c2;
+        src += 4;
+        dst += 3;
+    }
+}
+
 namespace baseline {
 
 void run_program(const Op* program, const void** contexts, ptrdiff_t programSize,
                  const char* src, char* dst, int n,
                 size_t src_bpp, size_t dst_bpp);
+
+void transform_8888_to_888(const uint8_t* src, uint8_t* dst, int n, bool swap_rb);
 
 }
 namespace hsw {
@@ -161,6 +181,8 @@ namespace hsw {
 void run_program(const Op* program, const void** contexts, ptrdiff_t programSize,
                  const char* src, char* dst, int n,
                 size_t src_bpp, size_t dst_bpp);
+
+void transform_8888_to_888(const uint8_t* src, uint8_t* dst, int n, bool swap_rb);
 
 }
 namespace skx {

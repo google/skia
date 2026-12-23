@@ -46,5 +46,44 @@ namespace baseline {
 
 #include "Transform_inl.h"
 
+#if defined(USING_NEON)
+template <bool SwapRB>
+static void transform_8888_to_888_neon(const uint8_t* src, uint8_t* dst, int n) {
+    const int r = SwapRB ? 2 : 0,
+              b = SwapRB ? 0 : 2;
+    while (n >= 16) {
+        uint8x16x4_t rgba = vld4q_u8(src);
+        uint8x16x3_t rgb  = {{ rgba.val[r], rgba.val[1], rgba.val[b] }};
+        vst3q_u8(dst, rgb);
+        src += 64;
+        dst += 48;
+        n -= 16;
+    }
+    if (n >= 8) {
+        uint8x8x4_t rgba = vld4_u8(src);
+        uint8x8x3_t rgb  = {{ rgba.val[r], rgba.val[1], rgba.val[b] }};
+        vst3_u8(dst, rgb);
+        src += 32;
+        dst += 24;
+        n -= 8;
+    }
+    if (n > 0) {
+        transform_8888_to_888_scalar(src, dst, n, SwapRB);
+    }
+}
+#endif
+
+void transform_8888_to_888(const uint8_t* src, uint8_t* dst, int n, bool swap_rb) {
+#if defined(USING_NEON)
+    if (swap_rb) {
+        transform_8888_to_888_neon<true>(src, dst, n);
+    } else {
+        transform_8888_to_888_neon<false>(src, dst, n);
+    }
+#else
+    transform_8888_to_888_scalar(src, dst, n, swap_rb);
+#endif
+}
+
 }  // namespace baseline
 }  // namespace skcms_private
