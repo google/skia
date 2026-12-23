@@ -414,7 +414,8 @@ namespace skia_private {
 // control statement!
 #define ATRACE_ANDROID_FRAMEWORK(fmt, ...)                                        \
     char SK_PERFETTO_UID(skTraceStrBuf)[SK_ANDROID_FRAMEWORK_ATRACE_BUFFER_SIZE]; \
-    if (SkAndroidFrameworkTraceUtils::GetEnableDetailedTracing()) {               \
+    SK_PERFETTO_UID(skTraceStrBuf)[0] = '\0';                                     \
+    if (TRACE_CATEGORY_GROUP_ENABLED("skia.android")) {                           \
         snprintf(SK_PERFETTO_UID(skTraceStrBuf),                                  \
                  SK_ANDROID_FRAMEWORK_ATRACE_BUFFER_SIZE,                         \
                  fmt,                                                             \
@@ -427,10 +428,15 @@ namespace skia_private {
 // No-op outside of Android framework builds.
 // WARNING: this macro expands to a multi-line statement, and must not be used in a single line
 // control statement!
-#define ATRACE_ANDROID_FRAMEWORK_ALWAYS(fmt, ...)                                           \
-    char SK_PERFETTO_UID(skTraceStrBuf)[SK_ANDROID_FRAMEWORK_ATRACE_BUFFER_SIZE];           \
-    snprintf(SK_PERFETTO_UID(skTraceStrBuf), SK_ANDROID_FRAMEWORK_ATRACE_BUFFER_SIZE,       \
-             fmt, ##__VA_ARGS__);                                                           \
+#define ATRACE_ANDROID_FRAMEWORK_ALWAYS(fmt, ...)                                 \
+    char SK_PERFETTO_UID(skTraceStrBuf)[SK_ANDROID_FRAMEWORK_ATRACE_BUFFER_SIZE]; \
+    SK_PERFETTO_UID(skTraceStrBuf)[0] = '\0';                                     \
+    if (TRACE_CATEGORY_GROUP_ENABLED("skia.android.always")) {                    \
+        snprintf(SK_PERFETTO_UID(skTraceStrBuf),                                  \
+                 SK_ANDROID_FRAMEWORK_ATRACE_BUFFER_SIZE,                         \
+                 fmt,                                                             \
+                 ##__VA_ARGS__);                                                  \
+    }                                                                             \
     TRACE_EVENT0_ALWAYS("skia.android", TRACE_STR_COPY(SK_PERFETTO_UID(skTraceStrBuf)))
 
 // Records a pair of begin and end events called "name" (with 0-2 associated arguments) for the
@@ -535,16 +541,16 @@ namespace skia_private {
     TRACE_EMPTY(category_group, name, id)
 
 // Macro to efficiently determine if a given category is enabled.
-#define TRACE_CATEGORY_GROUP_ENABLED(category_group)                          \
-    [&]() -> bool {                                                           \
-        const bool willPerfettoSucceed =                                      \
-                SkAndroidFrameworkTraceUtils::GetUsePerfettoTrackEvents() &&  \
-                TRACE_EVENT_CATEGORY_ENABLED(category_group);                 \
-        const bool willATraceSucceed =                                        \
-                (::StrEndsWithAndLongerThan(category_group, ".always") ||     \
-                 SkAndroidFrameworkTraceUtils::GetEnableDetailedTracing()) && \
-                ATRACE_ENABLED();                                             \
-        return CC_UNLIKELY(willPerfettoSucceed || willATraceSucceed);         \
+#define TRACE_CATEGORY_GROUP_ENABLED(category_group)                                     \
+    [&]() -> bool {                                                                      \
+        if (CC_UNLIKELY(SkAndroidFrameworkTraceUtils::GetUsePerfettoTrackEvents() &&     \
+                        TRACE_EVENT_CATEGORY_ENABLED(category_group))) {                 \
+            return true;                                                                 \
+        }                                                                                \
+        return CC_UNLIKELY((::skia_private::StrEndsWithAndLongerThan(                    \
+                                    category_group, ".always") ||                        \
+                            SkAndroidFrameworkTraceUtils::GetEnableDetailedTracing()) && \
+                           ATRACE_ENABLED());                                            \
     }()
 
 #else // Route through SkEventTracer (!SK_DISABLE_TRACING && !SK_ANDROID_FRAMEWORK_USE_PERFETTO)
