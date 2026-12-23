@@ -1,3 +1,4 @@
+load("@skia_user_config//:copts.bzl", "DEFAULT_COPTS")
 load("//bazel:skia_rules.bzl", "skia_cc_binary")
 
 package(
@@ -45,7 +46,9 @@ skia_cc_binary(
         ],
         "//conditions:default": [],
     }),
-    copts = select({
+    # Overriding copts drops the skia_cc_binary default (including -fno-rtti on Linux), so keep
+    # DEFAULT_COPTS and add the macOS Objective-C++ flags only on macOS.
+    copts = DEFAULT_COPTS + select({
         # Objective-C++ flags are required here to compile the Metal tests (.cc files), since we
         # build them as part of the dm cc_binary and not as a separate obj-c library to appease the
         # linker.
