@@ -648,7 +648,9 @@ void emit(SkUnicode* unicode, const ShapedLine& line, SkShaper::RunHandler* hand
 struct ShapedRunGlyphIterator {
     ShapedRunGlyphIterator(const TArray<ShapedRun>& origRuns)
         : fRuns(&origRuns), fRunIndex(0), fGlyphIndex(0)
-    { }
+    {
+        this->skipEmptyRuns();
+    }
 
     ShapedRunGlyphIterator(const ShapedRunGlyphIterator& that) = default;
     ShapedRunGlyphIterator& operator=(const ShapedRunGlyphIterator& that) = default;
@@ -672,6 +674,7 @@ struct ShapedRunGlyphIterator {
         if (fGlyphIndex == runs[fRunIndex].fNumGlyphs) {
             fGlyphIndex = 0;
             ++fRunIndex;
+            this->skipEmptyRuns();
             if (fRunIndex >= runs.size()) {
                 return nullptr;
             }
@@ -685,6 +688,17 @@ struct ShapedRunGlyphIterator {
             return nullptr;
         }
         return &runs[fRunIndex].fGlyphs[fGlyphIndex];
+    }
+
+    // Runs may shape to zero glyphs (and null fGlyphs); never point at one.
+    // Because ShapeThenWrap iterates lines through this iterator, leading and trailing zero-glyph
+    // runs on a line are omitted from RunInfo (their bytes appear in no RunInfo), and text made
+    // only of zero-glyph runs emits no beginLine()/commitLine(), unlike ShaperDrivenWrapper.
+    void skipEmptyRuns() {
+        const TArray<ShapedRun>& runs = *fRuns;
+        while (fRunIndex < runs.size() && runs[fRunIndex].fNumGlyphs == 0) {
+            ++fRunIndex;
+        }
     }
 
     const TArray<ShapedRun>* fRuns;
@@ -1289,7 +1303,10 @@ void ShapeThenWrap::wrap(char const * const utf8, size_t utf8Bytes,
             return SubRun{ run, startGlyphIndex, endGlyphIndex };
         };
         auto makeRunInfo = [](const SubRun& sub) {
-            uint32_t startUtf8 = sub.run.fGlyphs[sub.startGlyphIndex].fCluster;
+            // Zero-glyph runs between glyph runs still cover their text.
+            uint32_t startUtf8 = (sub.startGlyphIndex < sub.run.fNumGlyphs)
+                               ? sub.run.fGlyphs[sub.startGlyphIndex].fCluster
+                               : sub.run.fUtf8Range.begin();
             uint32_t endUtf8 = (sub.endGlyphIndex < sub.run.fNumGlyphs)
                              ? sub.run.fGlyphs[sub.endGlyphIndex].fCluster
                              : sub.run.fUtf8Range.end();

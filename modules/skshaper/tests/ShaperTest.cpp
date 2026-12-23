@@ -9,7 +9,6 @@
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkSpan.h"
 #include "include/core/SkStream.h"
-#include "include/core/SkTextBlob.h"
 #include "include/core/SkTypeface.h"
 #include "include/core/SkTypes.h"
 #include "include/private/SkTo.h"
@@ -484,54 +483,121 @@ DEF_TEST(Shaper_ZeroGlyphRuns, r) {
         return;
     }
 
-    auto shaper = SkShapers::HB::ShaperDrivenWrapper(unicode, SkFontMgr::RefEmpty());
-    if (!shaper) {
-        return;
-    }
-
     // abc.ttf has no space glyph, so HarfBuzz deletes default-ignorable code points instead of
     // replacing them with an invisible glyph. Bidi controls in a run of their own then shape to
-    // runs with no glyphs, and SkTextBlobBuilder allocates no storage for those
+    // runs with no glyphs, for which handlers may return no storage (as SkTextBlobBuilder does).
     const sk_sp<SkTypeface> typeface = ToolUtils::CreateTypefaceFromResource("fonts/abc/abc.ttf");
     if (!typeface) {
         return;
     }
     const SkFont font(typeface, 20);
 
+    // Records glyph counts and checks that every RunInfo's UTF-8 range and glyph clusters are
+    // in bounds.
+    struct Recorder final : public SkShaper::RunHandler {
+        skiatest::Reporter* fReporter;
+        size_t fUtf8Bytes;
+        int fGlyphs = 0;
+        std::vector<Range> fZeroGlyphRanges;
+        std::vector<SkGlyphID> fGlyphIDs;
+        std::vector<SkPoint> fPositions;
+        std::vector<uint32_t> fClusters;
+
+        Recorder(skiatest::Reporter* reporter, size_t utf8Bytes)
+                : fReporter(reporter), fUtf8Bytes(utf8Bytes) {}
+        void beginLine() override {}
+        void runInfo(const RunInfo& info) override {
+            REPORTER_ASSERT(fReporter,
+                            info.utf8Range.begin() <= fUtf8Bytes &&
+                            info.utf8Range.size() <= fUtf8Bytes - info.utf8Range.begin());
+        }
+        void commitRunInfo() override {}
+        Buffer runBuffer(const RunInfo& info) override {
+            if (info.glyphCount == 0) {
+                return {nullptr, nullptr, nullptr, nullptr, {0, 0}};
+            }
+            fGlyphIDs.resize(info.glyphCount);
+            fPositions.resize(info.glyphCount);
+            fClusters.resize(info.glyphCount);
+            return {fGlyphIDs.data(), fPositions.data(), nullptr, fClusters.data(), {0, 0}};
+        }
+        void commitRunBuffer(const RunInfo& info) override {
+            REPORTER_ASSERT(fReporter,
+                            info.utf8Range.begin() <= fUtf8Bytes &&
+                            info.utf8Range.size() <= fUtf8Bytes - info.utf8Range.begin());
+            if (info.glyphCount == 0) {
+                fZeroGlyphRanges.push_back(info.utf8Range);
+            }
+            fGlyphs += SkToInt(info.glyphCount);
+            for (size_t i = 0; i < info.glyphCount; ++i) {
+                REPORTER_ASSERT(fReporter, info.utf8Range.begin() <= fClusters[i] &&
+                                           fClusters[i] < info.utf8Range.end());
+            }
+        }
+        void commitLine() override {}
+    };
+
     static constexpr struct {
         int         glyphs;
         const char* text;
+        // Expected interior zero-glyph run when shaped on a single line (size 0 = not checked).
+        // In an RTL paragraph, "abc\u200e" shares LTR level 2 while "\u2068" (FSI) at bytes
+        // [6, 9) forms its own zero-glyph run between the two "abc" runs.
+        SkShaper::RunHandler::Range interiorZeroGlyphRange;
     } kTests[] = {
-        {  0, "\u200e\u2068"                    },
-        {  3, "\u2068abc"                       },
-        { 13, "أنت \u200e\u2068@wren\u2069 هنا" },
+        {  0, "\u200e\u2068",                    {0, 0} },
+        {  3, "\u2068abc",                       {0, 0} },
+        {  6, "abc\u200e\u2068abc",              {6, 3} },
+        { 13, "أنت \u200e\u2068@wren\u2069 هنا", {0, 0} },
     };
 
-    for (const auto& test : kTests) {
-        const char* utf8 = test.text;
-        const size_t utf8Bytes = strlen(utf8);
+    const std::unique_ptr<SkShaper> shapers[] = {
+        SkShapers::HB::ShaperDrivenWrapper(unicode, SkFontMgr::RefEmpty()),
+        SkShapers::HB::ShapeThenWrap(unicode, SkFontMgr::RefEmpty()),
+    };
+    for (const auto& shaper : shapers) {
+        if (!shaper) {
+            continue;
+        }
+        for (const auto& test : kTests) {
+            for (const SkScalar width : {400.f, 25.f, SK_ScalarInfinity}) {
+                const char* utf8 = test.text;
+                const size_t utf8Bytes = strlen(utf8);
 
-        auto fontRuns = SkShaper::MakeFontMgrRunIterator(utf8, utf8Bytes, font,
-                                                         SkFontMgr::RefEmpty());
-        // ICU resolves LTR-only text in an LTR paragraph to a single level, while in an RTL
-        // paragraph the bidi controls end up in runs of their own
-        auto bidi = SkShapers::unicode::BidiRunIterator(unicode, utf8, utf8Bytes,
-                                                        SkBidiIterator::kRTL);
-        auto script = SkShapers::HB::ScriptRunIterator(utf8, utf8Bytes);
-        auto language = SkShaper::MakeStdLanguageRunIterator(utf8, utf8Bytes);
+                auto fontRuns = SkShaper::MakeFontMgrRunIterator(utf8, utf8Bytes, font,
+                                                                 SkFontMgr::RefEmpty());
+                // ICU resolves LTR-only text in an LTR paragraph to a single level, while in an RTL
+                // paragraph the bidi controls end up in runs of their own
+                auto bidi = SkShapers::unicode::BidiRunIterator(unicode, utf8, utf8Bytes,
+                                                                SkBidiIterator::kRTL);
+                auto script = SkShapers::HB::ScriptRunIterator(utf8, utf8Bytes);
+                auto language = SkShaper::MakeStdLanguageRunIterator(utf8, utf8Bytes);
 
-        SkTextBlobBuilderRunHandler handler(utf8, {0, 0});
-        shaper->shape(utf8, utf8Bytes, *fontRuns, *bidi, *script, *language, nullptr, 0, 400,
-                      &handler);
-
-        int glyphs = 0;
-        if (const sk_sp<SkTextBlob> blob = handler.makeBlob()) {
-            SkTextBlob::Iter::Run run;
-            for (SkTextBlob::Iter it(*blob); it.next(&run);) {
-                glyphs += run.fGlyphCount;
+                Recorder recorder(r, utf8Bytes);
+                shaper->shape(utf8, utf8Bytes, *fontRuns, *bidi, *script, *language, nullptr, 0,
+                              width, &recorder);
+                REPORTER_ASSERT(r, recorder.fGlyphs == test.glyphs,
+                                "%d glyphs instead of %d (width %g)",
+                                recorder.fGlyphs, test.glyphs, width);
+                if (test.interiorZeroGlyphRange.size() > 0 && width >= 400.f) {
+                    bool found = false;
+                    for (const auto& range : recorder.fZeroGlyphRanges) {
+                        if (range.begin() == test.interiorZeroGlyphRange.begin() &&
+                            range.size() == test.interiorZeroGlyphRange.size()) {
+                            found = true;
+                            break;
+                        }
+                    }
+                    REPORTER_ASSERT(r, found,
+                                    "missing interior zero-glyph range [%zu, %zu) "
+                                    "(saw %zu zero-glyph runs, width %g)",
+                                    test.interiorZeroGlyphRange.begin(),
+                                    test.interiorZeroGlyphRange.end(),
+                                    recorder.fZeroGlyphRanges.size(),
+                                    width);
+                }
             }
         }
-        REPORTER_ASSERT(r, glyphs == test.glyphs, "%d glyphs instead of %d", glyphs, test.glyphs);
     }
 }
 
