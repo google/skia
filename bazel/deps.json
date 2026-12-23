@@ -203,7 +203,7 @@
     },
     {
       "build_file": "//bazel/external/vulkan_utility_libraries:BUILD.bazel",
-      "commit": "3152ce4fde68276ce3fd650af2fb97efccc87ab5",
+      "commit": "eae39c3f058eca50fcb69cc7aa53e59c547d82e5",
       "name": "vulkan_utility_libraries",
       "remote": "https://chromium.googlesource.com/external/github.com/KhronosGroup/Vulkan-Utility-Libraries"
     },
