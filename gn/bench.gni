@@ -43,7 +43,6 @@ bench_sources = [
   "$_bench/ColorSpaceBench.cpp",
   "$_bench/CompositingImagesBench.cpp",
   "$_bench/ControlBench.cpp",
-  "$_bench/ConvertPixelsBench.cpp",
   "$_bench/CoverageBench.cpp",
   "$_bench/CreateBackendTextureBench.cpp",
   "$_bench/CubicMapBench.cpp",
