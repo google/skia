@@ -184,7 +184,7 @@ static bool convert_to_alpha8(const SkImageInfo& dstInfo,       void* vdst, size
             auto src64 = (const uint64_t*) src;
             for (int y = 0; y < srcInfo.height(); y++) {
                 for (int x = 0; x < srcInfo.width(); x++) {
-                    dst[x] = (uint8_t) (255.0f * SkHalfToFloat(src64[x] >> 48));
+                    dst[x] = (uint8_t)(255.0f * SkTPin(SkHalfToFloat(src64[x] >> 48), 0.0f, 1.0f));
                 }
                 dst = SkTAddOffset<uint8_t>(dst, dstRB);
                 src64 = SkTAddOffset<const uint64_t>(src64, srcRB);
@@ -196,7 +196,7 @@ static bool convert_to_alpha8(const SkImageInfo& dstInfo,       void* vdst, size
             auto rgba = (const float*)src;
             for (int y = 0; y < srcInfo.height(); y++) {
                 for (int x = 0; x < srcInfo.width(); x++) {
-                    dst[x] = (uint8_t)(255.0f * rgba[4*x+3]);
+                    dst[x] = (uint8_t)(255.0f * SkTPin(rgba[4*x+3], 0.0f, 1.0f));
                 }
                 dst  = SkTAddOffset<uint8_t>(dst, dstRB);
                 rgba = SkTAddOffset<const float>(rgba, srcRB);
@@ -208,7 +208,7 @@ static bool convert_to_alpha8(const SkImageInfo& dstInfo,       void* vdst, size
             auto srcF16 = (const uint16_t*) src;
             for (int y = 0; y < srcInfo.height(); y++) {
                 for (int x = 0; x < srcInfo.width(); x++) {
-                    dst[x] = (uint8_t) (255.0f * SkHalfToFloat(srcF16[x]));
+                    dst[x] = (uint8_t)(255.0f * SkTPin(SkHalfToFloat(srcF16[x]), 0.0f, 1.0f));
                 }
                 dst = SkTAddOffset<uint8_t>(dst, dstRB);
                 srcF16 = SkTAddOffset<const uint16_t>(srcF16, srcRB);

@@ -21,6 +21,8 @@
 #include "tests/Test.h"
 
 #include <cmath>
+#include <cstdint>
+#include <limits>
 
 DEF_TEST(ConvertPixels_in_place, r) {
     static constexpr SkISize kTestSize = { 256, 256 };
@@ -206,5 +208,68 @@ DEF_TEST(ConvertPixelsWithColorMatrix, r) {
         REPORTER_ASSERT(r, !SkConvertPixelsWithColorMatrix(validPm, &m, diffDimPm, nullptr));
         REPORTER_ASSERT(r, !SkConvertPixelsWithColorMatrix(nullPm, &m, validPm, nullptr));
         REPORTER_ASSERT(r, !SkConvertPixelsWithColorMatrix(validPm, &m, nullPm, nullptr));
+    }
+}
+
+DEF_TEST(ConvertPixels_float_to_alpha8_clamping, r) {
+    const float kInf = std::numeric_limits<float>::infinity();
+    const float kNaN = std::numeric_limits<float>::quiet_NaN();
+    const auto dstInfo = SkImageInfo::Make(1, 1, kAlpha_8_SkColorType, kPremul_SkAlphaType);
+
+    struct F32Case {
+        float alpha;
+        uint8_t expected;
+    };
+    const F32Case kF32Cases[] = {
+            {kNaN,  0},
+            {-kInf, 0},
+            {-0.5f, 0},
+            {0.0f,  0},
+            {0.5f,  127},
+            {1.0f,  255},
+            {1.5f,  255},
+            {kInf,  255},
+    };
+    const auto srcF32 = SkImageInfo::Make(1, 1, kRGBA_F32_SkColorType, kPremul_SkAlphaType);
+    for (const auto& tc : kF32Cases) {
+        const SkColor4f px = {0.25f, 0.5f, 0.75f, tc.alpha};
+        uint8_t got = 0xA5;
+        REPORTER_ASSERT(r, SkConvertPixels(dstInfo, &got, 1, srcF32, &px, sizeof(px)));
+        REPORTER_ASSERT(r, got == tc.expected, "F32 alpha=%g got=%u expected=%u",
+                        tc.alpha, got, tc.expected);
+    }
+
+    struct F16Case {
+        uint16_t halfBits;
+        uint8_t expected;
+    };
+    static constexpr F16Case kF16Cases[] = {
+            {0x7e00, 0},    // NaN
+            {0xfc00, 0},    // -Inf
+            {0xb800, 0},    // -0.5
+            {0x0000, 0},    // 0.0
+            {0x3800, 127},  // 0.5
+            {0x3c00, 255},  // 1.0
+            {0x3e00, 255},  // 1.5
+            {0x7c00, 255},  // +Inf
+    };
+    for (SkColorType ct : {kRGBA_F16_SkColorType, kRGBA_F16Norm_SkColorType}) {
+        const auto srcF16 = SkImageInfo::Make(1, 1, ct, kPremul_SkAlphaType);
+        for (const auto& tc : kF16Cases) {
+            const uint16_t px[4] = {0, 0, 0, tc.halfBits};
+            uint8_t got = 0xA5;
+            REPORTER_ASSERT(r, SkConvertPixels(dstInfo, &got, 1, srcF16, px, sizeof(px)));
+            REPORTER_ASSERT(r, got == tc.expected, "F16 ct=%d bits=0x%04x got=%u expected=%u",
+                            ct, tc.halfBits, got, tc.expected);
+        }
+    }
+
+    const auto srcA16 = SkImageInfo::Make(1, 1, kA16_float_SkColorType, kPremul_SkAlphaType);
+    for (const auto& tc : kF16Cases) {
+        uint8_t got = 0xA5;
+        REPORTER_ASSERT(r,
+                        SkConvertPixels(dstInfo, &got, 1, srcA16, &tc.halfBits, sizeof(uint16_t)));
+        REPORTER_ASSERT(r, got == tc.expected, "A16_float bits=0x%04x got=%u expected=%u",
+                        tc.halfBits, got, tc.expected);
     }
 }
