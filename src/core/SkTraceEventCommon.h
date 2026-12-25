@@ -75,9 +75,9 @@
 // Note: if SetUsePerfettoTrackEvents(true) is called, then Perfetto will remain initialized until
 // the process ends. This means some minimal state overhead will remain even after subseqently
 // switching the process back to ATrace, but individual trace events will be correctly routed to
-// whichever system is active in the moment. However, trace events which have begun but have not yet
-// ended when a switch occurs will likely be corrupted. Thus, it's best to minimize the frequency of
-// switching backend tracing systems at runtime.
+// whichever system is active in the moment. Scoped trace events record their entry backend so
+// in-flight scopes close on the matching backend, though it's still best to minimize switching
+// backend tracing systems at runtime.
 //
 // For Perfetto outside of Android framework (e.g. tools):
 // ---
@@ -227,6 +227,12 @@ namespace skia_private {
         return std::string(str);
     }
 
+    enum class TraceEmitMode : uint8_t {
+        kNone,
+        kPerfetto,
+        kATrace,
+    };
+
     consteval bool StrEndsWithAndLongerThan(const char* str, const char* suffix) {
         auto strView = std::basic_string_view(str);
         auto suffixView = std::basic_string_view(suffix);
@@ -241,10 +247,10 @@ namespace skia_private {
 #define SK_PERFETTO_INTERNAL_CONCAT(a, b) SK_PERFETTO_INTERNAL_CONCAT2(a, b)
 #define SK_PERFETTO_UID(prefix) SK_PERFETTO_INTERNAL_CONCAT(prefix, __LINE__)
 
-// Used by SK_INTERNAL_ATRACE_ARGS_BEGIN and SK_INTERNAL_ATRACE_ARGS_END to select which overloaded
-// macro to use depending on how many __VA_ARGS__ are present. The number of __VA_ARGS__ piped in
-// from this macro caller's parent caller determines which macro name given by the caller ends up in
-// the macro_name slot here. See usage for nuance.
+// Used by SK_INTERNAL_ATRACE_ARGS_BEGIN_DANGEROUS and SK_INTERNAL_ATRACE_ARGS_END to select which
+// overloaded macro to use depending on how many __VA_ARGS__ are present. The number of __VA_ARGS__
+// piped in from this macro caller's parent caller determines which macro name given by the caller
+// ends up in the macro_name slot here. See usage for nuance.
 #define SK_INTERNAL_GET_ATRACE_ARGS_MACRO(_0, _1a, _1b, _2a, _2b, macro_name, ...) macro_name
 
 // WARNING: must always be guarded by an outer call to CC_UNLIKELY(ATRACE_ENABLED())
@@ -285,22 +291,16 @@ namespace skia_private {
 // ATRACE_BEGIN event for the slice name, and one for each argument <name, value> pair. The caller
 // must ensure each of these 1-3 slices are properly terminated with 1-3 matching ATRACE_END events.
 //
-// Note: ATRACE_ENABLED() is checked here to allow the actual implmenting macros to avoid redundant
-// checks within each of their calls to the standard ATRACE_BEGIN() macro, as checking
-// ATRACE_ENABLED() can be non-trivial. But more importantly, if tracing isn't enabled then we
-// should avoid the string formatting work required for how we hack "arguments" into separate ATrace
-// slices.
-#define SK_INTERNAL_ATRACE_ARGS_BEGIN(slice_name, ...)                              \
-    if (CC_UNLIKELY(ATRACE_ENABLED())) {                                            \
-        SK_INTERNAL_GET_ATRACE_ARGS_MACRO(0,                                        \
-                                        ##__VA_ARGS__,                              \
-                                        SK_INTERNAL_ATRACE_ARGS_BEGIN_DANGEROUS_2,  \
-                                        0,                                          \
-                                        SK_INTERNAL_ATRACE_ARGS_BEGIN_DANGEROUS_1,  \
-                                        0,                                          \
-                                        SK_INTERNAL_ATRACE_ARGS_BEGIN_DANGEROUS_0)  \
-        (slice_name, ##__VA_ARGS__);                                                \
-    }
+// WARNING: must always be guarded by an outer call to CC_UNLIKELY(ATRACE_ENABLED())
+#define SK_INTERNAL_ATRACE_ARGS_BEGIN_DANGEROUS(slice_name, ...)                    \
+    SK_INTERNAL_GET_ATRACE_ARGS_MACRO(0,                                            \
+                                      ##__VA_ARGS__,                                \
+                                      SK_INTERNAL_ATRACE_ARGS_BEGIN_DANGEROUS_2,    \
+                                      0,                                            \
+                                      SK_INTERNAL_ATRACE_ARGS_BEGIN_DANGEROUS_1,    \
+                                      0,                                            \
+                                      SK_INTERNAL_ATRACE_ARGS_BEGIN_DANGEROUS_0)    \
+    (slice_name, ##__VA_ARGS__)
 
 // WARNING: must always be guarded by an outer call to CC_UNLIKELY(ATRACE_ENABLED())
 #define SK_INTERNAL_ATRACE_ARGS_END_DANGEROUS_2(arg1_name, arg1_val, arg2_name, arg2_val, ...)  \
@@ -353,21 +353,17 @@ namespace skia_private {
 #define TRACE_EVENT_ATRACE_OR_PERFETTO_FORCEABLE(force_always_trace, category, name, ...)          \
     struct SK_PERFETTO_UID(ScopedEvent) {                                                          \
         struct EventFinalizer {                                                                    \
-            /* The ... parameter slot is an implementation detail. It allows the */                \
-            /* anonymous struct to use aggregate initialization to invoke the    */                \
-            /* lambda (which emits the BEGIN event and returns an integer)       */                \
-            /* with the proper reference capture for any                         */                \
-            /* TrackEventArgumentFunction in |__VA_ARGS__|. This is required so  */                \
-            /* that the scoped event is exactly ONE line and can't escape the    */                \
-            /* scope if used in a single line if statement.                      */                \
-            EventFinalizer(...) {}                                                                 \
+            /* Taking TraceEmitMode allows the anonymous struct to use aggregate */                \
+            /* initialization to invoke the lambda (which emits the BEGIN event  */                \
+            /* and returns which backend emitted it) with the proper reference   */                \
+            /* capture for any TrackEventArgumentFunction in |__VA_ARGS__|. This */                \
+            /* is required so that the scoped event is exactly ONE line and      */                \
+            /* can't escape the scope if used in a single line if statement.     */                \
+            EventFinalizer(::skia_private::TraceEmitMode SK_PERFETTO_UID(emitMode))                \
+                    : fEmitMode(SK_PERFETTO_UID(emitMode)) {}                                      \
             ~EventFinalizer() {                                                                    \
-                const bool usePerfettoAndCategoryEnabled =                                         \
-                        SkAndroidFrameworkTraceUtils::GetUsePerfettoTrackEvents() &&               \
-                        TRACE_EVENT_CATEGORY_ENABLED(category);                                    \
-                if (force_always_trace || usePerfettoAndCategoryEnabled ||                         \
-                    CC_UNLIKELY(SkAndroidFrameworkTraceUtils::GetEnableDetailedTracing())) {       \
-                    if (usePerfettoAndCategoryEnabled) {                                           \
+                if (CC_UNLIKELY(fEmitMode != ::skia_private::TraceEmitMode::kNone)) {              \
+                    if (fEmitMode == ::skia_private::TraceEmitMode::kPerfetto) {                   \
                         TRACE_EVENT_END(category);                                                 \
                     } else {                                                                       \
                         SK_INTERNAL_ATRACE_ARGS_END(__VA_ARGS__);                                  \
@@ -378,26 +374,28 @@ namespace skia_private {
             EventFinalizer(const EventFinalizer&) = delete;                                        \
             EventFinalizer& operator=(const EventFinalizer&) = delete;                             \
                                                                                                    \
-            EventFinalizer(EventFinalizer&&) = default;                                            \
+            EventFinalizer(EventFinalizer&&) = delete;                                             \
             EventFinalizer& operator=(EventFinalizer&&) = delete;                                  \
+                                                                                                   \
+            ::skia_private::TraceEmitMode fEmitMode;                                               \
         } finalizer;                                                                               \
     } SK_PERFETTO_UID(scoped_event) {                                                              \
-        [&]() {                                                                                    \
+        [&]() -> ::skia_private::TraceEmitMode {                                                   \
             static_assert(!force_always_trace ||                                                   \
                                   ::skia_private::StrEndsWithAndLongerThan(category, ".always"),   \
                           "[force_always_trace == true] requires [category] to end in '.always'"); \
-            const bool usePerfettoAndCategoryEnabled =                                             \
-                    SkAndroidFrameworkTraceUtils::GetUsePerfettoTrackEvents() &&                   \
-                    TRACE_EVENT_CATEGORY_ENABLED(category);                                        \
-            if (force_always_trace || usePerfettoAndCategoryEnabled ||                             \
-                CC_UNLIKELY(SkAndroidFrameworkTraceUtils::GetEnableDetailedTracing())) {           \
-                if (usePerfettoAndCategoryEnabled) {                                               \
-                    TRACE_EVENT_BEGIN(category, name, ##__VA_ARGS__);                              \
-                } else {                                                                           \
-                    SK_INTERNAL_ATRACE_ARGS_BEGIN(name, ##__VA_ARGS__);                            \
-                }                                                                                  \
+            if (CC_UNLIKELY(SkAndroidFrameworkTraceUtils::GetUsePerfettoTrackEvents() &&           \
+                            TRACE_EVENT_CATEGORY_ENABLED(category))) {                             \
+                TRACE_EVENT_BEGIN(category, name, ##__VA_ARGS__);                                  \
+                return ::skia_private::TraceEmitMode::kPerfetto;                                   \
             }                                                                                      \
-            return 0;                                                                              \
+            if (CC_UNLIKELY((force_always_trace ||                                                 \
+                             SkAndroidFrameworkTraceUtils::GetEnableDetailedTracing()) &&          \
+                            ATRACE_ENABLED())) {                                                   \
+                SK_INTERNAL_ATRACE_ARGS_BEGIN_DANGEROUS(name, ##__VA_ARGS__);                      \
+                return ::skia_private::TraceEmitMode::kATrace;                                     \
+            }                                                                                      \
+            return ::skia_private::TraceEmitMode::kNone;                                           \
         }()                                                                                        \
     }
 
