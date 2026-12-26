@@ -34,7 +34,6 @@
 #include "modules/skshaper/include/SkShaper.h"
 #include "modules/skunicode/include/SkUnicode.h"
 #include "src/core/SkLRUCache.h"
-#include "src/core/SkTDPQueue.h"
 #include "src/core/SkUTF.h"
 
 #if !defined(SK_DISABLE_LEGACY_SKSHAPER_FUNCTIONS)
@@ -44,6 +43,7 @@
 #include <hb-ot.h>
 #include <hb.h>
 
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -466,56 +466,65 @@ private:
     hb_script_t fCurrentScript;
 };
 
+// Always exactly four iterators, so a linear scan over cached run ends beats a heap: no allocation
+// and no virtual calls per comparison (shape() runs once per font fallback hole)
 class RunIteratorQueue {
 public:
-    void insert(SkShaper::RunIterator* runIterator, int priority) {
-        fEntries.insert({runIterator, priority});
-    }
+    // Entry order breaks ties between equal run ends: the font iterator is always run last
+    RunIteratorQueue(SkShaper::LanguageRunIterator& language,
+                     SkShaper::ScriptRunIterator& script,
+                     SkShaper::BiDiRunIterator& bidi,
+                     SkShaper::FontRunIterator& font)
+        : fEntries{{{&language, language.endOfCurrentRun()},
+                    {&script, script.endOfCurrentRun()},
+                    {&bidi, bidi.endOfCurrentRun()},
+                    {&font, font.endOfCurrentRun()}}} {}
 
     bool advanceRuns() {
-        const SkShaper::RunIterator* leastRun = fEntries.peek().runIterator;
-        if (leastRun->atEnd()) {
+        const Entry& least = this->least();
+        if (least.fRun->atEnd()) {
             SkASSERT(this->allRunsAreAtEnd());
             return false;
         }
-        const size_t leastEnd = leastRun->endOfCurrentRun();
-        SkShaper::RunIterator* currentRun = nullptr;
-        SkDEBUGCODE(size_t previousEndOfCurrentRun);
-        while ((currentRun = fEntries.peek().runIterator)->endOfCurrentRun() <= leastEnd) {
-            int priority = fEntries.peek().priority;
-            fEntries.pop();
-            SkDEBUGCODE(previousEndOfCurrentRun = currentRun->endOfCurrentRun());
-            currentRun->consume();
-            SkASSERT(previousEndOfCurrentRun < currentRun->endOfCurrentRun());
-            fEntries.insert({currentRun, priority});
+        const size_t leastEnd = least.fEnd;
+        for (Entry& entry : fEntries) {
+            if (entry.fEnd <= leastEnd) {
+                entry.fRun->consume();
+                SkASSERT(entry.fEnd < entry.fRun->endOfCurrentRun());
+                entry.fEnd = entry.fRun->endOfCurrentRun();
+            }
         }
         return true;
     }
 
-    size_t endOfCurrentRun() const {
-        return fEntries.peek().runIterator->endOfCurrentRun();
-    }
+    size_t endOfCurrentRun() const { return this->least().fEnd; }
 
 private:
+    struct Entry {
+        SkShaper::RunIterator* fRun;
+        size_t fEnd;
+    };
+
+    const Entry& least() const {
+        const Entry* least = &fEntries[0];
+        for (const Entry& entry : fEntries) {
+            if (entry.fEnd < least->fEnd) {
+                least = &entry;
+            }
+        }
+        return *least;
+    }
+
     bool allRunsAreAtEnd() const {
-        for (int i = 0; i < fEntries.count(); ++i) {
-            if (!fEntries.at(i).runIterator->atEnd()) {
+        for (const Entry& entry : fEntries) {
+            if (!entry.fRun->atEnd()) {
                 return false;
             }
         }
         return true;
     }
 
-    struct Entry {
-        SkShaper::RunIterator* runIterator;
-        int priority;
-    };
-    static bool CompareEntry(Entry const& a, Entry const& b) {
-        size_t aEnd = a.runIterator->endOfCurrentRun();
-        size_t bEnd = b.runIterator->endOfCurrentRun();
-        return aEnd  < bEnd || (aEnd == bEnd && a.priority < b.priority);
-    }
-    SkTDPQueue<Entry, CompareEntry> fEntries;
+    std::array<Entry, 4> fEntries;
 };
 
 struct ShapedGlyph {
@@ -728,6 +737,11 @@ private:
     const sk_sp<SkFontMgr> fFontMgr; // for fallback
     HBBuffer               fBuffer;
     hb_language_t          fUndefinedLanguage;
+    // HarfBuzz font of the last shaped run, reused while runs keep the same SkFont (SkParagraph
+    // shapes every fallback hole with its own shape() call); saves a font-cache lock and a
+    // hb_font_t allocation per run. Like fBuffer, assumes one shaper is not used concurrently
+    mutable SkFont         fLastFont;
+    mutable HBFont         fLastHBFont;
 
 #if !defined(SK_DISABLE_LEGACY_SKSHAPER_FUNCTIONS)
     void shape(const char* utf8, size_t utf8Bytes,
@@ -904,11 +918,7 @@ void ShaperHarfBuzz::shape(SkSpan<const char> utf8,
                            const Options& opts,
                            RunHandler* handler) const {
     SkASSERT(handler);
-    RunIteratorQueue runSegmenter;
-    runSegmenter.insert(&font,     3); // The font iterator is always run last in case of tie.
-    runSegmenter.insert(&bidi,     2);
-    runSegmenter.insert(&script,   1);
-    runSegmenter.insert(&language, 0);
+    RunIteratorQueue runSegmenter(language, script, bidi, font);
 
     this->wrap(utf8.data(), utf8.size(), bidi, language, script, font, runSegmenter,
                features.data(), features.size(), opts.width, opts.tracking, handler);
@@ -1492,17 +1502,19 @@ ShapedRun ShaperHarfBuzz::shape(char const * const utf8,
     // An HBFont is fairly inexpensive.
     // An HBFace is actually tied to the data, not the typeface.
     // The size of 100 here is completely arbitrary and used to match libtxt.
-    HBFont hbFont;
-    {
+    const SkFont& skFont = font.currentFont();
+    if (!fLastHBFont || fLastFont != skFont) {
         HBLockedFaceCache cache = get_hbFace_cache();
-        SkTypefaceID dataId = font.currentFont().getTypeface()->uniqueID();
+        SkTypefaceID dataId = skFont.getTypeface()->uniqueID();
         HBFont* typefaceFontCached = cache.find(dataId);
         if (!typefaceFontCached) {
-            HBFont typefaceFont(create_typeface_hb_font(*font.currentFont().getTypeface()));
+            HBFont typefaceFont(create_typeface_hb_font(*skFont.getTypeface()));
             typefaceFontCached = cache.insert(dataId, std::move(typefaceFont));
         }
-        hbFont = create_sub_hb_font(font.currentFont(), *typefaceFontCached);
+        fLastHBFont = create_sub_hb_font(skFont, *typefaceFontCached);
+        fLastFont = skFont;
     }
+    hb_font_t* hbFont = fLastHBFont.get();
     if (!hbFont) {
         return run;
     }
@@ -1525,7 +1537,7 @@ ShapedRun ShaperHarfBuzz::shape(char const * const utf8,
         }
     }
 
-    hb_shape(hbFont.get(), buffer, hbFeatures.data(), hbFeatures.size());
+    hb_shape(hbFont, buffer, hbFeatures.data(), hbFeatures.size());
     unsigned len = hb_buffer_get_length(buffer);
     if (len == 0) {
         return run;

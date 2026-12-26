@@ -20,12 +20,15 @@
 #include "tools/Resources.h"
 #include "tools/fonts/FontToolUtils.h"
 
+#include <algorithm>
 #include <cinttypes>
 #include <cstdint>
 #include <cstring>
-#include <memory>
+#include <iterator>
 #include <limits>
+#include <memory>
 #include <set>
+#include <utility>
 #include <vector>
 
 #if defined(SK_UNICODE_ICU_IMPLEMENTATION)
@@ -228,6 +231,78 @@ void cluster_test(skiatest::Reporter* reporter, const char* resource) {
     }
 
     shaper_test(reporter, resource, data.get());
+}
+
+// Switches fonts at the given run ends
+class FontSwitchRunIterator final : public SkShaper::FontRunIterator {
+public:
+    struct FontRun {
+        size_t fEnd;
+        SkFont fFont;
+    };
+    explicit FontSwitchRunIterator(std::vector<FontRun> runs) : fRuns(std::move(runs)) {}
+
+    void consume() override {
+        SkASSERT(fNext < fRuns.size());
+        ++fNext;
+    }
+    // Like the library iterators, the current run is empty until the first consume()
+    size_t endOfCurrentRun() const override { return fNext ? fRuns[fNext - 1].fEnd : 0; }
+    bool atEnd() const override { return fNext == fRuns.size(); }
+    const SkFont& currentFont() const override {
+        SkASSERT(fNext > 0);
+        return fRuns[fNext - 1].fFont;
+    }
+
+private:
+    std::vector<FontRun> fRuns;
+    size_t fNext = 0;
+};
+
+struct ShapedRunRecord {
+    size_t fBegin;
+    size_t fEnd;
+    SkTypefaceID fTypefaceID;
+    std::vector<SkGlyphID> fGlyphs;
+    std::vector<SkPoint> fPositions;
+};
+
+// Records every run of every line; positions are relative to the run start, so runs shaped in
+// one call compare directly with the same text shaped alone
+class RunRecorder final : public SkShaper::RunHandler {
+public:
+    std::vector<ShapedRunRecord> fRuns;
+
+    void beginLine() override {}
+    void runInfo(const RunInfo&) override {}
+    void commitRunInfo() override {}
+    Buffer runBuffer(const RunInfo& info) override {
+        fRuns.push_back({info.utf8Range.begin(),
+                         info.utf8Range.end(),
+                         info.fFont.getTypeface()->uniqueID(),
+                         std::vector<SkGlyphID>(info.glyphCount),
+                         std::vector<SkPoint>(info.glyphCount)});
+        ShapedRunRecord& run = fRuns.back();
+        return {run.fGlyphs.data(), run.fPositions.data(), nullptr, nullptr, {0, 0}};
+    }
+    void commitRunBuffer(const RunInfo&) override {}
+    void commitLine() override {}
+};
+
+std::vector<ShapedRunRecord> shape_with_font_runs(
+        const SkShaper& shaper,
+        SkUnicode* unicode,
+        const char* utf8,
+        std::vector<FontSwitchRunIterator::FontRun> runs) {
+    const size_t utf8Bytes = strlen(utf8);
+    FontSwitchRunIterator font(std::move(runs));
+    auto bidi = SkShapers::unicode::BidiRunIterator(
+            sk_ref_sp(unicode), utf8, utf8Bytes, SkBidiIterator::kLTR);
+    auto script = SkShapers::HB::ScriptRunIterator(utf8, utf8Bytes);
+    auto language = SkShaper::MakeStdLanguageRunIterator(utf8, utf8Bytes);
+    RunRecorder recorder;
+    shaper.shape(utf8, utf8Bytes, font, *bidi, *script, *language, nullptr, 0, 1000, &recorder);
+    return std::move(recorder.fRuns);
 }
 
 #endif  // defined(SK_SHAPER_HARFBUZZ_AVAILABLE) && defined(SK_SHAPER_UNICODE_AVAILABLE)
@@ -636,6 +711,91 @@ DEF_TEST(Shaper_BidiRunIteratorIllFormedUtf8, r) {
                         "%zu of %zu bytes",
                         bidi->endOfCurrentRun(),
                         utf8Bytes);
+    }
+}
+
+// A shaper reused across shape() calls and across runs of one call shapes each run with that
+// run's font: typeface and size changes, and a return to an earlier font, match a fresh shaper
+DEF_TEST(Shaper_ReusedShaperFollowsFontChanges, r) {
+    sk_sp<SkUnicode> unicode = get_unicode();
+    sk_sp<SkTypeface> abc = ToolUtils::CreateTypefaceFromResource("fonts/abc/abc.ttf");
+    sk_sp<SkTypeface> roboto = ToolUtils::CreateTypefaceFromResource("fonts/Roboto-Regular.ttf");
+    if (!unicode || !abc || !roboto) {
+        return;
+    }
+    const std::vector<SkFont> fonts = {
+            SkFont(abc, 20), SkFont(abc, 30), SkFont(roboto, 20), SkFont(abc, 20)};
+    auto reused = SkShapers::HB::ShaperDrivenWrapper(unicode, SkFontMgr::RefEmpty());
+
+    std::vector<std::vector<ShapedRunRecord>> expected;
+    for (const SkFont& font : fonts) {
+        auto fresh = SkShapers::HB::ShaperDrivenWrapper(unicode, SkFontMgr::RefEmpty());
+        expected.push_back(shape_with_font_runs(*fresh, unicode.get(), "abc", {{3, font}}));
+        REPORTER_ASSERT(r, expected.back().size() == 1, "%zu runs", expected.back().size());
+        if (expected.back().size() != 1) {
+            return;
+        }
+    }
+    REPORTER_ASSERT(r, expected[0][0].fGlyphs != expected[2][0].fGlyphs);
+    REPORTER_ASSERT(r, expected[0][0].fPositions != expected[1][0].fPositions);
+
+    for (size_t i = 0; i < fonts.size(); ++i) {
+        auto runs = shape_with_font_runs(*reused, unicode.get(), "abc", {{3, fonts[i]}});
+        REPORTER_ASSERT(r, runs.size() == 1, "font %zu: %zu runs", i, runs.size());
+        if (runs.size() == 1) {
+            REPORTER_ASSERT(r, runs[0].fGlyphs == expected[i][0].fGlyphs, "font %zu", i);
+            REPORTER_ASSERT(r, runs[0].fPositions == expected[i][0].fPositions, "font %zu", i);
+        }
+    }
+
+    auto runs = shape_with_font_runs(*reused,
+                                     unicode.get(),
+                                     "abcabcabcabc",
+                                     {{3, fonts[0]}, {6, fonts[1]}, {9, fonts[2]}, {12, fonts[3]}});
+    REPORTER_ASSERT(r, runs.size() == fonts.size(), "%zu runs", runs.size());
+    for (size_t i = 0; i < std::min(runs.size(), fonts.size()); ++i) {
+        REPORTER_ASSERT(r, runs[i].fGlyphs == expected[i][0].fGlyphs, "run %zu", i);
+        // Runs 0 and 1 share glyphs and differ only in size
+        REPORTER_ASSERT(r, runs[i].fPositions == expected[i][0].fPositions, "run %zu", i);
+    }
+}
+
+// When font, script and bidi runs end at the same byte, the shaper makes one run boundary there:
+// no empty run and no run spanning two fonts
+DEF_TEST(Shaper_TiedRunEnds, r) {
+    sk_sp<SkUnicode> unicode = get_unicode();
+    sk_sp<SkTypeface> abc = ToolUtils::CreateTypefaceFromResource("fonts/abc/abc.ttf");
+    sk_sp<SkTypeface> roboto = ToolUtils::CreateTypefaceFromResource("fonts/Roboto-Regular.ttf");
+    if (!unicode || !abc || !roboto) {
+        return;
+    }
+    auto shaper = SkShapers::HB::ShaperDrivenWrapper(unicode, SkFontMgr::RefEmpty());
+    // Latin, Hebrew, Latin: script and bidi level change at bytes 3 and 9, like the font
+    auto runs = shape_with_font_runs(
+            *shaper,
+            unicode.get(),
+            "abc\u05d0\u05d1\u05d2abc",
+            {{3, SkFont(abc, 20)}, {9, SkFont(roboto, 20)}, {12, SkFont(abc, 20)}});
+    std::sort(runs.begin(), runs.end(), [](const ShapedRunRecord& a, const ShapedRunRecord& b) {
+        return a.fBegin < b.fBegin;
+    });
+
+    static constexpr struct {
+        size_t begin;
+        size_t end;
+        bool roboto;
+    } kExpected[] = {{0, 3, false}, {3, 9, true}, {9, 12, false}};
+    REPORTER_ASSERT(r, runs.size() == std::size(kExpected), "%zu runs", runs.size());
+    for (size_t i = 0; i < std::min(runs.size(), std::size(kExpected)); ++i) {
+        const auto& expected = kExpected[i];
+        const SkTypefaceID typefaceID = (expected.roboto ? roboto : abc)->uniqueID();
+        REPORTER_ASSERT(r,
+                        runs[i].fBegin == expected.begin && runs[i].fEnd == expected.end,
+                        "run %zu: [%zu, %zu)",
+                        i,
+                        runs[i].fBegin,
+                        runs[i].fEnd);
+        REPORTER_ASSERT(r, runs[i].fTypefaceID == typefaceID, "run %zu", i);
     }
 }
 
