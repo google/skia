@@ -661,3 +661,133 @@ DEF_TEST(Fontations_ComputeBounds, reporter) {
         checkParity(zeroLen ? "synthetic_fvar_zero_len" : "synthetic_fvar_nonempty", tf, zeroLen);
     }
 }
+
+// Verifies that caching hinting_reliant() per SkTypeface_Fontations matches a fresh typeface
+// bit-for-bit across repeated strikes and hinting modes, for both a plain TrueType face and a
+// synthetic hinting-reliant ("DFKai-SB") copy whose 'name' table forces hinting under kNone.
+DEF_TEST(Fontations_HintingReliantCache, reporter) {
+    sk_sp<SkData> hintgaspData = GetResourceAsData("fonts/hintgasp.ttf");
+    REPORTER_ASSERT(reporter, hintgaspData != nullptr);
+    if (!hintgaspData) {
+        return;
+    }
+
+    // Patch "hintgasp" -> "DFKai-SB" (same 8-char length, listed in skrifa's HINT_RELIANT_NAMES)
+    // within the SFNT 'name' table so the synthetic copy takes the hinting_reliant() == true path.
+    auto makeTrickyCopy = [&](const SkData& src) -> sk_sp<SkData> {
+        std::vector<uint8_t> buf(src.bytes(), src.bytes() + src.size());
+        auto be16 = [&](size_t o) -> uint16_t { return (uint16_t(buf[o]) << 8) | buf[o + 1]; };
+        auto be32 = [&](size_t o) -> uint32_t { return (uint32_t(be16(o)) << 16) | be16(o + 2); };
+        size_t nameOff = 0, nameLen = 0;
+        if (buf.size() >= 12) {
+            const size_t numTables = be16(4);
+            for (size_t i = 0; i < numTables && 12 + (i + 1) * 16 <= buf.size(); ++i) {
+                const size_t rec = 12 + i * 16;
+                if (std::memcmp(buf.data() + rec, "name", 4) == 0) {
+                    nameOff = be32(rec + 8);
+                    nameLen = be32(rec + 12);
+                    break;
+                }
+            }
+        }
+        REPORTER_ASSERT(reporter,
+                        nameLen > 0 && nameOff <= buf.size() && nameLen <= buf.size() - nameOff);
+        if (nameLen == 0 || nameOff > buf.size() || nameLen > buf.size() - nameOff) {
+            return nullptr;
+        }
+        auto replaceInName = [&](const uint8_t* from, const uint8_t* to, size_t len) {
+            int count = 0;
+            for (size_t i = nameOff; i + len <= nameOff + nameLen; ++i) {
+                if (std::memcmp(buf.data() + i, from, len) == 0) {
+                    std::memcpy(buf.data() + i, to, len);
+                    ++count;
+                }
+            }
+            return count;
+        };
+        static constexpr uint8_t kOrigAscii[] = {'h', 'i', 'n', 't', 'g', 'a', 's', 'p'};
+        static constexpr uint8_t kTrickyAscii[] = {'D', 'F', 'K', 'a', 'i', '-', 'S', 'B'};
+        static constexpr uint8_t kOrigUtf16[] = {
+                0, 'h', 0, 'i', 0, 'n', 0, 't', 0, 'g', 0, 'a', 0, 's', 0, 'p'};
+        static constexpr uint8_t kTrickyUtf16[] = {
+                0, 'D', 0, 'F', 0, 'K', 0, 'a', 0, 'i', 0, '-', 0, 'S', 0, 'B'};
+        REPORTER_ASSERT(reporter, replaceInName(kOrigAscii, kTrickyAscii, sizeof(kOrigAscii)) > 0);
+        REPORTER_ASSERT(reporter, replaceInName(kOrigUtf16, kTrickyUtf16, sizeof(kOrigUtf16)) > 0);
+        return SkData::MakeWithCopy(buf.data(), buf.size());
+    };
+
+    sk_sp<SkData> trickyData = makeTrickyCopy(*hintgaspData);
+    sk_sp<SkTypeface> normalTf = SkTypeface_Make_Fontations(hintgaspData, SkFontArguments());
+    sk_sp<SkTypeface> trickyTf =
+            trickyData ? SkTypeface_Make_Fontations(trickyData, SkFontArguments()) : nullptr;
+    REPORTER_ASSERT(reporter, normalTf && trickyTf);
+    if (!normalTf || !trickyTf) {
+        return;
+    }
+
+    const int n = std::min(normalTf->countGlyphs(), 24);
+    std::vector<SkGlyphID> glyphs(n);
+    for (int i = 0; i < n; ++i) {
+        glyphs[i] = static_cast<SkGlyphID>(i);
+    }
+    auto measure = [&](const sk_sp<SkTypeface>& tf,
+                       SkScalar size,
+                       SkFontHinting hinting,
+                       std::vector<SkScalar>& widths,
+                       std::vector<SkRect>& bounds) {
+        SkFont font(tf, size);
+        font.setHinting(hinting);
+        font.setLinearMetrics(hinting == SkFontHinting::kNone);
+        font.setEdging(SkFont::Edging::kAntiAlias);
+        widths.resize(glyphs.size());
+        bounds.resize(glyphs.size());
+        font.getWidthsBounds(glyphs, widths, bounds, nullptr);
+    };
+
+    // Confirm the synthetic tricky copy forces hinted metrics under kNone+linear.
+    std::vector<SkScalar> normW, trickyW;
+    std::vector<SkRect> normB, trickyB;
+    measure(normalTf, 13.f, SkFontHinting::kNone, normW, normB);
+    measure(trickyTf, 13.f, SkFontHinting::kNone, trickyW, trickyB);
+    const bool differs =
+            std::memcmp(normW.data(), trickyW.data(), normW.size() * sizeof(SkScalar)) != 0 ||
+            std::memcmp(normB.data(), trickyB.data(), normB.size() * sizeof(SkRect)) != 0;
+    REPORTER_ASSERT(reporter, differs, "Expected synthetic hinting-reliant font to force hinting");
+
+    struct FaceCase {
+        const char* label;
+        sk_sp<SkData> data;
+        sk_sp<SkTypeface> sharedTf;
+    };
+    const FaceCase kFaces[] = {
+            {"hintgasp_normal", hintgaspData, normalTf},
+            {"hintgasp_tricky", trickyData, trickyTf},
+    };
+    for (const FaceCase& fc : kFaces) {
+        for (SkFontHinting hinting :
+             {SkFontHinting::kNone, SkFontHinting::kSlight, SkFontHinting::kNormal}) {
+            for (SkScalar size : {11.f, 14.f, 18.f, 24.f}) {
+                std::vector<SkScalar> cachedW, freshW;
+                std::vector<SkRect> cachedB, freshB;
+                measure(fc.sharedTf, size, hinting, cachedW, cachedB);
+                sk_sp<SkTypeface> freshTf = SkTypeface_Make_Fontations(fc.data, SkFontArguments());
+                REPORTER_ASSERT(reporter, freshTf != nullptr);
+                if (!freshTf) {
+                    continue;
+                }
+                measure(freshTf, size, hinting, freshW, freshB);
+                REPORTER_ASSERT(reporter,
+                                std::memcmp(cachedW.data(),
+                                            freshW.data(),
+                                            cachedW.size() * sizeof(SkScalar)) == 0 &&
+                                        std::memcmp(cachedB.data(),
+                                                    freshB.data(),
+                                                    cachedB.size() * sizeof(SkRect)) == 0,
+                                "%s: cached vs fresh mismatch at size=%g hinting=%d",
+                                fc.label,
+                                size,
+                                static_cast<int>(hinting));
+            }
+        }
+    }
+}

@@ -289,6 +289,11 @@ bool SkTypeface_Fontations::onGlyphMaskNeedsCurrentColor() const {
     return fGlyphMasksMayNeedCurrentColor;
 }
 
+bool SkTypeface_Fontations::isHintingReliant() const {
+    fHintingReliantOnce([this] { fHintingReliant = fontations_ffi::hinting_reliant(*fOutlines); });
+    return fHintingReliant;
+}
+
 void SkTypeface_Fontations::onCharsToGlyphs(SkSpan<const SkUnichar> chars,
                                             SkSpan<SkGlyphID> glyphs) const {
     SkASSERT(chars.size() == glyphs.size());
@@ -402,7 +407,7 @@ public:
 
         // Hinting-reliant fonts exist that display incorrect contours when not executing their
         // hinting instructions. Detect those and force-enable hinting for them.
-        if (fontations_ffi::hinting_reliant(*fOutlines)) {
+        if (realTypeface.isHintingReliant()) {
             fHintingInstance = fontations_ffi::make_mono_hinting_instance(
                     *fOutlines, fScale.y(), *fBridgeNormalizedCoords);
             fDoLinearMetrics = false;

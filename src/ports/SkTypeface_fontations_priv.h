@@ -215,6 +215,9 @@ public:
     SkSpan<const SkColor> getPalette() const {
         return SkSpan(reinterpret_cast<const SkColor*>(fPalette.data()), fPalette.size());
     }
+    // True if outlines need TrueType bytecode hinting to be correct (skrifa require_interpreter).
+    // Computed once per typeface, thread-safe.
+    bool isHintingReliant() const;
 
     static constexpr SkTypeface::FactoryId FactoryId = SkTypefaces::Fontations::FactoryId;
 
@@ -264,6 +267,8 @@ private:
 
     mutable SkOnce fGlyphMasksMayNeedCurrentColorOnce;
     mutable bool fGlyphMasksMayNeedCurrentColor;
+    mutable SkOnce fHintingReliantOnce;
+    mutable bool fHintingReliant = false;
 };
 
 #endif  // SkTypeface_Fontations_DEFINED
