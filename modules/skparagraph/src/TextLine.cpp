@@ -886,7 +886,11 @@ std::unique_ptr<Run> TextLine::ShapeString(ParagraphImpl* owner,
 
         Buffer runBuffer(const RunInfo& info) override {
             SkASSERT(!fRun);
-            fRun = std::make_unique<Run>(nullptr, info, 0, fLineHeight, fUseHalfLeading, fBaselineShift, 0, 0);
+            // The ellipsis is shaped into a single run, so its metrics are computed right here
+            SkFontMetrics fontMetrics;
+            info.fFont.getMetrics(&fontMetrics);
+            fRun = std::make_unique<Run>(nullptr, info, fontMetrics, 0, fLineHeight,
+                                         fUseHalfLeading, fBaselineShift, 0, 0);
             return fRun->newRunBuffer(&fBuffer, info.glyphCount);
         }
 

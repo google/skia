@@ -43,9 +43,17 @@ void OneLineShaper::commitRunBuffer(const RunInfo&) {
         if (fCurrentRun->textRange() == unresolved.fText) {
             // Nothing was resolved; preserve the initial run if it makes sense
             auto& front = fUnresolvedBlocks.front();
-            if (front.fRun != nullptr) {
-               unresolved.fRun = front.fRun;
+            if (front.hasRun()) {
+               // A hole lies inside one script run, so reshaping it gives one run; a split would
+               // hand front's whole glyph range to several blocks and move one run out twice
+               SkASSERT(unresolved.fText == front.fText);
+               SkASSERT(front.fRunIndex < currentRunIndex());
+               unresolved.fRunIndex = front.fRunIndex;
                unresolved.fGlyphs = front.fGlyphs;
+               // The block keeps front's run, so no block refers to the reshaped one; dropping
+               // it keeps failed fallback attempts from piling up until finish()
+               fShapedRuns.pop_back();
+               fCurrentRun = nullptr;
             }
             return;
         }
@@ -58,14 +66,15 @@ void OneLineShaper::commitRunBuffer(const RunInfo&) {
 void OneLineShaper::printState() {
     SkDebugf("Resolved: %zu\n", fResolvedBlocks.size());
     for (auto& resolved : fResolvedBlocks) {
-        if (resolved.fRun ==  nullptr) {
+        if (!resolved.hasRun()) {
             SkDebugf("[%zu:%zu) unresolved\n",
                     resolved.fText.start, resolved.fText.end);
             continue;
         }
         SkString name("???");
-        if (resolved.fRun->fFont.getTypeface() != nullptr) {
-            resolved.fRun->fFont.getTypeface()->getFamilyName(&name);
+        const SkFont& font = fShapedRuns[resolved.fRunIndex].fFont;
+        if (font.getTypeface() != nullptr) {
+            font.getTypeface()->getFamilyName(&name);
         }
         SkDebugf("[%zu:%zu) ", resolved.fGlyphs.start, resolved.fGlyphs.end);
         SkDebugf("[%zu:%zu) with %s\n",
@@ -112,7 +121,7 @@ void OneLineShaper::fillGaps(size_t startingCount) {
             }
 
             GlyphRange resolvedGlyphs(resolvedGlyphsStart, unresolved.fGlyphs.start);
-            RunBlock resolved(fCurrentRun, resolvedText, resolvedGlyphs, resolvedGlyphs.width());
+            RunBlock resolved(currentRunIndex(), resolvedText, resolvedGlyphs);
 
             if (resolvedGlyphs.width() == 0) {
                 // Extend the unresolved block with an empty resolved
@@ -139,7 +148,7 @@ void OneLineShaper::fillGaps(size_t startingCount) {
         }
 
         GlyphRange resolvedGlyphs(resolvedGlyphsStart, fCurrentRun->size());
-        RunBlock resolved(fCurrentRun, resolvedText, resolvedGlyphs, resolvedGlyphs.width());
+        RunBlock resolved(currentRunIndex(), resolvedText, resolvedGlyphs);
         fResolvedBlocks.emplace_back(resolved);
     }
 }
@@ -170,6 +179,14 @@ void OneLineShaper::finish(const Block& block, SkScalar height, SkScalar& advanc
         // shrink_to_fit() after shaping has little or nothing to do.
         fParagraph->fRuns.reserve_exact(SkToInt(fResolvedBlocks.size()));
     }
+    // At most one font switch per block. The array is never shrunk, so size it exactly on the
+    // first style block (usually the only one) instead of with reserve()'s growth slack
+    const int fontSwitchCount = fParagraph->fFontSwitches.size() + SkToInt(fResolvedBlocks.size());
+    if (fParagraph->fFontSwitches.empty()) {
+        fParagraph->fFontSwitches.reserve_exact(fontSwitchCount);
+    } else {
+        fParagraph->fFontSwitches.reserve(fontSwitchCount);
+    }
 
     // Go through all of them
     size_t lastTextEnd = blockText.start;
@@ -179,11 +196,13 @@ void OneLineShaper::finish(const Block& block, SkScalar height, SkScalar& advanc
             continue;
         }
 
-        if (resolvedBlock.fRun != nullptr) {
-            fParagraph->fFontSwitches.emplace_back(resolvedBlock.fText.start, resolvedBlock.fRun->fFont);
+        Run* run = resolvedBlock.hasRun() ? &fShapedRuns[resolvedBlock.fRunIndex] : nullptr;
+        if (run != nullptr) {
+            // Not moved out yet: a block covering a whole run is the only block of that run
+            SkASSERT(run->fGlyphData != nullptr);
+            fParagraph->fFontSwitches.emplace_back(resolvedBlock.fText.start, run->fFont);
         }
 
-        auto run = resolvedBlock.fRun;
         auto glyphs = resolvedBlock.fGlyphs;
         auto text = resolvedBlock.fText;
         if (lastTextEnd != text.start) {
@@ -193,13 +212,12 @@ void OneLineShaper::finish(const Block& block, SkScalar height, SkScalar& advanc
         }
         lastTextEnd = text.end;
 
-        if (resolvedBlock.isFullyResolved()) {
-            // Just move the entire run
-            resolvedBlock.fRun->fIndex = this->fParagraph->fRuns.size();
-            this->fParagraph->fRuns.emplace_back(*resolvedBlock.fRun);
-            resolvedBlock.fRun.reset();
+        if (run == nullptr) {
             continue;
-        } else if (run == nullptr) {
+        } else if (glyphs.width() == run->size()) {
+            // The block is the only one of its run (see the SkASSERT above), so move, not copy
+            run->fIndex = this->fParagraph->fRuns.size();
+            this->fParagraph->fRuns.emplace_back(std::move(*run));
             continue;
         }
 
@@ -216,6 +234,7 @@ void OneLineShaper::finish(const Block& block, SkScalar height, SkScalar& advanc
         this->fParagraph->fRuns.emplace_back(
                     this->fParagraph,
                     info,
+                    run->fFontMetrics,  // the piece keeps the run's font
                     run->fClusterStart,
                     height,
                     block.fStyle.getHalfLeading(),
@@ -266,6 +285,8 @@ void OneLineShaper::finish(const Block& block, SkScalar height, SkScalar& advanc
     }
     // The blocks of this style block are now runs; the next style block starts empty
     fResolvedBlocks.clear();
+    fShapedRuns.clear();
+    fCurrentRun = nullptr;
 }
 
 // Make it [left:right) regardless of a text direction
@@ -287,22 +308,20 @@ void OneLineShaper::addFullyResolved() {
     if (this->fCurrentRun->fTextRange.empty()) {
         return;
     }
-    RunBlock resolved(fCurrentRun,
+    RunBlock resolved(currentRunIndex(),
                       this->fCurrentRun->fTextRange,
-                      GlyphRange(0, this->fCurrentRun->size()),
-                      this->fCurrentRun->size());
+                      GlyphRange(0, this->fCurrentRun->size()));
     fResolvedBlocks.emplace_back(resolved);
 }
 
 void OneLineShaper::addUnresolvedWithRun(GlyphRange glyphRange) {
     auto extendedText = this->clusteredText(glyphRange); // It also modifies glyphRange if needed
-    RunBlock unresolved(fCurrentRun, extendedText, glyphRange, 0);
+    RunBlock unresolved(currentRunIndex(), extendedText, glyphRange);
     if (unresolved.fGlyphs.width() == fCurrentRun->size()) {
         SkASSERT(unresolved.fText.width() == fCurrentRun->fTextRange.width());
     } else if (!fUnresolvedBlocks.empty()) {
         auto& lastUnresolved = fUnresolvedBlocks.back();
-        if (lastUnresolved.fRun != nullptr &&
-            lastUnresolved.fRun->fIndex == fCurrentRun->fIndex) {
+        if (lastUnresolved.fRunIndex == currentRunIndex()) {
 
             if (lastUnresolved.fText.end == unresolved.fText.start) {
               // Two pieces next to each other - can join them
@@ -629,8 +648,10 @@ bool OneLineShaper::iterateThroughShapingRegions(const ShapeVisitor& shape) {
             1,
             SkShaper::RunHandler::Range(0, placeholder.fRange.width())
         };
+        // Neighboring placeholders often share the style, and so the font
         auto& run = fParagraph->fRuns.emplace_back(this->fParagraph,
                                        runInfo,
+                                       this->fontMetrics(font),
                                        placeholder.fRange.start,
                                        0.0f,
                                        0.0f,

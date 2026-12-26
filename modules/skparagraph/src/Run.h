@@ -57,8 +57,11 @@ class DirText {
 
 class Run {
 public:
+    // fontMetrics must be info.fFont's metrics; callers that make many runs with one font
+    // compute them once
     Run(ParagraphImpl* owner,
         const SkShaper::RunHandler::RunInfo& info,
+        const SkFontMetrics& fontMetrics,
         size_t firstChar,
         SkScalar heightMultiplier,
         bool useHalfLeading,

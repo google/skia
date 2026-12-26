@@ -3,6 +3,7 @@
 #define LineBreaker_DEFINED
 
 #include <functional>  // std::function
+#include <optional>
 #include <queue>
 #include "include/core/SkSpan.h"
 #include "modules/skparagraph/include/TextStyle.h"
@@ -21,8 +22,7 @@ public:
         , fUseHalfLeading(false)
         , fBaselineShift(0.0f)
         , fAdvance(SkPoint::Make(0.0f, 0.0f))
-        , fUnresolvedGlyphs(0)
-        , fUniqueRunId(paragraph->fRuns.size()){ }
+        , fUnresolvedGlyphs(0) { }
 
     bool shape();
 
@@ -38,27 +38,25 @@ public:
 
 private:
 
+    // RunBlock::fRunIndex of text that no font has shaped yet
+    static constexpr int kNoRun = -1;
+
     struct RunBlock {
-        RunBlock() : fRun(nullptr) { }
-
         // First unresolved block
-        explicit RunBlock(TextRange text) : fRun(nullptr), fText(text) { }
+        explicit RunBlock(TextRange text) : fText(text) { }
 
-        RunBlock(std::shared_ptr<Run> run, TextRange text, GlyphRange glyphs, size_t score)
-            : fRun(std::move(run))
+        RunBlock(int runIndex, TextRange text, GlyphRange glyphs)
+            : fRunIndex(runIndex)
             , fText(text)
             , fGlyphs(glyphs) { }
 
-        // Entire run comes as one block fully resolved
-        explicit RunBlock(std::shared_ptr<Run> run)
-            : fRun(std::move(run))
-            , fText(fRun->fTextRange)
-            , fGlyphs(GlyphRange(0, fRun->size())) { }
+        bool hasRun() const { return fRunIndex != kNoRun; }
 
-        std::shared_ptr<Run> fRun;
+        // The run in fShapedRuns that fGlyphs index into. An index rather than a shared_ptr: the
+        // runs are owned by fShapedRuns, so a block costs no allocation and no refcount
+        int fRunIndex = kNoRun;
         TextRange fText;
         GlyphRange fGlyphs;
-        bool isFullyResolved() { return fRun != nullptr && fGlyphs.width() == fRun->size(); }
     };
 
     using ShapeVisitor =
@@ -89,18 +87,32 @@ private:
     void commitLine() override {}
 
     Buffer runBuffer(const RunInfo& info) override {
-        fCurrentRun = std::make_shared<Run>(fParagraph,
-                                           info,
-                                           fCurrentText.start,
-                                           fHeight,
-                                           fUseHalfLeading,
-                                           fBaselineShift,
-                                           ++fUniqueRunId,
-                                           fAdvance.fX);
+        fCurrentRun = &fShapedRuns.emplace_back(fParagraph,
+                                                info,
+                                                this->fontMetrics(info.fFont),
+                                                fCurrentText.start,
+                                                fHeight,
+                                                fUseHalfLeading,
+                                                fBaselineShift,
+                                                0,  // finish() assigns the final index
+                                                fAdvance.fX);
         return fCurrentRun->newRunBuffer(&fShapingBuffer, info.glyphCount);
     }
+    // runBuffer() appends every run it starts, so the current run is always the last one
+    int currentRunIndex() const { return SkToInt(fShapedRuns.size()) - 1; }
 
     void commitRunBuffer(const RunInfo&) override;
+
+    // Fallback holes are shaped one by one, mostly with the same font as the hole before, and
+    // getMetrics() goes through the strike cache each time
+    const SkFontMetrics& fontMetrics(const SkFont& font) {
+        if (!fLastFontMetrics || fLastFontMetrics->fFont != font) {
+            SkFontMetrics metrics;
+            font.getMetrics(&metrics);
+            fLastFontMetrics = FontMetrics{font, metrics};
+        }
+        return fLastFontMetrics->fMetrics;
+    }
 
     TextRange clusteredText(GlyphRange& glyphs);
     ClusterIndex clusterIndex(GlyphIndex glyph) {
@@ -119,13 +131,24 @@ private:
     SkScalar fBaselineShift;
     SkVector fAdvance;
     size_t fUnresolvedGlyphs;
-    size_t fUniqueRunId;
 
-    // TODO: Something that is not thead-safe since we don't need it
-    std::shared_ptr<Run> fCurrentRun;
+    // Runs shaped for the current style block, referenced by index from the blocks; emptied in
+    // finish(). A deque so that growing it never moves a run
+    std::deque<Run> fShapedRuns;
+    // The run the shaper is filling: the back of fShapedRuns, null once it is dropped or
+    // finish() empties fShapedRuns
+    Run* fCurrentRun = nullptr;
     Run::ShapingBuffer fShapingBuffer;
     std::deque<RunBlock> fUnresolvedBlocks;
     std::vector<RunBlock> fResolvedBlocks;
+
+    struct FontMetrics {
+        SkFont fFont;
+        SkFontMetrics fMetrics;
+    };
+    // The font of the last fontMetrics() call and its metrics; kept across style blocks, since
+    // neighboring blocks often share the font
+    std::optional<FontMetrics> fLastFontMetrics;
 };
 
 }  // namespace textlayout

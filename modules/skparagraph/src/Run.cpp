@@ -33,6 +33,7 @@ sk_sp<Run::GlyphData> Run::GlyphData::Make(size_t n, bool hasOffsets) {
 
 Run::Run(ParagraphImpl* owner,
          const SkShaper::RunHandler::RunInfo& info,
+         const SkFontMetrics& fontMetrics,
          size_t firstChar,
          SkScalar heightMultiplier,
          bool useHalfLeading,
@@ -44,6 +45,7 @@ Run::Run(ParagraphImpl* owner,
     , fClusterRange(EMPTY_CLUSTERS)
     , fFont(info.fFont)
     , fClusterStart(firstChar)
+    , fFontMetrics(fontMetrics)
     , fHeightMultiplier(heightMultiplier)
     , fUseHalfLeading(useHalfLeading)
     , fBaselineShift(baselineShift)
@@ -55,8 +57,6 @@ Run::Run(ParagraphImpl* owner,
     fIndex = index;
     fUtf8Range = info.utf8Range;
     fOffset = SkVector::Make(offsetX, 0);
-
-    info.fFont.getMetrics(&fFontMetrics);
 
     this->calculateMetrics();
 

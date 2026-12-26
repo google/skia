@@ -7,6 +7,8 @@
 #include "include/core/SkBitmap.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColor.h"
+#include "include/core/SkFont.h"
+#include "include/core/SkFontMetrics.h"
 #include "include/core/SkFontMgr.h"
 #include "include/core/SkFontStyle.h"
 #include "include/core/SkRefCnt.h"
@@ -1280,4 +1282,74 @@ DEF_TEST(SkParagraph_FontCollectionSameManagerInEveryField, reporter) {
     auto typefaces = fontCollection->findTypefaces({family}, SkFontStyle::Normal());
     REPORTER_ASSERT(reporter,
                     typefaces.size() == 1 && typefaces[0]->uniqueID() == italic->uniqueID());
+}
+
+// When the font alternates per character, each run (one per fallback hole) keeps its own font's
+// metrics, its text and its index, also when a relayout shapes the text again
+DEF_TEST(SkParagraph_AlternatingFontRunsKeepOwnMetrics, reporter) {
+    auto abc =
+            ToolUtils::TestFontMgr()->makeFromStream(GetResourceAsStream("fonts/abc/abc.ttf"), {});
+    auto roboto = ToolUtils::TestFontMgr()->makeFromStream(
+            GetResourceAsStream("fonts/Roboto-Regular.ttf"), {});
+    if (!abc || !roboto) {
+        // Under --nonativeFonts, MakePortableFontMgr returns null for streams
+        return;
+    }
+    auto provider = sk_make_sp<StrictTypefaceFontProvider>();
+    provider->registerTypeface(abc, SkString("Abc"));
+    provider->registerTypeface(roboto, SkString("Roboto"));
+    auto fonts = sk_make_sp<FontCollection>();
+    fonts->setAssetFontManager(std::move(provider));
+    fonts->disableFontFallback();
+    // Otherwise the relayout copies the runs from the cache instead of shaping again
+    fonts->getParagraphCache()->turnOn(false);
+
+    TextStyle style;
+    style.setFontFamilies({SkString("Abc"), SkString("Roboto")});
+    style.setFontSize(20);
+    ParagraphStyle paragraphStyle;
+    paragraphStyle.setTextStyle(style);
+    ParagraphBuilderImpl builder(paragraphStyle, fonts, get_unicode());
+    builder.pushStyle(style);
+    // abc.ttf maps only a, b and c, so every x falls back to Roboto
+    builder.addText("axbxcxaxbxcx");
+    auto paragraph = builder.Build();
+    auto* impl = static_cast<ParagraphImpl*>(paragraph.get());
+
+    SkFontMetrics abcMetrics;
+    SkFont(abc, 20).getMetrics(&abcMetrics);
+    SkFontMetrics robotoMetrics;
+    SkFont(roboto, 20).getMetrics(&robotoMetrics);
+    REPORTER_ASSERT(reporter, abcMetrics.fAscent != robotoMetrics.fAscent);
+
+    for (bool relayout : {false, true}) {
+        skiatest::ReporterContext ctx(reporter, SkStringPrintf("relayout %d", relayout));
+        if (relayout) {
+            impl->markDirty();
+        }
+        paragraph->layout(1000);
+        // Internal runs: line heights come from their metrics, and lines refer to them by index
+        SkSpan<Run> runs = impl->runs();
+        REPORTER_ASSERT(reporter, runs.size() == 12, "%zu runs", runs.size());
+        for (size_t i = 0; i < runs.size(); ++i) {
+            const Run& run = runs[i];
+            const bool isX = i % 2 == 1;
+            const SkFontMetrics& metrics = isX ? robotoMetrics : abcMetrics;
+            REPORTER_ASSERT(
+                    reporter,
+                    run.font().getTypeface()->uniqueID() == (isX ? roboto : abc)->uniqueID(),
+                    "run %zu",
+                    i);
+            REPORTER_ASSERT(reporter, run.textRange() == TextRange(i, i + 1), "run %zu", i);
+            REPORTER_ASSERT(reporter, run.index() == i, "run %zu: index %zu", i, run.index());
+            REPORTER_ASSERT(reporter,
+                            run.ascent() == metrics.fAscent && run.descent() == metrics.fDescent &&
+                                    run.leading() == metrics.fLeading,
+                            "run %zu: ascent %g descent %g leading %g",
+                            i,
+                            run.ascent(),
+                            run.descent(),
+                            run.leading());
+        }
+    }
 }
