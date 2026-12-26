@@ -541,7 +541,17 @@ protected:
         static const constexpr value_type BITMAP = 4;
     };
 
-    GlyphMetrics generateMetrics(const SkGlyph& glyph, SkArenaAlloc*) override {
+    GlyphMetrics generateMetrics(const SkGlyph& glyph, SkArenaAlloc* alloc) override {
+        bool hasAdvance = false;
+        GlyphMetrics mx = this->generateMetricsImpl(glyph, alloc, &hasAdvance);
+        if (!hasAdvance) {
+            mx.advance =
+                    fRemainingMatrix.mapPoint({this->getUnhintedAdvance(glyph.getGlyphID()), 0});
+        }
+        return mx;
+    }
+
+    GlyphMetrics generateMetricsImpl(const SkGlyph& glyph, SkArenaAlloc*, bool* hasAdvance) {
         GlyphMetrics mx(glyph.maskFormat());
 
         bool has_colrv1_glyph = false;
@@ -593,9 +603,6 @@ protected:
             doLinearMetrics = true;
         }
 
-        float x_advance = 0.0f;
-        x_advance = fontations_ffi::unhinted_advance_width_or_zero(
-                *fBridgeFontRef, fScale.y(), *fBridgeNormalizedCoords, glyph.getGlyphID());
         if (!doLinearMetrics) {
             fontations_ffi::BridgeScalerMetrics scalerMetrics;
             if (auto generatedPath = generatePathImpl(glyph.getGlyphID(),
@@ -612,13 +619,13 @@ protected:
                     // TODO(drott): Remove this workaround for fontations returning 0
                     // for a space glyph without contours, compare
                     // https://github.com/googlefonts/fontations/issues/905
-                    if (hinted_advance != x_advance && hinted_advance != 0) {
-                        x_advance = hinted_advance;
+                    if (hinted_advance != 0) {
+                        mx.advance = fRemainingMatrix.mapPoint({hinted_advance, 0});
+                        *hasAdvance = true;
                     }
                 }
             }
         }
-        mx.advance = fRemainingMatrix.mapPoint({x_advance, 0});
 
         if (has_colrv1_glyph || has_colrv0_glyph) {
             mx.extraBits = has_colrv1_glyph ? ScalerContextBits::COLRv1 : ScalerContextBits::COLRv0;
@@ -731,6 +738,7 @@ protected:
 
             if (SkIsFinite(bitmapMetrics.advance)) {
                 mx.advance = matrix.mapVector(bitmapMetrics.advance, 0);
+                *hasAdvance = true;
             }
         } else {
             mx.extraBits = ScalerContextBits::PATH;
@@ -989,6 +997,14 @@ protected:
     }
 
 private:
+    float getUnhintedAdvance(SkGlyphID glyphId) {
+        if (!fGlyphMetrics) {
+            fGlyphMetrics = fontations_ffi::make_glyph_metrics(
+                    *fBridgeFontRef, fScale.y(), *fBridgeNormalizedCoords);
+        }
+        return fontations_ffi::unhinted_advance_width_or_zero(**fGlyphMetrics, glyphId);
+    }
+
     SkVector fScale;
     SkMatrix fRemainingMatrix;
     sk_sp<SkData> fFontData = nullptr;
@@ -999,6 +1015,10 @@ private:
     const raw_ref<const fontations_ffi::BridgeMappingIndex> fMappingIndex;
     const SkSpan<const SkColor> fPalette;
     rust::Box<fontations_ffi::BridgeHintingInstance> fHintingInstance;
+    // Lazily populated strike-level glyph metrics for unhinted advances.
+    // Borrows fBridgeFontRef and fBridgeNormalizedCoords; safe because
+    // SkTypeface_Fontations outlives SkScalerContext (same invariant as the raw_refs above).
+    std::optional<rust::Box<fontations_ffi::BridgeGlyphMetrics>> fGlyphMetrics;
     bool fDoLinearMetrics = false;
     // Keeping the path extraction target buffers around significantly avoids
     // allocation churn.

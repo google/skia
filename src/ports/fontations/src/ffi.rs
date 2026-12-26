@@ -24,11 +24,11 @@ use crate::{
         font_or_collection, font_ref_is_valid, get_font_style, get_outline_collection,
         get_skia_metrics, get_unscaled_metrics, has_any_color_table, is_embeddable, is_fixed_pitch,
         is_script_style, is_serif_style, is_subsettable, italic_angle, lookup_glyph_or_zero,
-        make_font_ref, make_mapping_index, normalized_coords_equal, num_axes, num_glyphs,
-        num_named_instances, outline_format, populate_axes, resolve_into_normalized_coords,
-        table_data, table_tags, unhinted_advance_width_or_zero, units_per_em_or_zero,
-        variation_position, BridgeFontRef, BridgeMappingIndex, BridgeNormalizedCoords,
-        BridgeOutlineCollection,
+        make_font_ref, make_glyph_metrics, make_mapping_index, normalized_coords_equal, num_axes,
+        num_glyphs, num_named_instances, outline_format, populate_axes,
+        resolve_into_normalized_coords, table_data, table_tags, unhinted_advance_width_or_zero,
+        units_per_em_or_zero, variation_position, BridgeFontRef, BridgeGlyphMetrics,
+        BridgeMappingIndex, BridgeNormalizedCoords, BridgeOutlineCollection,
     },
     bitmap::{bitmap_glyph, bitmap_metrics, has_bitmap_glyph, png_data,
              alpha_mask_data, alpha_mask_size, has_alpha_mask,
@@ -271,12 +271,14 @@ pub mod ffi {
 
         fn shrink_verbs_points_if_needed(verbs: &mut Vec<u8>, points: &mut Vec<FfiPoint>);
 
-        fn unhinted_advance_width_or_zero(
-            font_ref: &BridgeFontRef,
+        type BridgeGlyphMetrics<'a>;
+        unsafe fn make_glyph_metrics<'a>(
+            font_ref: &'a BridgeFontRef<'a>,
             size: f32,
-            coords: &BridgeNormalizedCoords,
-            glyph_id: u16,
-        ) -> f32;
+            coords: &'a BridgeNormalizedCoords,
+        ) -> Box<BridgeGlyphMetrics<'a>>;
+        fn unhinted_advance_width_or_zero(glyph_metrics: &BridgeGlyphMetrics, glyph_id: u16)
+            -> f32;
         fn units_per_em_or_zero(font_ref: &BridgeFontRef) -> u16;
         fn get_skia_metrics(
             font_ref: &BridgeFontRef,

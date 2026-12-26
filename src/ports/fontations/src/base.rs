@@ -83,17 +83,27 @@ pub fn fill_glyph_to_unicode_map(font_ref: &BridgeFontRef, map: &mut [u32]) {
     });
 }
 
-pub fn unhinted_advance_width_or_zero(
-    font_ref: &BridgeFontRef,
+pub struct BridgeGlyphMetrics<'a>(Option<GlyphMetrics<'a>>);
+
+pub fn make_glyph_metrics<'a>(
+    font_ref: &'a BridgeFontRef<'a>,
     size: f32,
-    coords: &BridgeNormalizedCoords,
-    glyph_id: u16,
-) -> f32 {
-    font_ref
-        .with_font(|f| {
-            GlyphMetrics::new(f, Size::new(size), coords.normalized_coords.coords())
-                .advance_width(GlyphId::from(glyph_id))
-        })
+    coords: &'a BridgeNormalizedCoords,
+) -> Box<BridgeGlyphMetrics<'a>> {
+    Box::new(BridgeGlyphMetrics(font_ref.with_font(|f| {
+        Some(GlyphMetrics::new(
+            f,
+            Size::new(size),
+            coords.normalized_coords.coords(),
+        ))
+    })))
+}
+
+pub fn unhinted_advance_width_or_zero(glyph_metrics: &BridgeGlyphMetrics, glyph_id: u16) -> f32 {
+    glyph_metrics
+        .0
+        .as_ref()
+        .and_then(|m| m.advance_width(GlyphId::from(glyph_id)))
         .unwrap_or_default()
 }
 
@@ -567,8 +577,9 @@ mod test {
     use crate::{
         coordinates_for_shifted_named_instance_index,
         ffi::{BridgeFontStyle, SkiaDesignCoordinate},
-        font_or_collection, font_ref_is_valid, get_font_style, make_font_ref, num_axes,
-        num_named_instances, resolve_into_normalized_coords,
+        font_or_collection, font_ref_is_valid, get_font_style, make_font_ref, make_glyph_metrics,
+        num_axes, num_glyphs, num_named_instances, resolve_into_normalized_coords,
+        unhinted_advance_width_or_zero,
     };
     use std::fs;
 
@@ -766,5 +777,57 @@ mod test {
             &mut [],
         );
         assert_eq!(num_coords, 0);
+    }
+
+    #[test]
+    fn test_glyph_metrics_advances() {
+        use skrifa::{instance::Size, metrics::GlyphMetrics, GlyphId};
+
+        let cases: &[(&str, &[SkiaDesignCoordinate])] = &[
+            (TEST_CONDENSED_BOLD_ITALIC, &[]),
+            (TEST_VARIABLE, &[]),
+            (
+                TEST_VARIABLE,
+                &[SkiaDesignCoordinate {
+                    axis: u32::from_be_bytes(*b"wght"),
+                    value: 600.0,
+                }],
+            ),
+        ];
+
+        for &(filename, design_coords) in cases {
+            let file_buffer = fs::read(filename).expect("Font could not be opened.");
+            let font_ref = make_font_ref(&file_buffer, 0);
+            assert!(font_ref_is_valid(&font_ref));
+            let coords = resolve_into_normalized_coords(&font_ref, design_coords);
+            let count = num_glyphs(&font_ref);
+
+            for &size in &[0.0_f32, 12.5_f32, 16.0_f32, 24.0_f32] {
+                let metrics = make_glyph_metrics(&font_ref, size, &coords);
+                for gid in 0..count {
+                    let cached = unhinted_advance_width_or_zero(&metrics, gid);
+                    let direct = font_ref
+                        .with_font(|f| {
+                            GlyphMetrics::new(f, Size::new(size), coords.normalized_coords.coords())
+                                .advance_width(GlyphId::from(gid))
+                        })
+                        .unwrap_or_default();
+                    assert_eq!(
+                        cached.to_bits(),
+                        direct.to_bits(),
+                        "Advance mismatch for {filename} size={size} gid={gid}"
+                    );
+                }
+                // Out-of-range glyph ID returns 0.0.
+                assert_eq!(unhinted_advance_width_or_zero(&metrics, u16::MAX), 0.0);
+            }
+        }
+
+        // Invalid font returns 0.0 without panicking.
+        let garbage = [0u8; 12];
+        let invalid_ref = make_font_ref(&garbage, 0);
+        let invalid_coords = resolve_into_normalized_coords(&invalid_ref, &[]);
+        let invalid_metrics = make_glyph_metrics(&invalid_ref, 16.0, &invalid_coords);
+        assert_eq!(unhinted_advance_width_or_zero(&invalid_metrics, 0), 0.0);
     }
 }

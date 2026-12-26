@@ -791,3 +791,271 @@ DEF_TEST(Fontations_HintingReliantCache, reporter) {
         }
     }
 }
+
+DEF_TEST(Fontations_GlyphAdvanceParity, reporter) {
+    struct FontCase {
+        const char* resource;
+        SkFourByteTag axisTag;
+        float axisValue;
+        bool checkPositiveSpace;
+        bool enableEmbeddedBitmaps;
+        float expectedGid0Advance;  // If > 0, assert exact advance for gid 0 (when !skewed).
+        int positiveFallbackGid;    // If >= 0, assert advance > 0 for this glyph (COLR/bitmap).
+    };
+    static constexpr FontCase kCases[] = {
+            {kFontResource, 0, 0.0f, false, false, 0.0f, -1},
+            {kNoCapHeightResource, 0, 0.0f, true, false, 0.0f, -1},
+            {"fonts/Roboto-Regular.ttf", 0, 0.0f, true, false, 0.0f, -1},
+            {"fonts/hintgasp.ttf", 0, 0.0f, false, false, 0.0f, -1},
+            {"fonts/7630.otf", 0, 0.0f, false, false, 0.0f, -1},
+            {kVariableCollectionResource, 0, 0.0f, false, false, 0.0f, -1},
+            {kVariableCollectionResource,
+             SkSetFourByteTag('w', 'g', 'h', 't'),
+             700.0f,
+             false,
+             false,
+             0.0f,
+             -1},
+            {kVariableResource, 0, 0.0f, false, false, 0.0f, 8},
+            {"fonts/Variable.ttf",
+             SkSetFourByteTag('w', 'g', 'h', 't'),
+             600.0f,
+             false,
+             false,
+             0.0f,
+             -1},
+            {"fonts/cbdt.ttf", 0, 0.0f, false, false, 12.0f, 1},
+            {"fonts/sbix.ttf", 0, 0.0f, false, false, 0.0f, 0},
+            {"fonts/ebdt_glyf.ttf", 0, 0.0f, false, true, 12.0f, 1},
+    };
+    // MakeCanonicalized uses default SkSurfaceProps (kUnknown pixel geometry), which collapses
+    // kSubpixelAntiAlias to kAntiAlias and kFull to kNormal.
+    static constexpr SkFontHinting kHintings[] = {
+            SkFontHinting::kNone,
+            SkFontHinting::kSlight,
+            SkFontHinting::kNormal,
+    };
+    static constexpr SkFont::Edging kEdgings[] = {
+            SkFont::Edging::kAlias,
+            SkFont::Edging::kAntiAlias,
+    };
+
+    auto makeTypeface = [](const sk_sp<SkData>& data, const FontCase& fc) {
+        SkFontArguments args;
+        SkFontArguments::VariationPosition::Coordinate coord{fc.axisTag, fc.axisValue};
+        if (fc.axisTag != 0) {
+            args.setVariationDesignPosition({&coord, 1});
+        }
+        return SkTypeface_Make_Fontations(data, args);
+    };
+
+    for (const FontCase& fc : kCases) {
+        sk_sp<SkData> fontData = GetResourceAsData(fc.resource);
+        REPORTER_ASSERT(reporter, fontData, "Missing test resource %s", fc.resource);
+        if (!fontData) {
+            continue;
+        }
+        sk_sp<SkTypeface> batchTf = makeTypeface(fontData, fc);
+        REPORTER_ASSERT(reporter, batchTf, "Failed to create typeface for %s", fc.resource);
+        if (!batchTf) {
+            continue;
+        }
+
+        const int glyphCount = std::min(batchTf->countGlyphs(), 24);
+        std::vector<SkGlyphID> glyphs;
+        glyphs.reserve(static_cast<size_t>(glyphCount) + 2);
+        for (int i = 0; i < glyphCount; ++i) {
+            glyphs.push_back(static_cast<SkGlyphID>(i));
+        }
+        const SkGlyphID spaceGlyph = batchTf->unicharToGlyph(' ');
+        if (spaceGlyph != 0 &&
+            std::find(glyphs.begin(), glyphs.end(), spaceGlyph) == glyphs.end()) {
+            glyphs.push_back(spaceGlyph);
+        }
+        // Exercise out-of-range glyph ID handling.
+        const bool hasOob = batchTf->countGlyphs() < 65530;
+        if (hasOob) {
+            glyphs.push_back(static_cast<SkGlyphID>(batchTf->countGlyphs() + 1));
+        }
+
+        // Fresh single-glyph strikes use distinct SkTypefaceIDs to bypass SkStrikeCache.
+        auto configureFont = [&](SkFont& font,
+                                 SkFontHinting hinting,
+                                 SkFont::Edging edging,
+                                 bool linear,
+                                 bool forceAutoHint,
+                                 bool skewed) {
+            font.setHinting(hinting);
+            font.setEdging(edging);
+            font.setLinearMetrics(linear);
+            font.setForceAutoHinting(forceAutoHint);
+            font.setEmbeddedBitmaps(fc.enableEmbeddedBitmaps);
+            font.setSubpixel(hinting == SkFontHinting::kSlight || hinting == SkFontHinting::kNone);
+            if (skewed) {
+                font.setScaleX(1.25f);
+                font.setSkewX(-0.2f);
+            }
+        };
+
+        for (SkFontHinting hinting : kHintings) {
+            for (SkFont::Edging edging : kEdgings) {
+                for (bool linear : {false, true}) {
+                    for (bool forceAutoHint : {false, true}) {
+                        // Only run forceAutoHint / skewed matrix on a targeted subset to keep
+                        // runtime tight while exercising both code paths.
+                        if (forceAutoHint && (linear || edging != SkFont::Edging::kAntiAlias ||
+                                              hinting != SkFontHinting::kNormal)) {
+                            continue;
+                        }
+                        const bool skewed = (fc.axisTag != 0 && !forceAutoHint &&
+                                             edging == SkFont::Edging::kAntiAlias &&
+                                             hinting == SkFontHinting::kNone);
+                        SkFont batchFont(batchTf, 16.0f);
+                        configureFont(batchFont, hinting, edging, linear, forceAutoHint, skewed);
+
+                        std::vector<SkScalar> batchWidths(glyphs.size(), -1.0f);
+                        batchFont.getWidths(glyphs, batchWidths);
+
+                        if (hasOob) {
+                            REPORTER_ASSERT(reporter,
+                                            batchWidths.back() == 0.0f,
+                                            "Expected 0 advance for OOB glyph in %s, got %f",
+                                            fc.resource,
+                                            batchWidths.back());
+                        }
+                        // Pin Roboto-Regular.ttf gid 0 unhinted hmtx advance (908 * 16 / 2048 =
+                        // 7.09375) whenever Fontations uses linear metrics (BW/kAlias with
+                        // hinting != kNone forces mono hinting to 7.0).
+                        if (!skewed && std::strcmp(fc.resource, "fonts/Roboto-Regular.ttf") == 0 &&
+                            !batchWidths.empty()) {
+                            const bool expectLinear = (linear || hinting == SkFontHinting::kNone) &&
+                                                      (edging != SkFont::Edging::kAlias ||
+                                                       hinting == SkFontHinting::kNone);
+                            if (expectLinear) {
+                                REPORTER_ASSERT(reporter,
+                                                batchWidths[0] == 7.09375f,
+                                                "Expected Roboto gid 0 advance 7.09375, got %f",
+                                                batchWidths[0]);
+                            }
+                        }
+                        if (!skewed && fc.expectedGid0Advance > 0.0f && !batchWidths.empty()) {
+                            REPORTER_ASSERT(reporter,
+                                            batchWidths[0] == fc.expectedGid0Advance,
+                                            "Expected gid 0 advance %f for %s, got %f",
+                                            fc.expectedGid0Advance,
+                                            fc.resource,
+                                            batchWidths[0]);
+                        }
+                        if (fc.positiveFallbackGid >= 0 &&
+                            static_cast<size_t>(fc.positiveFallbackGid) < batchWidths.size()) {
+                            REPORTER_ASSERT(
+                                    reporter,
+                                    batchWidths[fc.positiveFallbackGid] > 0.0f,
+                                    "Expected positive advance for %s gid=%d hinting=%d, got %f",
+                                    fc.resource,
+                                    fc.positiveFallbackGid,
+                                    static_cast<int>(hinting),
+                                    batchWidths[fc.positiveFallbackGid]);
+                        }
+
+                        // Space glyph must retain a positive advance under all hinting modes
+                        // (verifies fontations#905 zero-advance contourless glyph fallback).
+                        if (fc.checkPositiveSpace && spaceGlyph != 0) {
+                            SkScalar spaceWidth = 0.0f;
+                            batchFont.getWidths({&spaceGlyph, 1}, {&spaceWidth, 1});
+                            REPORTER_ASSERT(reporter,
+                                            spaceWidth > 0.0f,
+                                            "Expected positive space advance for %s hinting=%d",
+                                            fc.resource,
+                                            static_cast<int>(hinting));
+                        }
+
+                        // Verify every queried glyph against a fresh 1-glyph strike.
+                        for (size_t idx = 0; idx < glyphs.size(); ++idx) {
+                            sk_sp<SkTypeface> singleTf = makeTypeface(fontData, fc);
+                            SkFont singleFont(singleTf, 16.0f);
+                            configureFont(
+                                    singleFont, hinting, edging, linear, forceAutoHint, skewed);
+                            SkScalar singleWidth = -1.0f;
+                            singleFont.getWidths({&glyphs[idx], 1}, {&singleWidth, 1});
+                            REPORTER_ASSERT(
+                                    reporter,
+                                    std::memcmp(
+                                            &batchWidths[idx], &singleWidth, sizeof(SkScalar)) == 0,
+                                    "Advance mismatch for %s hinting=%d edging=%d linear=%d "
+                                    "autoHint=%d gid=%u: %f vs %f",
+                                    fc.resource,
+                                    static_cast<int>(hinting),
+                                    static_cast<int>(edging),
+                                    linear,
+                                    forceAutoHint,
+                                    glyphs[idx],
+                                    batchWidths[idx],
+                                    singleWidth);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Exercise the undecodable-PNG bitmap early return in generateMetricsImpl(): corrupt all
+    // PNG signatures in cbdt.ttf's 'CBDT' table so DeferredFromEncodedData returns null, and
+    // verify the glyph falls back to its golden hmtx unhinted advance (800 * 16 / 1000 = 12.8f)
+    // instead of 0 or the bitmap strike's 12.0f advance.
+    sk_sp<SkData> cbdtData = GetResourceAsData("fonts/cbdt.ttf");
+    REPORTER_ASSERT(reporter, cbdtData != nullptr);
+    if (cbdtData) {
+        std::vector<uint8_t> buf(cbdtData->bytes(), cbdtData->bytes() + cbdtData->size());
+        auto be16 = [&](size_t o) -> uint16_t { return (uint16_t(buf[o]) << 8) | buf[o + 1]; };
+        auto be32 = [&](size_t o) -> uint32_t { return (uint32_t(be16(o)) << 16) | be16(o + 2); };
+        size_t cbdtOff = 0, cbdtLen = 0;
+        if (buf.size() >= 12) {
+            const size_t numTables = be16(4);
+            for (size_t i = 0; i < numTables && 12 + (i + 1) * 16 <= buf.size(); ++i) {
+                const size_t rec = 12 + i * 16;
+                if (std::memcmp(buf.data() + rec, "CBDT", 4) == 0) {
+                    cbdtOff = be32(rec + 8);
+                    cbdtLen = be32(rec + 12);
+                    break;
+                }
+            }
+        }
+        REPORTER_ASSERT(reporter,
+                        cbdtLen > 0 && cbdtOff <= buf.size() && cbdtLen <= buf.size() - cbdtOff);
+        if (cbdtLen > 0 && cbdtOff <= buf.size() && cbdtLen <= buf.size() - cbdtOff) {
+            static constexpr uint8_t kPngSig[] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+            int corrupted = 0;
+            for (size_t i = cbdtOff; i + sizeof(kPngSig) <= cbdtOff + cbdtLen; ++i) {
+                if (std::memcmp(buf.data() + i, kPngSig, sizeof(kPngSig)) == 0) {
+                    buf[i] = 0x00;
+                    ++corrupted;
+                }
+            }
+            REPORTER_ASSERT(reporter, corrupted > 0);
+            sk_sp<SkTypeface> corruptTf = SkTypeface_Make_Fontations(
+                    SkData::MakeWithCopy(buf.data(), buf.size()), SkFontArguments());
+            REPORTER_ASSERT(reporter, corruptTf != nullptr);
+            if (corruptTf) {
+                const SkGlyphID gid = 0;
+                for (SkFontHinting hinting : kHintings) {
+                    SkFont font(corruptTf, 16.0f);
+                    font.setHinting(hinting);
+                    SkScalar width = -1.0f;
+                    SkRect bounds = SkRect::MakeWH(1.0f, 1.0f);
+                    font.getWidthsBounds({&gid, 1}, {&width, 1}, {&bounds, 1}, nullptr);
+                    REPORTER_ASSERT(reporter,
+                                    bounds.isEmpty(),
+                                    "Expected empty bounds on corrupt CBDT PNG (hinting=%d)",
+                                    static_cast<int>(hinting));
+                    REPORTER_ASSERT(reporter,
+                                    SkScalarNearlyEqual(width, 12.8f, 0.01f),
+                                    "Expected hmtx fallback advance ~12.8 on corrupt CBDT PNG "
+                                    "(hinting=%d), got %f",
+                                    static_cast<int>(hinting),
+                                    width);
+                }
+            }
+        }
+    }
+}
