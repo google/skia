@@ -67,6 +67,10 @@ bool TestFontCollection::addFontFromFile(const std::string& path, const std::str
 #else
     sk_sp<SkTypeface> face = nullptr;
 #endif
+    // A backend may open the file but reject the font format; callers skip on false
+    if (!face) {
+        return false;
+    }
     if (familyName.empty()) {
         fFontProvider->registerTypeface(std::move(face));
     } else {

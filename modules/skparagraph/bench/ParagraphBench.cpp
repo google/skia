@@ -503,6 +503,66 @@ struct ParagraphFallbackRunsBench final : public ParagraphBenchBase {
     ParagraphStyle fParaStyle;
 };
 
+// Cold layout of English prose at width 300 with a CJK ideograph or an emoji after every fourth
+// word: a realistic mixed-script paragraph with about 1400 short font runs. Roboto lacks both
+// code points and TestFontCollection disables SkFontMgr fallback, so the family list resolves them
+struct ParagraphFallbackMixedColdBench final : public ColdLayoutBase {
+    static constexpr int kCopies = 20;
+    static constexpr int kWordsPerInsert = 4;
+
+    const char* onGetName() override { return "paragraph_fallback_mixed_cold"; }
+
+    // U+662F is the only code point of the CJK subset font and U+1F600 is in colr.ttf
+    void onDelayedSetup() override {
+        if (!this->initEnv(/*enableCache=*/false) ||
+            !fFonts->addFontFromFile("NotoSansCJK-VF-subset.otf.ttc") ||
+            !fFonts->addFontFromFile("colr.ttf")) {
+            return;
+        }
+        std::optional<std::string> prose =
+                load_english_text(/*minBytes=*/0, kCopies, SoftHyphens::kNo);
+        if (!prose) {
+            return;
+        }
+        size_t inserts = this->buildText(*prose);
+        fTextStyle = make_text_style();
+        fTextStyle.setFontFamilies(
+                {SkString("Roboto"), SkString("Noto Sans CJK JP"), SkString("Emoji COLR")});
+        fParaStyle = make_paragraph_style(fTextStyle);
+        this->buildAndLayout();
+        size_t runs = fParagraph->getFonts().size();
+        SkASSERTF_RELEASE(runs > 2 * inserts, "runs %zu, inserts %zu", runs, inserts);
+        SkASSERT_RELEASE(fParagraph->unresolvedGlyphs() == 0);
+        SkASSERT_RELEASE(fParagraph->lineNumber() >= 200);
+    }
+
+    // Appends U+662F or U+1F600 (alternating) plus a space after every kWordsPerInsert-th space of
+    // prose; returns the number of inserts
+    size_t buildText(std::string_view prose) {
+        constexpr std::string_view kInserts[] = {"\xE6\x98\xAF", "\xF0\x9F\x98\x80"};
+        fText.reserve(prose.size() + prose.size() / 4);
+        size_t inserts = 0;
+        int words = 0;
+        for (char c : prose) {
+            fText.push_back(c);
+            if (c == ' ' && ++words % kWordsPerInsert == 0) {
+                fText.append(kInserts[inserts++ % std::size(kInserts)]);
+                fText.push_back(' ');
+            }
+        }
+        return inserts;
+    }
+
+    void buildAndLayout() override {
+        fParagraph = build_single_style_paragraph(fText, fParaStyle, fTextStyle, fFonts, fUnicode);
+        fParagraph->layout(kDefaultWidth);
+    }
+
+    std::string fText;
+    TextStyle fTextStyle;
+    ParagraphStyle fParaStyle;
+};
+
 // Base class for paint-only benchmarks drawing a pre-laid-out paragraph into a zero-growth
 // SkNoDrawCanvas after warming TextLine's SkTextBlob cache once
 struct PaintBenchBase : public ParagraphBenchBase {
@@ -652,6 +712,7 @@ DEF_BENCH(return new ParagraphFallbackRunsBench("paragraph_fallback_runs_cold_12
 DEF_BENCH(return new ParagraphFallbackRunsBench("paragraph_fallback_runs_relayout_128k",
                                                 64000,
                                                 FallbackTiming::kWarmRelayout);)
+DEF_BENCH(return new ParagraphFallbackMixedColdBench;)
 DEF_BENCH(return new ParagraphLongPaintBench;)
 DEF_BENCH(return new ParagraphDecorationsPaintBench;)
 
