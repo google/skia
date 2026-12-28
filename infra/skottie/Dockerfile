@@ -1,4 +1,4 @@
-FROM gcr.io/skia-public/skottie-base@sha256:2eedd15495362143084872b3ea4d324be82fcb3f0b989ff70869955b69c5f061
+FROM gcr.io/skia-public/skottie-base@sha256:49204189d9db762de93008ff0cf62bc82a45b02fffbfaaf30f70a047ef2a734d
 
 COPY canvaskit.js /usr/local/share/skottie/canvaskit.js
 COPY canvaskit.wasm /usr/local/share/skottie/canvaskit.wasm
