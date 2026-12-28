@@ -14,14 +14,15 @@
 #include "include/core/SkColor.h"
 #include "include/core/SkColorSpace.h" // IWYU pragma: keep
 #include "include/core/SkColorType.h"
+#include "include/core/SkImage.h"
 #include "include/core/SkImageInfo.h"
 #include "include/core/SkM44.h"
-#include "include/core/SkMatrix.h"
 #include "include/core/SkPaint.h"
 #include "include/core/SkPoint.h"
 #include "include/core/SkRect.h"
 #include "include/core/SkSamplingOptions.h"
 #include "include/core/SkScalar.h"
+#include "include/core/SkShader.h"
 #include "include/core/SkSurfaceProps.h"
 #include "include/core/SkTileMode.h"
 #include "include/effects/SkRuntimeEffect.h"
@@ -36,7 +37,10 @@
 #include "src/core/SkKnownRuntimeEffects.h"
 #include "src/core/SkSpecialImage.h"
 #include "src/core/SkVx.h"
+#include "src/image/SkImage_Base.h"
+#include "src/image/SkImage_Raster.h"
 #include "src/partition_alloc/raw_ptr_exclusion.h"
+#include "src/shaders/SkImageShader.h"
 
 #include <algorithm>
 #include <array>
@@ -154,13 +158,23 @@ private:
     const float fSigma;
 };
 
+static bool extract_raster_subset(const SkImage* input, const SkIRect& srcBounds, SkBitmap* dst) {
+    if (!input || !as_IB(input)->isRasterBacked()) {
+        return false;
+    }
+    SkBitmap full;
+    return as_IB(input)->getROPixels(nullptr, &full) && full.extractSubset(dst, srcBounds);
+}
+
 // T is type of the pixel format for the color type.
 // This should only be used for 8bit color channels.
 template <typename T>
-static sk_sp<SkSpecialImage> eval_blur_passes(PassMaker* makerX, PassMaker* makerY,
-                                              SkBitmap src, const SkIRect& originalSrcBounds,
-                                              const SkIRect& originalDstBounds,
-                                              SkArenaAlloc* alloc) {
+static sk_sp<SkImage> eval_blur_passes(PassMaker* makerX,
+                                       PassMaker* makerY,
+                                       SkBitmap src,
+                                       const SkIRect& originalSrcBounds,
+                                       const SkIRect& originalDstBounds,
+                                       SkArenaAlloc* alloc) {
     static constexpr int N = sizeof(T) / sizeof(uint8_t);
     static_assert(N*sizeof(uint8_t) == sizeof(T), "N must be the the size of T in bytes.");
 
@@ -169,10 +183,10 @@ static sk_sp<SkSpecialImage> eval_blur_passes(PassMaker* makerX, PassMaker* make
     if (makerX->window() > 1) {
         // Inflate the dst by the window required for the Y pass so that the X pass can prepare
         // it. The Y pass will be offset to only write to the original rows in dstBounds, but
-        // its window will access these extra rows calculated by the X pass. The SpecialImage
-        // factory will then subset the bitmap so it appears to match 'originalDstBounds'
-        // tightly. We make one slightly larger image to hold this extra data instead of two
-        // separate images sized exactly to each pass because the CPU blur can write in place.
+        // its window will access these extra rows calculated by the X pass. We then extract a
+        // subset of the bitmap at the end so it appears to match 'originalDstBounds' tightly.
+        // We make one slightly larger image to hold this extra data instead of two separate
+        // images sized exactly to each pass because the CPU blur can write in place.
         dstBounds.outset(0, SkBlurEngine::SigmaToRadius(makerY->sigma()));
     }
 
@@ -271,7 +285,11 @@ static sk_sp<SkSpecialImage> eval_blur_passes(PassMaker* makerX, PassMaker* make
 
     dst.setImmutable();
     dstBounds = originalDstBounds.makeOffset(-dstOrigin); // Make relative to dst's pixels
-    return SkSpecialImages::MakeFromRaster(dstBounds, dst, SkSurfaceProps{});
+    SkBitmap subsetDst;
+    if (!dst.extractSubset(&subsetDst, dstBounds)) {
+        return nullptr;
+    }
+    return SkImage_Raster::MakeFromBitmap(subsetDst, SkCopyPixelsMode::kNever);
 }
 
 // Implement a scanline processor for a true 1D Gaussian kernel.
@@ -1178,16 +1196,16 @@ public:
     // supportsOnlyDecalTiling() returns true.
     bool supportsOnlyDecalTiling() const override { return true; }
 
-    sk_sp<SkSpecialImage> blur(SkSize sigma,
-                               sk_sp<SkSpecialImage> input,
-                               const SkIRect& originalSrcBounds,
-                               SkTileMode tileMode,
-                               const SkIRect& originalDstBounds) const override {
+    sk_sp<SkImage> blur(SkSize sigma,
+                        sk_sp<SkImage> input,
+                        const SkIRect& originalSrcBounds,
+                        SkTileMode tileMode,
+                        const SkIRect& originalDstBounds) const override {
         SkASSERT(tileMode == SkTileMode::kDecal);
-        SkASSERT(SkIRect::MakeSize(input->dimensions()).contains(originalSrcBounds));
+        SkASSERT(input && input->bounds().contains(originalSrcBounds));
 
         SkBitmap src;
-        if (!SkSpecialImages::AsBitmap(input.get(), &src)) {
+        if (!extract_raster_subset(input.get(), originalSrcBounds, &src)) {
             return nullptr; // Should only have been called by CPU-backed images
         }
         // The blur engine should not have picked this algorithm for a non-8-bit color type.
@@ -1237,20 +1255,20 @@ public:
     // supportsOnlyDecalTiling() returns true.
     bool supportsOnlyDecalTiling() const override { return true; }
 
-    sk_sp<SkSpecialImage> blur(SkSize sigma,
-                               sk_sp<SkSpecialImage> input,
-                               const SkIRect& originalSrcBounds,
-                               SkTileMode tileMode,
-                               const SkIRect& originalDstBounds) const override {
+    sk_sp<SkImage> blur(SkSize sigma,
+                        sk_sp<SkImage> input,
+                        const SkIRect& originalSrcBounds,
+                        SkTileMode tileMode,
+                        const SkIRect& originalDstBounds) const override {
         // TODO: Enable this assert when the TentPass is no longer used for legacy blurs
         // (which supports blur sigmas larger than what's reported in maxSigma()).
         // SkASSERT(sigma.width() <= this->maxSigma() && sigma.height() <= this->maxSigma());
         SkASSERT(tileMode == SkTileMode::kDecal);
 
-        SkASSERT(SkIRect::MakeSize(input->dimensions()).contains(originalSrcBounds));
+        SkASSERT(input && input->bounds().contains(originalSrcBounds));
 
         SkBitmap src;
-        if (!SkSpecialImages::AsBitmap(input.get(), &src)) {
+        if (!extract_raster_subset(input.get(), originalSrcBounds, &src)) {
             return nullptr; // Should only have been called by CPU-backed images
         }
         // The blur engine should not have picked this algorithm for a non-32-bit color type
@@ -1280,7 +1298,6 @@ public:
         return eval_blur_passes<uint32_t>(makerX, makerY, src, originalSrcBounds,
                                           originalDstBounds, &alloc);
     }
-
 };
 
 class RasterShaderBlurAlgorithm : public SkShaderBlurAlgorithm {
@@ -1550,17 +1567,18 @@ const SkRuntimeEffect* SkShaderBlurAlgorithm::GetBlur2DEffect(const SkISize& rad
                          static_cast<uint32_t>(SkKnownRuntimeEffects::StableKey::k2DBlurBase)));
 }
 
-sk_sp<SkSpecialImage> SkShaderBlurAlgorithm::renderBlur(SkRuntimeShaderBuilder* blurEffectBuilder,
-                                                        SkFilterMode filter,
-                                                        SkISize radii,
-                                                        sk_sp<SkSpecialImage> input,
-                                                        const SkIRect& srcRect,
-                                                        SkTileMode tileMode,
-                                                        const SkIRect& dstRect) const {
+sk_sp<SkImage> SkShaderBlurAlgorithm::renderBlur(SkRuntimeShaderBuilder* blurEffectBuilder,
+                                                 SkFilterMode filter,
+                                                 SkISize radii,
+                                                 sk_sp<SkImage> input,
+                                                 const SkIRect& srcRect,
+                                                 SkTileMode tileMode,
+                                                 const SkIRect& dstRect) const {
+    SkASSERT(input && input->bounds().contains(srcRect));
     SkImageInfo outII = SkImageInfo::Make({dstRect.width(), dstRect.height()},
                                           input->colorType(),
                                           kPremul_SkAlphaType,
-                                          input->colorInfo().refColorSpace());
+                                          input->imageInfo().refColorSpace());
     sk_sp<SkDevice> device = this->makeDevice(outII);
     if (!device) {
         return nullptr;
@@ -1586,7 +1604,7 @@ sk_sp<SkSpecialImage> SkShaderBlurAlgorithm::renderBlur(SkRuntimeShaderBuilder* 
 
     // Only consider the safeSrcRect for shader-based tiling if the original srcRect is different
     // from the backing store dimensions; when they match the full image we can use HW tiling.
-    if (srcRect != SkIRect::MakeSize(input->backingStoreDimensions())) {
+    if (srcRect != input->bounds()) {
         if (fastDstRect.intersect(safeSrcRect)) {
             // If the area of the non-clamping shader is small, it's better to just issue a single
             // draw that performs shader tiling over the whole dst.
@@ -1604,16 +1622,20 @@ sk_sp<SkSpecialImage> SkShaderBlurAlgorithm::renderBlur(SkRuntimeShaderBuilder* 
         SkIRect untiledSrcRect = srcRect.makeInset(1, 1);
         SkTileMode fastTileMode = untiledSrcRect.contains(fastDstRect) ? SkTileMode::kClamp
                                                                        : tileMode;
-        blurEffectBuilder->child("child") = input->asShader(
-                fastTileMode, filter, SkMatrix::I(), /*strict=*/false);
+        blurEffectBuilder->child("child") =
+                input->makeShader(fastTileMode, fastTileMode, filter);
         paint.setShader(blurEffectBuilder->makeShader());
         device->drawRect(SkRect::Make(fastDstRect), paint);
     }
 
     // Switch to a strict shader if there are remaining pixels to fill
     if (fastDstRect != dstRect) {
-        blurEffectBuilder->child("child") = input->makeSubset(srcRect)->asShader(
-                tileMode, filter, SkMatrix::Translate(srcRect.left(), srcRect.top()));
+        blurEffectBuilder->child("child") = SkImageShader::MakeSubset(input,
+                                                                      SkRect::Make(srcRect),
+                                                                      tileMode,
+                                                                      tileMode,
+                                                                      filter,
+                                                                      /*localMatrix=*/nullptr);
         paint.setShader(blurEffectBuilder->makeShader());
     }
 
@@ -1642,15 +1664,17 @@ sk_sp<SkSpecialImage> SkShaderBlurAlgorithm::renderBlur(SkRuntimeShaderBuilder* 
     }
 
     device->setImmutable();
-    return device->snapSpecial(subset);
+    // TODO(b/299474380): Return SkImage directly once SkDevice::snapSpecial() drops SkSpecialImage.
+    sk_sp<SkSpecialImage> result = device->snapSpecial(subset);
+    return result ? result->asImage() : nullptr;
 }
 
-sk_sp<SkSpecialImage> SkShaderBlurAlgorithm::evalBlur2D(SkSize sigma,
-                                                        SkISize radii,
-                                                        sk_sp<SkSpecialImage> input,
-                                                        const SkIRect& srcRect,
-                                                        SkTileMode tileMode,
-                                                        const SkIRect& dstRect) const {
+sk_sp<SkImage> SkShaderBlurAlgorithm::evalBlur2D(SkSize sigma,
+                                                 SkISize radii,
+                                                 sk_sp<SkImage> input,
+                                                 const SkIRect& srcRect,
+                                                 SkTileMode tileMode,
+                                                 const SkIRect& dstRect) const {
     std::array<SkV4, kMaxSamples/4> kernel;
     std::array<SkV4, kMaxSamples/2> offsets;
     Compute2DBlurKernel(sigma, radii, kernel);
@@ -1665,13 +1689,13 @@ sk_sp<SkSpecialImage> SkShaderBlurAlgorithm::evalBlur2D(SkSize sigma,
                             std::move(input), srcRect, tileMode, dstRect);
 }
 
-sk_sp<SkSpecialImage> SkShaderBlurAlgorithm::evalBlur1D(float sigma,
-                                                        int radius,
-                                                        SkV2 dir,
-                                                        sk_sp<SkSpecialImage> input,
-                                                        SkIRect srcRect,
-                                                        SkTileMode tileMode,
-                                                        SkIRect dstRect) const {
+sk_sp<SkImage> SkShaderBlurAlgorithm::evalBlur1D(float sigma,
+                                                 int radius,
+                                                 SkV2 dir,
+                                                 sk_sp<SkImage> input,
+                                                 SkIRect srcRect,
+                                                 SkTileMode tileMode,
+                                                 SkIRect dstRect) const {
     std::array<SkV4, kMaxSamples/2> offsetsAndKernel;
     Compute1DBlurLinearKernel(sigma, radius, offsetsAndKernel);
 
@@ -1685,11 +1709,11 @@ sk_sp<SkSpecialImage> SkShaderBlurAlgorithm::evalBlur1D(float sigma,
                             std::move(input), srcRect, tileMode, dstRect);
 }
 
-sk_sp<SkSpecialImage> SkShaderBlurAlgorithm::blur(SkSize sigma,
-                                                  sk_sp<SkSpecialImage> src,
-                                                  const SkIRect& srcRect,
-                                                  SkTileMode tileMode,
-                                                  const SkIRect& dstRect) const {
+sk_sp<SkImage> SkShaderBlurAlgorithm::blur(SkSize sigma,
+                                           sk_sp<SkImage> src,
+                                           const SkIRect& srcRect,
+                                           SkTileMode tileMode,
+                                           const SkIRect& dstRect) const {
     SkASSERT(sigma.width() <= kMaxLinearSigma &&  sigma.height() <= kMaxLinearSigma);
 
     int radiusX = SkBlurEngine::SigmaToRadius(sigma.width());
@@ -1743,7 +1767,9 @@ sk_sp<SkSpecialImage> SkShaderBlurAlgorithm::blur(SkSize sigma,
             if (!src) {
                 return nullptr;
             }
-            intermediateSrcRect = SkIRect::MakeWH(src->width(), src->height());
+            // The returned SkImage's valid pixels occupy (0, 0, intermediateDstRect.width(),
+            // intermediateDstRect.height()), while src->dimensions() may be approx-fit larger.
+            intermediateSrcRect = SkIRect::MakeSize(intermediateDstRect.size());
             intermediateDstRect = dstRect.makeOffset(-intermediateDstRect.left(),
                                                      -intermediateDstRect.top());
         }

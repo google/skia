@@ -2705,29 +2705,33 @@ FilterResult FilterResult::Builder::blur(const LayerSpace<SkSize>& sigma) {
         srcRelativeOutput.outset(PixelSpace<SkISize>::Padding());
     }
 
-    sk_sp<SkSpecialImage> lowResBlur = lowResImage.refImage();
-    SkIRect blurOutputBounds = SkIRect(srcRelativeOutput);
+    const SkIRect lowResSubset = lowResImage.image()->subset();
+    SkIRect blurSrcRect = lowResSubset;
+    SkIRect blurOutputBounds = SkIRect(srcRelativeOutput).makeOffset(lowResSubset.topLeft());
     SkTileMode tileMode = lowResImage.tileMode();
     if (!algorithm->supportsOnlyDecalTiling() &&
         lowResImage.canClampToTransparentBoundary(BoundsAnalysis::kSimple)) {
-        // Have to manage this manually since the BlurEngine isn't aware of the known pixel padding.
-        lowResBlur = lowResBlur->makePixelOutset(kLayerPadding);
-        // This offset() is intentional; `blurOutputBounds` already includes an outset from an
-        // earlier modification of `srcRelativeOutput`. This offset is to align the SkBlurAlgorithm
-        // output bounds with the adjusted source image.
-        blurOutputBounds.offset(kLayerPadding, kLayerPadding);
+        // Expand srcRect in place to include the known transparent padding in the backing store.
+        blurSrcRect.outset(kLayerPadding, kLayerPadding);
         tileMode = SkTileMode::kClamp;
     }
 
-    lowResBlur = algorithm->blur(SkSize(lowResSigma),
-                                 lowResBlur,
-                                 SkIRect::MakeSize(lowResBlur->dimensions()),
-                                 tileMode,
-                                 blurOutputBounds);
-    if (!lowResBlur) {
+    sk_sp<SkImage> blurred = algorithm->blur(SkSize(lowResSigma),
+                                             lowResImage.image()->asImage(),
+                                             blurSrcRect,
+                                             tileMode,
+                                             blurOutputBounds);
+    if (!blurred) {
         // The blur output bounds may exceed max texture size even if the source image did not.
         // TODO(b/377932106): Can we handle this more gracefully by rendering a smaller image and
         // then transforming it to fill the large space?
+        return {};
+    }
+
+    // TODO(b/299474380): Store `blurred` directly once FilterResult drops SkSpecialImage.
+    sk_sp<SkSpecialImage> lowResBlur = fContext.backend()->makeImage(
+            SkIRect::MakeSize(SkISize(srcRelativeOutput.size())), std::move(blurred));
+    if (!lowResBlur) {
         return {};
     }
 

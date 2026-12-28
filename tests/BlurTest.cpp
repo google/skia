@@ -11,6 +11,7 @@
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColor.h"
 #include "include/core/SkColorType.h"
+#include "include/core/SkImage.h"
 #include "include/core/SkImageInfo.h"
 #include "include/core/SkMaskFilter.h"
 #include "include/core/SkPaint.h"
@@ -42,8 +43,8 @@
 #include "src/core/SkMask.h"
 #include "src/core/SkMaskFilterBase.h"
 #include "src/core/SkMathPriv.h"
-#include "src/core/SkSpecialImage.h"
 #include "src/effects/SkEmbossMaskFilter.h"
+#include "src/image/SkImage_Base.h"
 #include "tests/CtsEnforcement.h"
 #include "tests/Test.h"
 #include "tools/ToolUtils.h"
@@ -1176,7 +1177,7 @@ DEF_TEST(BlurEngine_RasterGaussianPass, reporter) {
         }
         src.setImmutable();
         const SkIRect srcBounds = SkIRect::MakeWH(kWidth, kHeight);
-        auto input = SkSpecialImages::MakeFromRaster(srcBounds, src, SkSurfaceProps{});
+        auto input = src.asImage();
         static constexpr auto kSigmas = std::to_array<SkSize>({{0.04f, 0.04f},
                                                                {0.5f, 0.5f},
                                                                {1.0f, 1.0f},
@@ -1211,7 +1212,7 @@ DEF_TEST(BlurEngine_RasterGaussianPass, reporter) {
                 auto result =
                         algorithm->blur(sigma, input, srcBounds, SkTileMode::kDecal, dstBounds);
                 SkBitmap actual;
-                const bool ok = result && SkSpecialImages::AsBitmap(result.get(), &actual);
+                const bool ok = result && as_IB(result)->getROPixels(nullptr, &actual);
                 REPORTER_ASSERT(reporter, ok);
                 if (!ok) {
                     continue;

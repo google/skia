@@ -19,9 +19,9 @@
 #include <cmath>
 
 class SkDevice;
+class SkImage;
 class SkRuntimeEffect;
 class SkRuntimeEffectBuilder;
-class SkSpecialImage;
 struct SkIRect;
 struct SkImageInfo;
 
@@ -114,16 +114,15 @@ public:
     //
     // 'srcRect' and 'dstRect' may be different sizes and even be disjoint.
     //
-    // The returned SkImage will have the same color type and colorspace as the input image. It will
-    // be an SkImage type matching the underlying Skia backend. If the 'src' SkImage is not a
-    // compatible SkImage type, null is returned.
-    // TODO(b/299474380): This only takes SkSpecialImage to work with skif::FilterResult and
-    // SkDevice::snapSpecial(); SkImage would be ideal.
-    virtual sk_sp<SkSpecialImage> blur(SkSize sigma,
-                                       sk_sp<SkSpecialImage> src,
-                                       const SkIRect& srcRect,
-                                       SkTileMode tileMode,
-                                       const SkIRect& dstRect) const = 0;
+    // The returned SkImage will have the same color type and colorspace as the input image, and
+    // will match the underlying Skia backend. Its valid blurred pixels occupy
+    // SkIRect::MakeSize(dstRect.size()), although its backing dimensions may be larger for
+    // approximate-fit GPU textures. If 'src' is not a compatible SkImage type, null is returned.
+    virtual sk_sp<SkImage> blur(SkSize sigma,
+                                sk_sp<SkImage> src,
+                                const SkIRect& srcRect,
+                                SkTileMode tileMode,
+                                const SkIRect& dstRect) const = 0;
 };
 
 /**
@@ -136,36 +135,36 @@ public:
     float maxSigma() const override { return kMaxLinearSigma; }
     bool supportsOnlyDecalTiling() const override { return false; }
 
-    sk_sp<SkSpecialImage> blur(SkSize sigma,
-                               sk_sp<SkSpecialImage> src,
-                               const SkIRect& srcRect,
-                               SkTileMode tileMode,
-                               const SkIRect& dstRect) const override;
+    sk_sp<SkImage> blur(SkSize sigma,
+                        sk_sp<SkImage> src,
+                        const SkIRect& srcRect,
+                        SkTileMode tileMode,
+                        const SkIRect& dstRect) const override;
 
 private:
     // Create a new surface, which can be approx-fit and have undefined contents.
     virtual sk_sp<SkDevice> makeDevice(const SkImageInfo&) const = 0;
 
-    sk_sp<SkSpecialImage> renderBlur(SkRuntimeEffectBuilder* blurEffectBuilder,
-                                     SkFilterMode filter,
-                                     SkISize radii,
-                                     sk_sp<SkSpecialImage> input,
-                                     const SkIRect& srcRect,
-                                     SkTileMode tileMode,
-                                     const SkIRect& dstRect) const;
-    sk_sp<SkSpecialImage> evalBlur2D(SkSize sigma,
-                                     SkISize radii,
-                                     sk_sp<SkSpecialImage> input,
-                                     const SkIRect& srcRect,
-                                     SkTileMode tileMode,
-                                     const SkIRect& dstRect) const;
-    sk_sp<SkSpecialImage> evalBlur1D(float sigma,
-                                     int radius,
-                                     SkV2 dir,
-                                     sk_sp<SkSpecialImage> input,
-                                     SkIRect srcRect,
-                                     SkTileMode tileMode,
-                                     SkIRect dstRect) const;
+    sk_sp<SkImage> renderBlur(SkRuntimeEffectBuilder* blurEffectBuilder,
+                              SkFilterMode filter,
+                              SkISize radii,
+                              sk_sp<SkImage> input,
+                              const SkIRect& srcRect,
+                              SkTileMode tileMode,
+                              const SkIRect& dstRect) const;
+    sk_sp<SkImage> evalBlur2D(SkSize sigma,
+                              SkISize radii,
+                              sk_sp<SkImage> input,
+                              const SkIRect& srcRect,
+                              SkTileMode tileMode,
+                              const SkIRect& dstRect) const;
+    sk_sp<SkImage> evalBlur1D(float sigma,
+                              int radius,
+                              SkV2 dir,
+                              sk_sp<SkImage> input,
+                              SkIRect srcRect,
+                              SkTileMode tileMode,
+                              SkIRect dstRect) const;
 
 // TODO: These are internal details of the blur shaders, but are public for now because multiple
 // backends invoke the blur shaders directly. Once everything just goes through this class, these
