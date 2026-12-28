@@ -24,6 +24,11 @@ void InitializePartitionAllocForTesting() {
 #if PA_BUILDFLAG(USE_ALLOCATOR_SHIM)
     allocator_shim::ConfigurePartitionsForTesting();
     allocator_shim::internal::PartitionAllocMalloc::Allocator()->EnableThreadCacheIfSupported();
+    // By default empty slot spans may keep only 1/8 of committed memory dirty. After a large
+    // bench the rest is decommitted, so the next allocation-heavy bench page-faults through its
+    // first ~100 iterations and its timing depends on which bench ran before it
+    allocator_shim::internal::PartitionAllocMalloc::Allocator()
+            ->UncapEmptySlotSpanMemoryForTesting();
 #endif
 }
 
