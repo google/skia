@@ -64,7 +64,6 @@ class GlyphRunList;
 
 namespace skif {
 class Backend;
-class Mapping;
 }
 namespace skgpu::ganesh {
 class Device;
@@ -492,20 +491,6 @@ public:
                                   SkV2 localSigma, float deviceSigma) {
         return false;
     }
-
-    /**
-     * Evaluate 'filter' and draw the final output into this device using 'paint'. The 'mapping'
-     * defines the parameter-to-layer space transform used to evaluate the image filter on 'src',
-     * and the layer-to-device space transform that is used to draw the result into this device.
-     * Since 'mapping' fully specifies the transform, this draw function ignores the current
-     * local-to-device matrix (i.e. just like drawSpecial and drawDevice).
-     *
-     * The final paint must not have an image filter or mask filter set on it; a shader is ignored.
-     * The provided color type will be used for any intermediate surfaces that need to be created as
-     * part of filter evaluation. It does not have to be src's color type or this Device's type.
-     */
-    void drawFilteredImage(const skif::Mapping& mapping, SkSpecialImage* src, SkColorType ct,
-                           const SkImageFilter*, const SkSamplingOptions&, const SkPaint&);
 
 protected:
     // Configure the device's coordinate spaces, specifying both how its device image maps back to

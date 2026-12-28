@@ -30,7 +30,6 @@
 #include "src/core/SkColorPriv.h"
 #include "src/core/SkEnumerate.h"
 #include "src/core/SkImageFilterTypes.h"
-#include "src/core/SkImageFilter_Base.h"
 #include "src/core/SkLatticeIter.h"
 #include "src/core/SkMatrixPriv.h"
 #include "src/core/SkMemset.h"
@@ -348,47 +347,6 @@ void SkDevice::resetClip(const SkIRect* restriction) {
         deviceRestriction = SkIRect::MakeEmpty();
     }
     this->replaceClip(deviceRestriction);
-}
-
-void SkDevice::drawFilteredImage(const skif::Mapping& mapping,
-                                 SkSpecialImage* src,
-                                 SkColorType colorType,
-                                 const SkImageFilter* filter,
-                                 const SkSamplingOptions& sampling,
-                                 const SkPaint& paint) {
-    SkASSERT(!paint.getImageFilter() && !paint.getMaskFilter());
-
-    // Image filtering requires finite output bounds; only SkNoPixelsDevice (which produces no
-    // pixels) can have an unbounded clip.
-    const std::optional<SkIRect> devClip = this->devClipBounds();
-    if (!devClip) {
-        SkASSERT(this->isNoPixelsDevice());
-        return;
-    }
-    skif::LayerSpace<SkIRect> targetOutput =
-            mapping.deviceToLayer(skif::DeviceSpace<SkIRect>(*devClip));
-
-    if (colorType == kUnknown_SkColorType) {
-        colorType = kRGBA_8888_SkColorType;
-    }
-
-    skif::Stats stats;
-    skif::Context ctx{this->createImageFilteringBackend(src ? src->props() : this->surfaceProps(),
-                                                        colorType),
-                      mapping,
-                      targetOutput,
-                      skif::FilterResult(sk_ref_sp(src)),
-                      this->imageInfo().colorSpace(),
-                      &stats};
-
-    SkIPoint offset;
-    sk_sp<SkSpecialImage> result = as_IFB(filter)->filterImage(ctx).imageAndOffset(ctx, &offset);
-    stats.reportStats();
-    if (result) {
-        SkMatrix deviceMatrixWithOffset = mapping.layerToDevice().asM33();
-        deviceMatrixWithOffset.preTranslate(offset.fX, offset.fY);
-        this->drawSpecial(result.get(), deviceMatrixWithOffset, sampling, paint);
-    }
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////

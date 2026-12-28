@@ -27,7 +27,6 @@
 #include "include/effects/SkImageFilters.h"
 #include "include/utils/SkTextUtils.h"
 #include "src/core/SkImageFilter_Base.h"
-#include "src/core/SkSpecialImage.h"
 #include "src/utils/SkPatchUtils.h"
 #include "tools/ToolUtils.h"
 #include "tools/fonts/FontToolUtils.h"

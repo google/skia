@@ -34,6 +34,7 @@
 #include "src/core/SkSamplingPriv.h"
 #include "src/core/SkWriteBuffer.h"
 #include "src/image/SkImage_Base.h"
+#include "src/image/SkImage_Raster.h"
 
 #ifdef SK_ENABLE_LEGACY_SHADERCONTEXT
 #include "src/shaders/SkBitmapProcShader.h"
@@ -86,22 +87,40 @@ static SkTileMode optimize(SkTileMode tm, int dimension) {
 #endif
 }
 
-#if defined(SK_DEBUG)
-static bool needs_subset(SkImage* img, const SkRect& subset) {
+static bool needs_subset(const SkImage* img, const SkRect& subset) {
     return subset != SkRect::Make(img->dimensions());
 }
-#endif
+
+static SkTileMode optimize_for_subset(
+        SkTileMode tm, SkScalar subsetStart, SkScalar subsetSpan, int imgDim, bool hasSubset) {
+    if (!hasSubset) {
+        return optimize(tm, imgDim);
+    }
+    if (SkScalarIsInt(subsetStart) && subsetSpan == 1.f) {
+        return optimize(tm, 1);
+    }
+    return tm;
+}
 
 SkImageShader::SkImageShader(sk_sp<SkImage> img,
                              const SkRect& subset,
-                             SkTileMode tmx, SkTileMode tmy,
+                             SkTileMode tmx,
+                             SkTileMode tmy,
                              const SkSamplingOptions& sampling,
                              bool raw,
                              bool clampAsIfUnpremul)
         : fImage(std::move(img))
         , fSampling(sampling)
-        , fTileModeX(optimize(tmx, fImage->width()))
-        , fTileModeY(optimize(tmy, fImage->height()))
+        , fTileModeX(optimize_for_subset(tmx,
+                                         subset.fLeft,
+                                         subset.width(),
+                                         fImage->width(),
+                                         needs_subset(fImage.get(), subset)))
+        , fTileModeY(optimize_for_subset(tmy,
+                                         subset.fTop,
+                                         subset.height(),
+                                         fImage->height(),
+                                         needs_subset(fImage.get(), subset)))
         , fSubset(subset)
         , fRaw(raw)
         , fClampAsIfUnpremul(clampAsIfUnpremul) {
@@ -215,7 +234,9 @@ static bool legacy_shader_can_handle(const SkMatrix& inv) {
 
 SkShaderBase::Context* SkImageShader::onMakeContext(const ContextRec& rec,
                                                     SkArenaAlloc* alloc) const {
-    SkASSERT(!needs_subset(fImage.get(), fSubset)); // TODO(skbug.com/40043877)
+    if (needs_subset(fImage.get(), fSubset)) {
+        return nullptr;
+    }
     if (fImage->alphaType() == kUnpremul_SkAlphaType) {
         return nullptr;
     }
@@ -281,6 +302,9 @@ SkShaderBase::Context* SkImageShader::onMakeContext(const ContextRec& rec,
 #endif
 
 SkImage* SkImageShader::onIsAImage(SkMatrix* texM, SkTileMode xy[]) const {
+    if (needs_subset(fImage.get(), fSubset)) {
+        return nullptr;
+    }
     if (texM) {
         *texM = SkMatrix::I();
     }
@@ -488,12 +512,35 @@ static SkSamplingOptions tweak_sampling(SkSamplingOptions sampling, const SkMatr
 }
 
 bool SkImageShader::appendStages(const SkStageRec& rec, const SkShaders::MatrixRec& mRec) const {
-    SkASSERT(!needs_subset(fImage.get(), fSubset));  // TODO(skbug.com/40043877)
+    const SkImage* image = fImage.get();
+    sk_sp<SkImage> subsetImage;
+    SkMatrix subsetInv;
+    if (needs_subset(image, fSubset)) {
+        // TODO(skbug.com/40043877): Support non-integer subsets in SkRasterPipeline.
+        SkIRect isubset = fSubset.round();
+        if (SkRect::Make(isubset) != fSubset || !image->bounds().contains(isubset)) {
+            return false;
+        }
+        SkBitmap fullBM;
+        if (!as_IB(image)->getROPixels(as_IB(image)->directContext(), &fullBM)) {
+            return false;
+        }
+        SkBitmap subsetBM;
+        if (!fullBM.extractSubset(&subsetBM, isubset)) {
+            return false;
+        }
+        subsetImage = SkImage_Raster::MakeFromBitmap(subsetBM, SkCopyPixelsMode::kNever);
+        if (!subsetImage) {
+            return false;
+        }
+        image = subsetImage.get();
+        subsetInv = SkMatrix::Translate(-isubset.fLeft, -isubset.fTop);
+    }
 
     // We only support certain sampling options in stages so far
     auto sampling = fSampling;
     if (sampling.isAniso()) {
-        sampling = SkSamplingPriv::AnisoFallback(fImage->hasMipmaps());
+        sampling = SkSamplingPriv::AnisoFallback(image->hasMipmaps());
     }
 
     SkRasterPipeline* p = rec.fPipeline;
@@ -509,9 +556,10 @@ bool SkImageShader::appendStages(const SkStageRec& rec, const SkShaders::MatrixR
         baseInv = *inv;
         baseInv.normalizePerspective();
     }
+    baseInv.postConcat(subsetInv);
 
     SkASSERT(!sampling.useCubic || sampling.mipmap == SkMipmapMode::kNone);
-    auto* access = SkMipmapAccessor::Make(alloc, fImage.get(), baseInv, sampling.mipmap);
+    auto* access = SkMipmapAccessor::Make(alloc, image, baseInv, sampling.mipmap);
     if (!access) {
         return false;
     }
@@ -528,7 +576,8 @@ bool SkImageShader::appendStages(const SkStageRec& rec, const SkShaders::MatrixR
         }
     }
 
-    if (!mRec.apply(rec, upper.inv)) {
+    const SkMatrix postInv = SkMatrix::Concat(upper.inv, subsetInv);
+    if (!mRec.apply(rec, postInv)) {
         return false;
     }
 

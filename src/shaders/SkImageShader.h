@@ -40,8 +40,9 @@ public:
                                    const SkSamplingOptions&,
                                    const SkMatrix* localMatrix);
 
-    // TODO(skbug.com/40043877): Requires SkImage to be texture backed, and created SkShader can
-    // only be used on GPU-backed surfaces.
+    // TODO(skbug.com/40043877): GPU backends support arbitrary SkRect subsets. On CPU, only
+    // integer-aligned subsets are currently supported; non-integer subsets fail during stage
+    // setup.
     static sk_sp<SkShader> MakeSubset(sk_sp<SkImage>,
                                       const SkRect& subset,
                                       SkTileMode tmx,
@@ -97,7 +98,7 @@ private:
     const SkTileMode        fTileModeX;
     const SkTileMode        fTileModeY;
 
-    // TODO(skbug.com/40043877): This is only supported for GPU images currently.
+    // TODO(skbug.com/40043877): CPU currently only supports integer-aligned subsets.
     // If subset == (0,0,w,h) of the image, then no subset is applied. Subset will not be empty.
     const SkRect            fSubset;
 
