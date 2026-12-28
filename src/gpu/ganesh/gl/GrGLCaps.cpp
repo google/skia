@@ -3628,10 +3628,7 @@ void GrGLCaps::initFormatTable(const GrGLContextInfo& ctxInfo, const GrGLInterfa
         info.fDefaultExternalType = GR_GL_UNSIGNED_SHORT;
         info.fDefaultColorType = GrColorType::kRGBA_16161616;
         if (rgba16Support) {
-            info.fFlags = FormatInfo::kTexturable_Flag;
-            if (!formatWorkarounds.fDisallowRenderableUnorm16) {
-                info.fFlags |= msaaRenderFlags;
-            }
+            info.fFlags = FormatInfo::kTexturable_Flag | msaaRenderFlags;
             if (!formatWorkarounds.fDisallowUnorm16Transfers) {
                 info.fFlags |= FormatInfo::kTransfers_Flag;
             }
@@ -3653,10 +3650,7 @@ void GrGLCaps::initFormatTable(const GrGLContextInfo& ctxInfo, const GrGLInterfa
             {
                 auto& ctInfo = info.fColorTypeInfos[ctIdx++];
                 ctInfo.fColorType = GrColorType::kRGBA_16161616;
-                ctInfo.fFlags = ColorTypeInfo::kUploadData_Flag;
-                if (!formatWorkarounds.fDisallowRenderableUnorm16) {
-                    ctInfo.fFlags |= ColorTypeInfo::kRenderable_Flag;
-                }
+                ctInfo.fFlags = ColorTypeInfo::kUploadData_Flag | ColorTypeInfo::kRenderable_Flag;
                 this->setColorTypeFormat(GrColorType::kRGBA_16161616, GrGLFormat::kRGBA16);
 
                 // External IO ColorTypes:
@@ -4973,14 +4967,6 @@ void GrGLCaps::applyDriverCorrectnessWorkarounds(const GrGLContextInfo& ctxInfo,
 
     if (ctxInfo.driver() == GrGLDriver::kFreedreno) {
         formatWorkarounds->fDisallowUnorm16Transfers = true;
-    }
-
-    // The Intel OpenGL driver on Windows fails glCopyTexSubImage2D and glCopyTexImage2D with
-    // GL_INVALID_ENUM when the source framebuffer is GL_RGBA16, so don't render to RGBA16 there.
-    // ctxInfo.vendor() is the underlying vendor for ANGLE's OpenGL backend and not Intel for
-    // ANGLE's D3D11 backend, which is not affected.
-    if (ctxInfo.vendor() == GrGLVendor::kIntel) {
-        formatWorkarounds->fDisallowRenderableUnorm16 = true;
     }
 
     // If we keep rebind the same texture to an FBO's color attachment but changing between MSAA and
