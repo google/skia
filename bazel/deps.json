@@ -9,7 +9,7 @@
     },
     {
       "build_file": "//bazel/external/dawn:BUILD.bazel",
-      "commit": "7f7184420af62692f86da5a1cfb0e9d83946fcbc",
+      "commit": "799aeec2346f2aa106bcca967efaab64d9bf4a6f",
       "name": "dawn",
       "remote": "https://dawn.googlesource.com/dawn.git"
     },
