@@ -1,4 +1,4 @@
-FROM gcr.io/skia-public/shaders-base@sha256:1e65d36187cadf6dd9cba9df1d473fcfebd22b1ce03aa37579a2a94534cfc2ee
+FROM gcr.io/skia-public/shaders-base@sha256:68075c22622aca83c8b2424e5b772c47792d4cd7e65528508cdd626e1ef8cae2
 
 COPY canvaskit.js /usr/local/share/shaders/dist/canvaskit.js
 COPY canvaskit.wasm /usr/local/share/shaders/dist/canvaskit.wasm
