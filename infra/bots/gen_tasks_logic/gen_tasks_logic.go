@@ -453,6 +453,8 @@ func GenTasks(cfg *Config) {
 		}
 	}
 
+	builder.finalize()
+
 	// Create CasSpecs.
 	casSpecs := map[string]*specs.CasSpec{
 		CAS_BAZEL: {
@@ -664,6 +666,40 @@ type builder struct {
 	cfg           *Config
 	jobNameSchema *JobNameSchema
 	jobs          []string
+	stagedTasks   map[string][]*specs.TaskSpec
+	finalized     bool
+}
+
+func (b *builder) stageTask(name string, spec *specs.TaskSpec) {
+	if b.finalized {
+		log.Fatalf("Cannot stage task %q after finalize() has been called", name)
+	}
+	if b.stagedTasks == nil {
+		b.stagedTasks = map[string][]*specs.TaskSpec{}
+	}
+	b.stagedTasks[name] = append(b.stagedTasks[name], spec)
+}
+
+// finalize registers all staged tasks with TasksCfgBuilder.
+func (b *builder) finalize() {
+	dependedOn := make(map[string]bool, len(b.stagedTasks))
+	for _, taskSpecs := range b.stagedTasks {
+		for _, spec := range taskSpecs {
+			for _, dep := range spec.Dependencies {
+				dependedOn[dep] = true
+			}
+		}
+	}
+	for name, taskSpecs := range b.stagedTasks {
+		for _, spec := range taskSpecs {
+			if !dependedOn[name] {
+				spec.Outputs = nil
+			}
+			b.MustAddTask(name, spec)
+		}
+	}
+	b.stagedTasks = nil
+	b.finalized = true
 }
 
 // marshalJson encodes the given data as JSON and fixes escaping of '<' which Go

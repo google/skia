@@ -49,7 +49,7 @@ func (b *jobBuilder) addTask(name string, fn func(*TaskBuilder)) {
 	if b.cfg.AddTaskCallback != nil {
 		b.cfg.AddTaskCallback(tb)
 	}
-	b.MustAddTask(tb.Name, tb.Spec)
+	b.stageTask(tb.Name, tb.Spec)
 	// Add the task to the Job's dependency set, removing any which are
 	// accounted for by the new task's dependencies.
 	b.Spec.TaskSpecs = append(b.Spec.TaskSpecs, tb.Name)

@@ -6133,9 +6133,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Debian11-GCC-x86-Release-Docker": {
@@ -6226,9 +6223,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Debian11-GCC-x86_64-Debug-Docker": {
@@ -6319,9 +6313,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Debian11-GCC-x86_64-Debug-Docker_NoGPU": {
@@ -6412,9 +6403,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Debian11-GCC-x86_64-Release-Docker": {
@@ -6505,9 +6493,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Debian11-GCC-x86_64-Release-Docker_NoGPU": {
@@ -6598,9 +6583,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Debian11-GCC-x86_64-Release-Docker_Shared": {
@@ -6691,9 +6673,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Mac-Clang-arm64-Debug": {
@@ -6967,9 +6946,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Mac-Clang-arm64-Debug-ASAN_Graphite_Dawn_Metal": {
@@ -7259,9 +7235,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Mac-Clang-arm64-Debug-AppleUnicode": {
@@ -7593,9 +7566,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Mac-Clang-arm64-Debug-Graphite_Dawn_Metal_NoPrecompile": {
@@ -7714,9 +7684,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Mac-Clang-arm64-Debug-Graphite_Native_Metal": {
@@ -7898,9 +7865,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Mac-Clang-arm64-Debug-Graphite_Native_Metal_NoPrecompile": {
@@ -7990,9 +7954,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Mac-Clang-arm64-Debug-Metal": {
@@ -8174,9 +8135,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Mac-Clang-arm64-Debug-iOS": {
@@ -8634,9 +8592,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Mac-Clang-arm64-Debug-iOS_Metal": {
@@ -8910,9 +8865,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Mac-Clang-arm64-Release-Graphite_Dawn_Metal": {
@@ -10009,9 +9961,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Mac-Clang-arm64-Release-iOS_Metal": {
@@ -10193,9 +10142,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Mac-Clang-x86_64-Debug": {
@@ -10469,9 +10415,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Mac-Clang-x86_64-Debug-ASAN_Graphite_Dawn_Metal": {
@@ -10590,9 +10533,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Mac-Clang-x86_64-Debug-ASAN_Metal": {
@@ -10682,9 +10622,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Mac-Clang-x86_64-Debug-Fontations": {
@@ -11421,9 +11358,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Mac-Clang-x86_64-Release-Graphite_Dawn_Metal": {
@@ -11910,9 +11844,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Mac-Clang-x86_64-Release-TSAN_Metal": {
@@ -12002,9 +11933,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-arm-Debug-Android": {
@@ -12164,9 +12092,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-arm-Debug-Chromebook_GLES": {
@@ -12255,9 +12180,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-arm-OptimizeForSize-Android": {
@@ -12605,9 +12527,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-arm-Release-Android_Vulkan": {
@@ -12686,9 +12605,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-arm-Release-Chromebook_GLES": {
@@ -12777,9 +12693,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-arm64-Debug-Android": {
@@ -13130,9 +13043,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-arm64-Debug-Android_Graphite_Dawn_Vulkan": {
@@ -13240,9 +13150,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-arm64-Debug-Android_Graphite_Native_Vulkan": {
@@ -13402,9 +13309,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-arm64-Debug-Android_HWASAN": {
@@ -13483,9 +13387,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-arm64-Debug-Android_Vulkan": {
@@ -14643,9 +14544,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x64-Release-Android": {
@@ -14724,9 +14622,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86-Debug": {
@@ -14895,9 +14790,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86-Debug-Android_Graphite_Dawn_GLES": {
@@ -15005,9 +14897,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86-Debug-Android_Graphite_Dawn_Vulkan": {
@@ -15115,9 +15004,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86-Debug-Android_Graphite_Native_Vulkan": {
@@ -15196,9 +15082,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86-Debug-Android_Vulkan": {
@@ -15277,9 +15160,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86-Release-Android": {
@@ -15358,9 +15238,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86-Release-Android_Vulkan": {
@@ -15439,9 +15316,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86_64-Debug": {
@@ -15738,9 +15612,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86_64-Debug-ASAN_Graphite_Native_Vulkan": {
@@ -15828,9 +15699,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86_64-Debug-ASAN_Vulkan": {
@@ -16487,9 +16355,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86_64-Debug-Graphite_Dawn_Vulkan": {
@@ -16606,9 +16471,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86_64-Debug-Graphite_Native_Vulkan": {
@@ -16819,9 +16681,6 @@
       },
       "io_timeout_ns": 3600000000000,
       "max_attempts": 1,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86_64-Debug-RustALL": {
@@ -17368,9 +17227,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86_64-Debug-SwiftShader": {
@@ -17656,9 +17512,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86_64-Debug-Tidy": {
@@ -17746,9 +17599,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86_64-Debug-Vulkan": {
@@ -18106,9 +17956,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86_64-OptimizeForSize-NoPatch": {
@@ -18402,9 +18249,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86_64-Release-ASAN": {
@@ -18492,9 +18336,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86_64-Release-ASAN_Graphite_Dawn_Vulkan": {
@@ -18611,9 +18452,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86_64-Release-ASAN_Graphite_Native_Vulkan": {
@@ -18701,9 +18539,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86_64-Release-ASAN_Vulkan": {
@@ -18914,9 +18749,6 @@
       },
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86_64-Release-Chromebook_GLES": {
@@ -19303,9 +19135,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86_64-Release-Graphite_Dawn_Vulkan": {
@@ -19422,9 +19251,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86_64-Release-Graphite_Native_Vulkan": {
@@ -19714,9 +19540,6 @@
       },
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86_64-Release-SKVX_DISABLE_SIMD": {
@@ -20254,9 +20077,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86_64-Release-SwiftShader": {
@@ -20536,9 +20356,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-Clang-x86_64-Release-TSAN_Graphite_Dawn_Vulkan": {
@@ -21015,9 +20832,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-EMCC-wasm-Debug-CanvasKit": {
@@ -21100,9 +20914,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-EMCC-wasm-Debug-CanvasKit_CPU": {
@@ -21185,9 +20996,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-EMCC-wasm-Debug-StandaloneWasm": {
@@ -21384,9 +21192,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-EMCC-wasm-Release-CanvasKit": {
@@ -21732,9 +21537,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-GCC-x86-Release-Docker": {
@@ -21825,9 +21627,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-GCC-x86_64-Debug-Docker": {
@@ -21918,9 +21717,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-GCC-x86_64-Debug-Docker_NoGPU": {
@@ -22011,9 +21807,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-GCC-x86_64-Release-Docker": {
@@ -22104,9 +21897,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-GCC-x86_64-Release-Docker_NoGPU": {
@@ -22197,9 +21987,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu24.04-GCC-x86_64-Release-Docker_Shared": {
@@ -22290,9 +22077,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Ubuntu26.04-Clang-x86_64-Debug-Graphite_Dawn_Vulkan": {
@@ -22666,9 +22450,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Win-Clang-arm64-Debug-ANGLE": {
@@ -22749,9 +22530,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Win-Clang-arm64-Release": {
@@ -22832,9 +22610,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Win-Clang-arm64-Release-ANGLE": {
@@ -22915,9 +22690,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Win-Clang-arm64-Release-Android": {
@@ -22997,9 +22769,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Win-Clang-x86-Debug": {
@@ -23163,9 +22932,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Win-Clang-x86-Release": {
@@ -23666,9 +23432,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Win-Clang-x86_64-Debug-Graphite_Dawn_D3D11": {
@@ -24334,9 +24097,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Win-Clang-x86_64-Release": {
@@ -24583,9 +24343,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Win-Clang-x86_64-Release-Graphite_Dawn_D3D11": {
@@ -25085,9 +24842,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Win-Clang-x86_64-Release-Vulkan": {
@@ -25246,9 +25000,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Win-MSVC-arm64-Debug-ANGLE": {
@@ -25324,9 +25075,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Win-MSVC-arm64-Release": {
@@ -25402,9 +25150,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Win-MSVC-arm64-Release-ANGLE": {
@@ -25480,9 +25225,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Win-MSVC-x86-Debug": {
@@ -26347,9 +26089,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Win-MSVC-x86_64-OptimizeForSize-Graphite_Dawn_D3D12": {
@@ -26454,9 +26193,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Win-MSVC-x86_64-OptimizeForSize-Graphite_Native_Vulkan": {
@@ -26532,9 +26268,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Win-MSVC-x86_64-Release": {
@@ -27165,9 +26898,6 @@
       "idempotent": true,
       "io_timeout_ns": 3600000000000,
       "max_attempts": 2,
-      "outputs": [
-        "build"
-      ],
       "service_account": "skia-external-compile-tasks@skia-swarming-bots.iam.gserviceaccount.com"
     },
     "Build-Win-MSVC-x86_64-Release-Vulkan": {
