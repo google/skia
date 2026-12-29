@@ -9,7 +9,7 @@
   },
   "permsRepo": "skia-dev/.github",
   "publishConfig": {
-    "registry": "https://wombat-dressing-room.appspot.com"
+    "registry": "https://us-npm.pkg.dev/oss-exit-gate-prod/skia--npm/"
   },
   "scripts": {
     "dtslint": "dtslint types"
