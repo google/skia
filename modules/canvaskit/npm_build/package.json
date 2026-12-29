@@ -8,9 +8,6 @@
     "url": "https://bugs.chromium.org/p/skia/issues/entry"
   },
   "permsRepo": "skia-dev/.github",
-  "publishConfig": {
-    "registry": "https://us-npm.pkg.dev/oss-exit-gate-prod/skia--npm/"
-  },
   "scripts": {
     "dtslint": "dtslint types"
   },
