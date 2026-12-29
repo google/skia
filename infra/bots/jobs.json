@@ -3,6 +3,25 @@
     "name": "BazelBuild-core-release-linux_x64"
   },
   {
+    "name": "BazelBuild-dm-debug-linux_x64"
+  },
+  {
+    "name": "BazelBuild-dm-release-linux_x64",
+    "cq_config": {
+      "location_regexes": [
+        "dm/.*",
+        "tests/BUILD\\.bazel",
+        "include/config/copts\\.bzl"
+      ]
+    }
+  },
+  {
+    "name": "BazelBuild-dm-release-mac_arm64"
+  },
+  {
+    "name": "BazelBuild-dm-release-mac_x64"
+  },
+  {
     "name": "BazelBuild-fontations-release-linux_x64"
   },
   {
