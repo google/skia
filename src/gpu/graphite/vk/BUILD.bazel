@@ -67,10 +67,6 @@ skia_cc_library_with_testutil(
     ],
     defines = ["SK_VULKAN"],
     features = ["layering_check"],
-    implementation_deps = [
-        "//include/third_party/vulkan",
-    ],
-    local_defines = ["SK_USE_INTERNAL_VULKAN_HEADERS"],
     priv_visibility = [
         "//tools:__pkg__",
         "//tools/window:__pkg__",
@@ -85,5 +81,6 @@ skia_cc_library_with_testutil(
         "//src/partition_alloc:raw_ptr",
         "//src/sksl/codegen:spirv_validator",
         "//src/utils:shader_utils",
+        "@vulkan_headers",
     ],
 )
