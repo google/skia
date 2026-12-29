@@ -274,12 +274,6 @@
     "name": "Build-Mac-Clang-x86_64-Release-TSAN_Metal"
   },
   {
-    "name": "Build-Ubuntu22.04-Clang-x86_64-Debug-Vulkan"
-  },
-  {
-    "name": "Build-Ubuntu22.04-Clang-x86_64-Release-Vulkan"
-  },
-  {
     "name": "Build-Ubuntu24.04-Clang-arm-Debug-Android",
     "cq_config": {}
   },
@@ -872,12 +866,6 @@
     "name": "Perf-Android-Clang-AndroidOne-GPU-Mali400MP2-arm-Release-All-Android_SkottieTracing"
   },
   {
-    "name": "Perf-Android-Clang-GalaxyS20-GPU-MaliG77-arm64-Release-All-Android"
-  },
-  {
-    "name": "Perf-Android-Clang-GalaxyS20-GPU-MaliG77-arm64-Release-All-Android_Vulkan"
-  },
-  {
     "name": "Perf-Android-Clang-GalaxyS24-GPU-Adreno750-arm64-Release-All-Android"
   },
   {
@@ -891,12 +879,6 @@
   },
   {
     "name": "Perf-Android-Clang-GalaxyS7_G930FD-GPU-MaliT880-arm64-Release-All-Android"
-  },
-  {
-    "name": "Perf-Android-Clang-GalaxyS9-GPU-MaliG72-arm64-Release-All-Android"
-  },
-  {
-    "name": "Perf-Android-Clang-GalaxyS9-GPU-MaliG72-arm64-Release-All-Android_Vulkan"
   },
   {
     "name": "Perf-Android-Clang-JioNext-CPU-SnapdragonQM215-arm-Release-All-Android"
@@ -917,33 +899,6 @@
     "name": "Perf-Android-Clang-MotoG73-GPU-BXM_8_256-arm64-Release-All-Android"
   },
   {
-    "name": "Perf-Android-Clang-Nexus7-GPU-Tegra3-arm-Release-All-Android"
-  },
-  {
-    "name": "Perf-Android-Clang-P30-GPU-MaliG76-arm64-Release-All-Android"
-  },
-  {
-    "name": "Perf-Android-Clang-P30-GPU-MaliG76-arm64-Release-All-Android_Vulkan"
-  },
-  {
-    "name": "Perf-Android-Clang-Pixel10-GPU-IMG_DXT_48_1536-arm64-Release-All-Android"
-  },
-  {
-    "name": "Perf-Android-Clang-Pixel10-GPU-IMG_DXT_48_1536-arm64-Release-All-Android_Graphite_Dawn_Vulkan"
-  },
-  {
-    "name": "Perf-Android-Clang-Pixel10-GPU-IMG_DXT_48_1536-arm64-Release-All-Android_Graphite_Dawn_Vulkan_TestDrawListLayer"
-  },
-  {
-    "name": "Perf-Android-Clang-Pixel10-GPU-IMG_DXT_48_1536-arm64-Release-All-Android_Graphite_Native_Vulkan"
-  },
-  {
-    "name": "Perf-Android-Clang-Pixel10-GPU-IMG_DXT_48_1536-arm64-Release-All-Android_Graphite_Native_Vulkan_TestDrawListLayer"
-  },
-  {
-    "name": "Perf-Android-Clang-Pixel10-GPU-IMG_DXT_48_1536-arm64-Release-All-Android_Vulkan"
-  },
-  {
     "name": "Perf-Android-Clang-Pixel3a-GPU-Adreno615-arm64-Release-All-Android"
   },
   {
@@ -957,12 +912,6 @@
   },
   {
     "name": "Perf-Android-Clang-Pixel4-GPU-Adreno640-arm64-Release-All-Android_Vulkan"
-  },
-  {
-    "name": "Perf-Android-Clang-Pixel4XL-GPU-Adreno640-arm64-Release-All-Android"
-  },
-  {
-    "name": "Perf-Android-Clang-Pixel4XL-GPU-Adreno640-arm64-Release-All-Android_Vulkan"
   },
   {
     "name": "Perf-Android-Clang-Pixel5-GPU-Adreno620-arm64-Release-All-Android"
@@ -1052,12 +1001,6 @@
     "name": "Perf-Android-Clang-Pixel9-GPU-MaliG715-arm64-Release-All-Android_Vulkan"
   },
   {
-    "name": "Perf-Android12-Clang-Pixel5-GPU-Adreno620-arm64-Release-All-Android"
-  },
-  {
-    "name": "Perf-Android12-Clang-Pixel5-GPU-Adreno620-arm64-Release-All-Android_Vulkan"
-  },
-  {
     "name": "Perf-ChromeOS-Clang-Cherry-GPU-MaliG57-arm64-Release-All"
   },
   {
@@ -1071,15 +1014,6 @@
   },
   {
     "name": "Perf-ChromeOS-Clang-Rauru-GPU-MT8196-arm64-Release-All"
-  },
-  {
-    "name": "Perf-ChromeOS-Clang-Trogdor-GPU-Adreno618-arm64-Release-All"
-  },
-  {
-    "name": "Perf-Mac12-Clang-MacBookPro11.5-GPU-RadeonHD8870M-x86_64-Release-All-Graphite_Native_Metal"
-  },
-  {
-    "name": "Perf-Mac12-Clang-MacBookPro11.5-GPU-RadeonHD8870M-x86_64-Release-All-Metal"
   },
   {
     "name": "Perf-Mac13-Clang-MacBookPro15.3-GPU-AppleM3-arm64-Debug-All"
@@ -1148,9 +1082,6 @@
     "name": "Perf-Mac15-Clang-MacMini16.10-GPU-AppleM4-arm64-Release-All-Graphite_Native_Metal"
   },
   {
-    "name": "Perf-Ubuntu22.04-Clang-ThinkCenter-GPU-RadeonVega8-x86_64-Release-All-Vulkan"
-  },
-  {
     "name": "Perf-Ubuntu24.04-Clang-Golo-CPU-AVX2-x86_64-Release-All"
   },
   {
@@ -1196,13 +1127,7 @@
     "name": "Perf-Ubuntu24.04-Clang-NUC5PPYH-GPU-IntelHD405-x86_64-Release-All-Vulkan"
   },
   {
-    "name": "Perf-Win11-Clang-AlphaR2-GPU-RadeonR9M470X-x86_64-Release-All-ANGLE"
-  },
-  {
-    "name": "Perf-Win11-Clang-AlphaR2-GPU-RadeonR9M470X-x86_64-Release-All-Graphite_Dawn_D3D11"
-  },
-  {
-    "name": "Perf-Win11-Clang-AlphaR2-GPU-RadeonR9M470X-x86_64-Release-All-Graphite_Dawn_D3D12"
+    "name": "Perf-Ubuntu24.04-Clang-ThinkCenter-GPU-RadeonVega8-x86_64-Release-All-Vulkan"
   },
   {
     "name": "Perf-Win11-Clang-GCE-CPU-AVX2-x86_64-Release-All"
@@ -1230,21 +1155,6 @@
   },
   {
     "name": "Perf-Win11-Clang-NUC11TZi5-GPU-IntelIrisXe-x86_64-Release-All-Vulkan"
-  },
-  {
-    "name": "Perf-Win11-Clang-NUC6i5SYK-GPU-IntelIris540-x86_64-Release-All-ANGLE"
-  },
-  {
-    "name": "Perf-Win11-Clang-NUC6i5SYK-GPU-IntelIris540-x86_64-Release-All-Graphite_Dawn_D3D11"
-  },
-  {
-    "name": "Perf-Win11-Clang-NUC6i5SYK-GPU-IntelIris540-x86_64-Release-All-Graphite_Dawn_Vulkan"
-  },
-  {
-    "name": "Perf-Win11-Clang-NUC6i5SYK-GPU-IntelIris540-x86_64-Release-All-Graphite_Native_Vulkan"
-  },
-  {
-    "name": "Perf-Win11-Clang-NUC6i5SYK-GPU-IntelIris540-x86_64-Release-All-Vulkan"
   },
   {
     "name": "Perf-Win11-Clang-NUC9i7QN-GPU-RTX3060-x86_64-Release-All"
@@ -1352,24 +1262,6 @@
     "name": "Test-Android-Clang-AndroidOne-GPU-Mali400MP2-arm-Release-All-Android"
   },
   {
-    "name": "Test-Android-Clang-GalaxyS20-GPU-MaliG77-arm64-Debug-All-Android"
-  },
-  {
-    "name": "Test-Android-Clang-GalaxyS20-GPU-MaliG77-arm64-Debug-All-Android_Vulkan"
-  },
-  {
-    "name": "Test-Android-Clang-GalaxyS20-GPU-MaliG77-arm64-Debug-All-Android_Vulkan_Protected"
-  },
-  {
-    "name": "Test-Android-Clang-GalaxyS20-GPU-MaliG77-arm64-Release-All-Android"
-  },
-  {
-    "name": "Test-Android-Clang-GalaxyS20-GPU-MaliG77-arm64-Release-All-Android_NativeFonts"
-  },
-  {
-    "name": "Test-Android-Clang-GalaxyS20-GPU-MaliG77-arm64-Release-All-Android_Vulkan"
-  },
-  {
     "name": "Test-Android-Clang-GalaxyS24-CPU-Adreno750-arm64-Release-All-Android_NativeFonts_AndroidNDKFonts"
   },
   {
@@ -1412,21 +1304,6 @@
     "name": "Test-Android-Clang-GalaxyS7_G930FD-GPU-MaliT880-arm64-Release-All-Android"
   },
   {
-    "name": "Test-Android-Clang-GalaxyS9-GPU-MaliG72-arm64-Debug-All-Android"
-  },
-  {
-    "name": "Test-Android-Clang-GalaxyS9-GPU-MaliG72-arm64-Debug-All-Android_Protected"
-  },
-  {
-    "name": "Test-Android-Clang-GalaxyS9-GPU-MaliG72-arm64-Debug-All-Android_Vulkan"
-  },
-  {
-    "name": "Test-Android-Clang-GalaxyS9-GPU-MaliG72-arm64-Release-All-Android"
-  },
-  {
-    "name": "Test-Android-Clang-GalaxyS9-GPU-MaliG72-arm64-Release-All-Android_Vulkan"
-  },
-  {
     "name": "Test-Android-Clang-JioNext-GPU-Adreno308-arm-Debug-All-Android"
   },
   {
@@ -1437,48 +1314,6 @@
   },
   {
     "name": "Test-Android-Clang-MotoG73-GPU-BXM_8_256-arm64-Release-All-Android"
-  },
-  {
-    "name": "Test-Android-Clang-Nexus7-GPU-Tegra3-arm-Debug-All-Android"
-  },
-  {
-    "name": "Test-Android-Clang-Nexus7-GPU-Tegra3-arm-Release-All-Android"
-  },
-  {
-    "name": "Test-Android-Clang-P30-GPU-MaliG76-arm64-Debug-All-Android"
-  },
-  {
-    "name": "Test-Android-Clang-P30-GPU-MaliG76-arm64-Debug-All-Android_DDL1_Vulkan"
-  },
-  {
-    "name": "Test-Android-Clang-P30-GPU-MaliG76-arm64-Debug-All-Android_DDL3_Vulkan"
-  },
-  {
-    "name": "Test-Android-Clang-P30-GPU-MaliG76-arm64-Debug-All-Android_Vulkan"
-  },
-  {
-    "name": "Test-Android-Clang-P30-GPU-MaliG76-arm64-Release-All-Android"
-  },
-  {
-    "name": "Test-Android-Clang-P30-GPU-MaliG76-arm64-Release-All-Android_Vulkan"
-  },
-  {
-    "name": "Test-Android-Clang-Pixel10-GPU-IMG_DXT_48_1536-arm64-Debug-All-Android"
-  },
-  {
-    "name": "Test-Android-Clang-Pixel10-GPU-IMG_DXT_48_1536-arm64-Debug-All-Android_Graphite_Native_Vulkan_Protected"
-  },
-  {
-    "name": "Test-Android-Clang-Pixel10-GPU-IMG_DXT_48_1536-arm64-Release-All-Android"
-  },
-  {
-    "name": "Test-Android-Clang-Pixel10-GPU-IMG_DXT_48_1536-arm64-Release-All-Android_Graphite_Dawn_Vulkan"
-  },
-  {
-    "name": "Test-Android-Clang-Pixel10-GPU-IMG_DXT_48_1536-arm64-Release-All-Android_Graphite_Native_Vulkan"
-  },
-  {
-    "name": "Test-Android-Clang-Pixel10-GPU-IMG_DXT_48_1536-arm64-Release-All-Android_Vulkan"
   },
   {
     "name": "Test-Android-Clang-Pixel3a-GPU-Adreno615-arm64-Debug-All-Android"
@@ -1503,27 +1338,6 @@
   },
   {
     "name": "Test-Android-Clang-Pixel4-GPU-Adreno640-arm64-Release-All-Android_Vulkan"
-  },
-  {
-    "name": "Test-Android-Clang-Pixel4XL-GPU-Adreno640-arm64-Debug-All-Android"
-  },
-  {
-    "name": "Test-Android-Clang-Pixel4XL-GPU-Adreno640-arm64-Debug-All-Android_Vulkan"
-  },
-  {
-    "name": "Test-Android-Clang-Pixel4XL-GPU-Adreno640-arm64-Release-All-Android"
-  },
-  {
-    "name": "Test-Android-Clang-Pixel4XL-GPU-Adreno640-arm64-Release-All-Android_Vulkan"
-  },
-  {
-    "name": "Test-Android-Clang-Pixel4a-CPU-Snapdragon730G-arm64-Debug-All-Android_HWASAN"
-  },
-  {
-    "name": "Test-Android-Clang-Pixel4a-GPU-Adreno618-arm64-Debug-All-Android_Graphite_Native_Vulkan_HWASAN"
-  },
-  {
-    "name": "Test-Android-Clang-Pixel4a-GPU-Adreno618-arm64-Debug-All-Android_HWASAN"
   },
   {
     "name": "Test-Android-Clang-Pixel5-GPU-Adreno620-arm64-Debug-All-Android"
@@ -1641,22 +1455,13 @@
     }
   },
   {
-    "name": "Test-Android12-Clang-Pixel5-GPU-Adreno620-arm64-Debug-All-Android"
-  },
-  {
     "name": "Test-Android12-Clang-Pixel5-GPU-Adreno620-arm64-Debug-All-Android_FrameworkWorkarounds"
   },
   {
     "name": "Test-Android12-Clang-Pixel5-GPU-Adreno620-arm64-Debug-All-Android_Graphite_Native_Vulkan"
   },
   {
-    "name": "Test-Android12-Clang-Pixel5-GPU-Adreno620-arm64-Release-All-Android"
-  },
-  {
     "name": "Test-Android12-Clang-Pixel5-GPU-Adreno620-arm64-Release-All-Android_Graphite_Native_Vulkan"
-  },
-  {
-    "name": "Test-Android12-Clang-Pixel5-GPU-Adreno620-arm64-Release-All-Android_Vulkan"
   },
   {
     "name": "Test-ChromeOS-Clang-Cherry-GPU-MaliG57-arm64-Debug-All"
@@ -1687,27 +1492,6 @@
   },
   {
     "name": "Test-ChromeOS-Clang-Rauru-GPU-MT8196-arm64-Release-All"
-  },
-  {
-    "name": "Test-ChromeOS-Clang-Trogdor-GPU-Adreno618-arm64-Debug-All"
-  },
-  {
-    "name": "Test-ChromeOS-Clang-Trogdor-GPU-Adreno618-arm64-Release-All"
-  },
-  {
-    "name": "Test-Mac12-Clang-MacBookPro11.5-GPU-RadeonHD8870M-x86_64-Debug-All-Graphite_Native_Metal"
-  },
-  {
-    "name": "Test-Mac12-Clang-MacBookPro11.5-GPU-RadeonHD8870M-x86_64-Debug-All-Metal"
-  },
-  {
-    "name": "Test-Mac12-Clang-MacBookPro11.5-GPU-RadeonHD8870M-x86_64-Debug-All-Metal_ColorSpaces"
-  },
-  {
-    "name": "Test-Mac12-Clang-MacBookPro11.5-GPU-RadeonHD8870M-x86_64-Release-All-Metal"
-  },
-  {
-    "name": "Test-Mac12-Clang-MacBookPro11.5-GPU-RadeonHD8870M-x86_64-Release-All-Metal_ColorSpaces"
   },
   {
     "name": "Test-Mac13-Clang-MacBookPro15.3-GPU-AppleM3-arm64-Debug-All"
@@ -1893,12 +1677,6 @@
   },
   {
     "name": "Test-Mac15-Clang-MacMini16.10-GPU-AppleM4-arm64-Release-All-TSAN_Graphite_Native_Metal"
-  },
-  {
-    "name": "Test-Ubuntu22.04-Clang-ThinkCenter-GPU-RadeonVega8-x86_64-Debug-All-Vulkan"
-  },
-  {
-    "name": "Test-Ubuntu22.04-Clang-ThinkCenter-GPU-RadeonVega8-x86_64-Release-All-Vulkan"
   },
   {
     "name": "Test-Ubuntu24.04-Clang-GCE-CPU-AVX2-x86-Debug-All"
@@ -2116,22 +1894,16 @@
     "name": "Test-Ubuntu24.04-Clang-NUC5PPYH-GPU-IntelHD405-x86_64-Release-All-Vulkan"
   },
   {
+    "name": "Test-Ubuntu24.04-Clang-ThinkCenter-GPU-RadeonVega8-x86_64-Debug-All-Vulkan"
+  },
+  {
+    "name": "Test-Ubuntu24.04-Clang-ThinkCenter-GPU-RadeonVega8-x86_64-Release-All-Vulkan"
+  },
+  {
     "name": "Test-Ubuntu24.04-EMCC-GCE-CPU-AVX2-wasm-Release-All-CanvasKit"
   },
   {
     "name": "Test-Ubuntu24.04-EMCC-GCE-GPU-AVX2-wasm-Release-All-CanvasKit"
-  },
-  {
-    "name": "Test-Win11-Clang-AlphaR2-GPU-RadeonR9M470X-x86_64-Debug-All-ANGLE"
-  },
-  {
-    "name": "Test-Win11-Clang-AlphaR2-GPU-RadeonR9M470X-x86_64-Debug-All-Graphite_Dawn_D3D11"
-  },
-  {
-    "name": "Test-Win11-Clang-AlphaR2-GPU-RadeonR9M470X-x86_64-Release-All-ANGLE"
-  },
-  {
-    "name": "Test-Win11-Clang-AlphaR2-GPU-RadeonR9M470X-x86_64-Release-All-Graphite_Dawn_D3D11"
   },
   {
     "name": "Test-Win11-Clang-Dell3930-GPU-GTX1660-x86_64-Debug-All-ANGLE"
@@ -2244,39 +2016,6 @@
   },
   {
     "name": "Test-Win11-Clang-NUC11TZi5-GPU-IntelIrisXe-x86_64-Release-All-Vulkan"
-  },
-  {
-    "name": "Test-Win11-Clang-NUC6i5SYK-GPU-IntelIris540-x86_64-Debug-All-ANGLE"
-  },
-  {
-    "name": "Test-Win11-Clang-NUC6i5SYK-GPU-IntelIris540-x86_64-Debug-All-Graphite_Dawn_D3D11"
-  },
-  {
-    "name": "Test-Win11-Clang-NUC6i5SYK-GPU-IntelIris540-x86_64-Debug-All-Graphite_Dawn_Vulkan"
-  },
-  {
-    "name": "Test-Win11-Clang-NUC6i5SYK-GPU-IntelIris540-x86_64-Debug-All-Graphite_Native_Vulkan"
-  },
-  {
-    "name": "Test-Win11-Clang-NUC6i5SYK-GPU-IntelIris540-x86_64-Debug-All-Vulkan"
-  },
-  {
-    "name": "Test-Win11-Clang-NUC6i5SYK-GPU-IntelIris540-x86_64-Release-All-ANGLE"
-  },
-  {
-    "name": "Test-Win11-Clang-NUC6i5SYK-GPU-IntelIris540-x86_64-Release-All-Graphite_Dawn_D3D11"
-  },
-  {
-    "name": "Test-Win11-Clang-NUC6i5SYK-GPU-IntelIris540-x86_64-Release-All-Graphite_Dawn_Vulkan"
-  },
-  {
-    "name": "Test-Win11-Clang-NUC6i5SYK-GPU-IntelIris540-x86_64-Release-All-Graphite_Native_Vulkan"
-  },
-  {
-    "name": "Test-Win11-Clang-NUC6i5SYK-GPU-IntelIris540-x86_64-Release-All-NativeFonts"
-  },
-  {
-    "name": "Test-Win11-Clang-NUC6i5SYK-GPU-IntelIris540-x86_64-Release-All-Vulkan"
   },
   {
     "name": "Test-Win11-Clang-NUC9i7QN-GPU-RTX3060-x86_64-Debug-All"
