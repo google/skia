@@ -7277,6 +7277,118 @@ LOWP_STAGE_GP(evenly_spaced_2_stop_gradient,
                    &r,&g,&b,&a);
 }
 
+// Helpers for bilerp_clamp_8888_uniform_y. Neighboring samples on a scanline usually come from a
+// short run of source pixels, so each row can be read with contiguous loads and a shuffle instead
+// of one gather per sample. `ax0` and `ax1` are the left and right columns, already clamped to
+// [0, lastX]. The windows slide left as needed to end inside the row. Samples don't fit in a window
+// when minifying by more than 2x, when mirrored, or when the source is narrower than the window.
+
+#if defined(SKRP_CPU_NEON) && defined(SK_CPU_ARM64) && !defined(SK_CPU_BENDIAN)
+// One 16-pixel window for all 8 lanes. Returns false, having done nothing, if they don't fit. This
+// does the lerps too: vld4q_u8 gives us bytes, which are cheaper to widen here than to repack.
+SI bool bilerp_8888_window(const uint32_t* row0, const uint32_t* row1, int lastX,
+                           U32 ax0, U32 ax1, I16 tx, I16 ty, U16* r, U16* g, U16* b, U16* a) {
+    uint32x4_t lLo, lHi, rLo, rHi;
+    split(ax0, &lLo, &lHi);
+    split(ax1, &rLo, &rHi);
+    const int x0 = std::min((int)vgetq_lane_u32(lLo, 0), lastX - 15);
+    const uint32x4_t vx0 = vdupq_n_u32(x0);
+    lLo -= vx0; lHi -= vx0; rLo -= vx0; rHi -= vx0;
+    if (x0 < 0 || vmaxvq_u32((lLo | lHi) | (rLo | rHi)) > 15) {
+        return false;
+    }
+
+    // Byte indices of the left pixels (low half) and the right pixels (high half).
+    const uint8x16_t ix = vcombine_u8(
+            vmovn_u16(vcombine_u16(vmovn_u32(lLo), vmovn_u32(lHi))),
+            vmovn_u16(vcombine_u16(vmovn_u32(rLo), vmovn_u32(rHi))));
+
+    // The same math as lerpX and lerpY in bilerp_clamp_8888_impl. Neither sum can exceed 65280, so
+    // the rounding shifts are exact.
+    auto lerpX = [&](uint8x16_t channel) -> U16 {
+        const uint8x16_t lr = vqtbl1q_u8(channel, ix);
+        const uint16x8_t L = vshll_n_u8(vget_low_u8(lr), 7),
+                         R = vshll_high_n_u8(lr, 7);
+        return vrshrq_n_u16(constrained_add(scaled_mult(tx, vreinterpretq_s16_u16(R - L)), R + L),
+                            1);
+    };
+    auto lerpY = [&](U16 top, U16 bottom) -> U16 {
+        return vrshrq_n_u16(constrained_add(scaled_mult(ty, (I16)bottom - (I16)top), bottom + top),
+                            8);
+    };
+    const uint8x16x4_t top = vld4q_u8((const uint8_t*)(row0 + x0)),
+                       bot = vld4q_u8((const uint8_t*)(row1 + x0));
+    *r = lerpY(lerpX(top.val[0]), lerpX(bot.val[0]));
+    *g = lerpY(lerpX(top.val[1]), lerpX(bot.val[1]));
+    *b = lerpY(lerpX(top.val[2]), lerpX(bot.val[2]));
+    *a = lerpY(lerpX(top.val[3]), lerpX(bot.val[3]));
+    return true;
+}
+#endif
+
+// Loads the four neighbors of each sample.
+SI void load_8888_neighbors(const uint32_t* row0, const uint32_t* row1, int lastX, U32 ax0, U32 ax1,
+                            U32* tl, U32* tr, U32* bl, U32* br) {
+#if defined(SKRP_CPU_NEON) && defined(SK_CPU_ARM64) && !defined(SK_CPU_BENDIAN)
+    // At any scale, read each left and right pixel together if no right pixel was clamped.
+    uint32x4_t lLo, lHi, rLo, rHi;
+    split(ax0, &lLo, &lHi);
+    split(ax1, &rLo, &rHi);
+    if (vminvq_u32(vminq_u32(rLo - lLo, rHi - lHi)) != 0) {
+        auto loadPairs = [&](const uint32_t* row, U32* left, U32* right) {
+            auto two = [&](int i) {
+                return vcombine_u32(
+                        vreinterpret_u32_u8(vld1_u8((const uint8_t*)(row + ax0[i]))),
+                        vreinterpret_u32_u8(vld1_u8((const uint8_t*)(row + ax0[i + 1]))));
+            };
+            const uint32x4_t _01 = two(0), _23 = two(2), _45 = two(4), _67 = two(6);
+            *left  = join<U32>(vuzp1q_u32(_01, _23), vuzp1q_u32(_45, _67));
+            *right = join<U32>(vuzp2q_u32(_01, _23), vuzp2q_u32(_45, _67));
+        };
+        loadPairs(row0, tl, tr);
+        loadPairs(row1, bl, br);
+        return;
+    }
+#elif defined(SKRP_CPU_AVX2) || defined(SKRP_CPU_ML4)
+    // One 16-pixel window for each half of the 16 lanes.
+    __m256i lLo, lHi, rLo, rHi;
+    split(ax0, &lLo, &lHi);
+    split(ax1, &rLo, &rHi);
+    const int x0 = std::min(_mm_cvtsi128_si32(_mm256_castsi256_si128(lLo)), lastX - 15),
+              x8 = std::min(_mm_cvtsi128_si32(_mm256_castsi256_si128(lHi)), lastX - 15);
+    lLo = _mm256_sub_epi32(lLo, _mm256_set1_epi32(x0));
+    lHi = _mm256_sub_epi32(lHi, _mm256_set1_epi32(x8));
+    rLo = _mm256_sub_epi32(rLo, _mm256_set1_epi32(x0));
+    rHi = _mm256_sub_epi32(rHi, _mm256_set1_epi32(x8));
+    // Every offset (left and right) must be in [0, 15].
+    const __m256i bits = _mm256_or_si256(_mm256_or_si256(lLo, lHi), _mm256_or_si256(rLo, rHi));
+    if (lastX >= 15 && _mm256_testz_si256(bits, _mm256_set1_epi32(~15))) {
+        // _mm256_permutevar8x32 uses the low 3 bits of each index; bit 3 picks between lo and hi.
+        auto pick = [](__m256i lo, __m256i hi, __m256i ix) {
+            return _mm256_castps_si256(_mm256_blendv_ps(
+                    _mm256_castsi256_ps(_mm256_permutevar8x32_epi32(lo, ix)),
+                    _mm256_castsi256_ps(_mm256_permutevar8x32_epi32(hi, ix)),
+                    _mm256_castsi256_ps(_mm256_slli_epi32(ix, 28))));
+        };
+        auto loadWindows = [&](const uint32_t* row, U32* left, U32* right) {
+            const __m256i lo0 = _mm256_loadu_si256((const __m256i*)(row + x0 + 0)),
+                          hi0 = _mm256_loadu_si256((const __m256i*)(row + x0 + 8)),
+                          lo8 = _mm256_loadu_si256((const __m256i*)(row + x8 + 0)),
+                          hi8 = _mm256_loadu_si256((const __m256i*)(row + x8 + 8));
+            *left  = join<U32>(pick(lo0, hi0, lLo), pick(lo8, hi8, lHi));
+            *right = join<U32>(pick(lo0, hi0, rLo), pick(lo8, hi8, rHi));
+        };
+        loadWindows(row0, tl, tr);
+        loadWindows(row1, bl, br);
+        return;
+    }
+#endif
+    *tl = gather_unaligned<U32>(row0, ax0);
+    *bl = gather_unaligned<U32>(row1, ax0);
+    *tr = gather_unaligned<U32>(row0, ax1);
+    *br = gather_unaligned<U32>(row1, ax1);
+}
+
 template <bool kUniformY>
 SI void bilerp_clamp_8888_impl(
         const SkRasterPipelineContexts::GatherCtx* ctx, F x, F y, U16* r, U16* g, U16* b, U16* a) {
@@ -7378,10 +7490,12 @@ SI void bilerp_clamp_8888_impl(
         const uint32_t* row0 = ptr + std::min(std::max(0, sy0), h) * ctx->stride;
         const uint32_t* row1 = ptr + std::min(std::max(0, sy0 + 1), h) * ctx->stride;
 
-        tl = gather_unaligned<U32>(row0, ax0);
-        bl = gather_unaligned<U32>(row1, ax0);
-        tr = gather_unaligned<U32>(row0, ax1);
-        br = gather_unaligned<U32>(row1, ax1);
+#if defined(SKRP_CPU_NEON) && defined(SK_CPU_ARM64) && !defined(SK_CPU_BENDIAN)
+        if (bilerp_8888_window(row0, row1, w[0], ax0, ax1, tx, ty, r, g, b, a)) {
+            return;
+        }
+#endif
+        load_8888_neighbors(row0, row1, w[0], ax0, ax1, &tl, &tr, &bl, &br);
     } else {
         // General path (rotation, skew, perspective, or non-linear shader coords): each lane may
         // sample from a different Y row, so we quantize and clamp Y per lane as vectors.

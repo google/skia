@@ -83,3 +83,7 @@ DEF_BENCH(return new BilerpBench(0.50f);)
 DEF_BENCH(return new BilerpBench(0.33f);)
 DEF_BENCH(return new BilerpBench(1920, 1080, 3840, 2160, false);)
 DEF_BENCH(return new BilerpBench(1920, 1080, 3840, 2160, true);)
+// Icon-sized images, where a large share of the samples are next to an edge.
+DEF_BENCH(return new BilerpBench(24, 24, 48, 48);)
+DEF_BENCH(return new BilerpBench(48, 48, 36, 36);)
+DEF_BENCH(return new BilerpBench(96, 96, 72, 72);)

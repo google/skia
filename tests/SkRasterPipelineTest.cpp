@@ -17,10 +17,12 @@
 
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <iterator>
 #include <numeric>
 #include <type_traits>
+#include <vector>
 
 using namespace skia_private;
 
@@ -3588,5 +3590,124 @@ DEF_TEST(SkRasterPipeline_compile, r) {
                         i,
                         dstCompiled[i],
                         dstRun[i]);
+    }
+}
+
+DEF_TEST(SkRasterPipeline_BilerpUniformYMatchesGeneral, r) {
+    // bilerp_clamp_8888_uniform_y may read whole runs of source pixels at once when all of its
+    // samples are close together and in bounds. It must always agree with bilerp_clamp_8888, which
+    // gathers each sample on its own, and (checked by ASAN) must never read outside of the source.
+    constexpr int kDstW = 53, kDstH = 5, kSrcH = 3;
+
+    auto verify = [&](const SkRasterPipelineContexts::GatherCtx& gather,
+                      const float matrix[4],
+                      const char* label) -> bool {
+        auto draw = [&](SkRasterPipelineOp bilerp, uint32_t* dst) {
+            SkRasterPipelineContexts::MemoryCtx store = {dst, kDstW};
+            SkRasterPipeline_<256> p;
+            p.append(SkRasterPipelineOp::seed_shader);
+            p.append(SkRasterPipelineOp::matrix_scale_translate, matrix);
+            p.append(bilerp, &gather);
+            p.append(SkRasterPipelineOp::store_8888, &store);
+            p.run(0, 0, kDstW, kDstH);
+        };
+        uint32_t expected[kDstW * kDstH] = {}, actual[kDstW * kDstH] = {};
+        draw(SkRasterPipelineOp::bilerp_clamp_8888, expected);
+        draw(SkRasterPipelineOp::bilerp_clamp_8888_uniform_y, actual);
+        const bool ok = !memcmp(expected, actual, sizeof(expected));
+        REPORTER_ASSERT(r, ok,
+                        "%s srcW=%g stride=%d srcH=%g m=(%g,%g,%g,%g)",
+                        label, gather.width, gather.stride, gather.height,
+                        matrix[0], matrix[1], matrix[2], matrix[3]);
+        return ok;
+    };
+
+    for (int srcW : {1, 2, 15, 16, 17, 18, 31, 32, 33, 64, 100}) {
+        std::vector<uint32_t> src(srcW * kSrcH);
+        for (size_t i = 0; i < src.size(); ++i) {
+            src[i] = static_cast<uint32_t>(i + 1) * 0x9E3779B1u;
+        }
+        SkRasterPipelineContexts::GatherCtx gather{};
+        gather.pixels = src.data();
+        gather.stride = srcW;
+        gather.width  = srcW;
+        gather.height = kSrcH;
+
+        // Left to right at every kind of density, mirrored, and constant.
+        // The 5 output rows span y = -0.215, 0.555, 1.325, 2.095, 2.865, exercising top/bottom
+        // clamp, both halves of fractional ty, and the final row against the ASAN redzone.
+        for (float sx : {0.0f, 0.25f, 0.5f, 0.75f, 0.999f, 1.0f, 1.25f, 1.9f, 1.999f, 2.0f, 2.001f,
+                         2.05f, 2.1f, 2.15f, 2.5f, 3.0f, -0.5f, -1.0f, -2.0f}) {
+            // Slide the source across the destination so that every chunk sees both edges.
+            for (float tx = -20.0f; tx <= srcW + 4.0f; tx += 1.37f) {
+                for (float snappedTx : {tx, std::floor(tx) + 0.5f, std::floor(tx)}) {
+                    const float matrix[4] = {sx, 0.77f, snappedTx, -0.6f};
+                    if (!verify(gather, matrix, "sweep")) {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    auto makeGather = [](const uint32_t* pixels, int stride, int width, int height) {
+        SkRasterPipelineContexts::GatherCtx gather{};
+        gather.pixels = pixels;
+        gather.stride = stride;
+        gather.width  = width;
+        gather.height = height;
+        return gather;
+    };
+
+    // Single-row sources (tight ASAN redzone right after row 0) and stride > width with an unpadded
+    // final row and sentinel padding between rows.
+    for (int srcW : {1, 15, 16, 17, 32}) {
+        std::vector<uint32_t> oneRow(srcW);
+        for (int i = 0; i < srcW; ++i) {
+            oneRow[i] = static_cast<uint32_t>(i + 1) * 0x9E3779B1u;
+        }
+        auto g1 = makeGather(oneRow.data(), srcW, srcW, 1);
+        for (float sx : {0.5f, 1.0f, 2.0f, 3.0f, -1.0f}) {
+            for (float tx : {-2.0f, 0.0f, srcW - 16.0f, srcW - 4.0f}) {
+                const float matrix[4] = {sx, 0.5f, tx, -0.25f};
+                if (!verify(g1, matrix, "1row")) {
+                    return;
+                }
+            }
+        }
+
+        const int stride = srcW + 7;
+        std::vector<uint32_t> padded((kSrcH - 1) * stride + srcW, 0xDEADBEEFu);
+        for (int y = 0; y < kSrcH; ++y) {
+            for (int x = 0; x < srcW; ++x) {
+                padded[y * stride + x] = static_cast<uint32_t>(y * srcW + x + 1) * 0x9E3779B1u;
+            }
+        }
+        auto gPad = makeGather(padded.data(), stride, srcW, kSrcH);
+        for (float sx : {0.5f, 1.0f, 2.0f, 3.0f, -1.0f}) {
+            for (float tx : {-2.0f, 0.0f, srcW - 16.0f, srcW - 4.0f}) {
+                const float matrix[4] = {sx, 0.77f, tx, -0.6f};
+                if (!verify(gPad, matrix, "padded")) {
+                    return;
+                }
+            }
+        }
+    }
+
+    // Extreme channel differences (0x00 vs 0xFF) at exact tx/ty boundaries {-32768, 0, +32767}.
+    constexpr int kExtW = 32;
+    std::vector<uint32_t> ext(kExtW * 2);
+    for (int i = 0; i < kExtW; ++i) {
+        ext[i]         = (i & 1) ? 0xFFFFFFFFu : 0x00000000u;
+        ext[kExtW + i] = (i & 1) ? 0x00FF00FFu : 0xFF00FF00u;
+    }
+    auto gExt = makeGather(ext.data(), kExtW, kExtW, 2);
+    for (float txShift : {0.0f, 0.5f, 1.0f - 1.0f / 65536.0f}) {
+        for (float yCoord : {0.5f, 1.0f, 1.5f - 1.0f / 65536.0f}) {
+            const float matrix[4] = {1.0f, 0.0f, txShift, yCoord};
+            if (!verify(gExt, matrix, "extreme")) {
+                return;
+            }
+        }
     }
 }
