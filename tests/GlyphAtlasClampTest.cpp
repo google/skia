@@ -44,6 +44,7 @@
 #include "src/text/gpu/VertexFiller.h"
 #include "tests/CtsEnforcement.h"
 #include "tests/Test.h"
+#include "tools/EncodeUtils.h"
 #include "tools/fonts/TestEmptyTypeface.h"
 #include "tools/text/gpu/TextBlobTools.h"
 
@@ -775,6 +776,17 @@ void compare_bitmaps(skiatest::Reporter* reporter,
     }
     if (mismatchCount > 0) {
         ERRORF(reporter, "total leaked pixels: %d", mismatchCount);
+        SkString uri;
+        if (ToolUtils::BitmapToBase64DataURI(cleanBM, &uri)) {
+            SkDebugf("clean: %s\n", uri.c_str());
+        } else {
+            SkDebugf("failed to encode clean image: %s\n", uri.c_str());
+        }
+        if (ToolUtils::BitmapToBase64DataURI(poisonedBM, &uri)) {
+            SkDebugf("poisoned: %s\n", uri.c_str());
+        } else {
+            SkDebugf("failed to encode poisoned image: %s\n", uri.c_str());
+        }
     }
     if (expectation == RasterExpectation::kSomeNonBlack) {
         REPORTER_ASSERT(reporter, anyNonBlack, "expected Slug to rasterize at least one pixel");
