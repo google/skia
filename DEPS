@@ -9,7 +9,7 @@ vars = {
   # Three lines of non-changing comments so that
   # the commit queue can handle CLs rolling different
   # dependencies without interference from each other.
-  'infra_revision': 'dfe90fbbfbac441876257c9a495417908c617da1',
+  'infra_revision': '0692adf2d9dd23e2f9b7c97c0e4d5bf74c99ef72',
 
   # ninja CIPD package version.
   # https://chrome-infra-packages.appspot.com/p/infra/3pp/tools/ninja
