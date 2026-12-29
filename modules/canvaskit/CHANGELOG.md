@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.43.1] - 2026-12-29
+
 ### Added
  - `PictureRecorder.finishRecordingAsPictureWithCull(cullRect)` finishes recording an
    `SkPicture` using the provided `cullRect` for bounding-box hierarchy generation.
