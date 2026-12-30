@@ -15,6 +15,7 @@
 #include "include/gpu/ganesh/GrTypes.h"
 #include "include/gpu/ganesh/gl/GrGLTypes.h"
 #include "include/private/SkAssert.h"
+#include "include/private/gpu/ganesh/GrTypesPriv.h"
 #include "src/gpu/ganesh/GrAttachment.h"
 
 #include <string_view>
@@ -79,7 +80,12 @@ private:
             , fRenderbufferID(renderbufferID) {
         SkASSERT(supportedUsages == UsageFlags::kStencilAttachment ||
                  supportedUsages == UsageFlags::kColorAttachment);
-        this->registerWithCache(skgpu::Budgeted::kYes);
+        if (renderbufferID) {
+            this->registerWithCache(skgpu::Budgeted::kYes);
+        } else {
+            // A wrapped FBO's stencil attachment belongs to the client, just like the FBO.
+            this->registerWithCacheWrapped(GrWrapCacheable::kNo);
+        }
     }
 
     void onSetLabel() override;

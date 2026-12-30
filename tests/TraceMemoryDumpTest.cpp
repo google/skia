@@ -15,6 +15,7 @@
 #include "include/gpu/ganesh/GrDirectContext.h"
 #include "include/gpu/ganesh/gl/GrGLTypes.h"
 #include "include/private/gpu/ganesh/GrTypesPriv.h"
+#include "src/gpu/ganesh/GrAttachment.h"
 #include "src/gpu/ganesh/GrDirectContextPriv.h"
 #include "src/gpu/ganesh/gl/GrGLBuffer.h"
 #include "src/gpu/ganesh/gl/GrGLDefines.h"
@@ -28,6 +29,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <utility>
 
 class SkDiscardableMemory;
@@ -197,16 +199,26 @@ DEF_GANESH_TEST_FOR_GL_CONTEXT(SkTraceMemoryDump_unownedGLRenderTarget,
     rtIDs.fMSColorRenderbufferID = 0;
     rtIDs.fTotalMemorySamplesPerPixel = 4;
 
-    sk_sp<GrGLRenderTarget> rt = GrGLRenderTarget::MakeWrapped(gpu,
-                                                               kSize,
-                                                               GrGLFormat::kRGBA8,
-                                                               4,
-                                                               rtIDs,
-                                                               0,
-                                                               skgpu::Protected::kNo,
-                                                               /*label=*/{});
+    for (int stencilBits : {0, 8}) {
+        auto rt = GrGLRenderTarget::MakeWrapped(gpu,
+                                                kSize,
+                                                GrGLFormat::kRGBA8,
+                                                4,
+                                                rtIDs,
+                                                stencilBits,
+                                                skgpu::Protected::kNo,
+                                                /*label=*/{});
 
-    ValidateMemoryDumps(reporter, dContext, 2, rt->gpuMemorySize(), false /* isOwned */);
+        size_t budgetedBytes;
+        dContext->getResourceCacheUsage(nullptr, &budgetedBytes);
+        REPORTER_ASSERT(reporter, budgetedBytes == 0);
+
+        size_t size = rt->gpuMemorySize();
+        if (auto* stencil = rt->getStencilAttachment()) {
+            size += stencil->gpuMemorySize();
+        }
+        ValidateMemoryDumps(reporter, dContext, stencilBits ? 3 : 2, size, false /* isOwned */);
+    }
 }
 
 DEF_GANESH_TEST_FOR_GL_CONTEXT(SkTraceMemoryDump_ownedGLTextureRenderTarget,
