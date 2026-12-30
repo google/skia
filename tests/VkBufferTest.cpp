@@ -228,7 +228,7 @@ DEF_GANESH_TEST_FOR_VULKAN_CONTEXT(VkBufferPersistentMapTest,
                     5,
                     /*expectPersistent=*/false);
 
-        {
+        if (vkGpu->vkCaps().reuseScratchBuffers()) {
             skiatest::ReporterContext subtest(reporter, SkString("ResourceCacheReuse"));
             const auto before = allocator->snapshot();
             GrResourceProvider* rp = testCtx->priv().resourceProvider();
