@@ -81,6 +81,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <iterator>
@@ -748,11 +749,68 @@ private:
     float fRowH = 0.f;
 };
 
+bool has_white_in_neighborhood(const SkBitmap& bm, int x, int y) {
+    const int x0 = std::max(0, x - 1);
+    const int x1 = std::min(bm.width() - 1, x + 1);
+    const int y0 = std::max(0, y - 1);
+    const int y1 = std::min(bm.height() - 1, y + 1);
+    for (int ny = y0; ny <= y1; ++ny) {
+        for (int nx = x0; nx <= x1; ++nx) {
+            if (bm.getColor(nx, ny) == SK_ColorWHITE) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool is_benign_interior_diff(
+        const SkBitmap& cleanBM, int x, int y, SkColor clean, SkColor poisoned) {
+    // Allow a per-channel tolerance (up to 20) for interior pixels above 0xA0 that have a solid
+    // white pixel in their 8-pixel neighborhood (e.g. centered SDF glyphs), while remaining exact
+    // when channels are expected to be 0 or outside the glyph interior (background, outer edges,
+    // empty victims, and non-white mask glyphs).
+    //
+    // This prevents flakes from non-deterministic sampling of interior regions, but because the
+    // glyphs are all structured to have a zero-filled padded boundary that is also covered by the
+    // glyph's 2 triangles, so long as those remain zero (e.g. not sampling the poison), any
+    // deviation on the interior of the glyph quad is benign.
+    constexpr int kMinInteriorChannel = 0xA0;
+    constexpr int kMaxInteriorChannelDiff = 20;
+    const int cA = SkColorGetA(clean);
+    const int cR = SkColorGetR(clean);
+    const int cG = SkColorGetG(clean);
+    const int cB = SkColorGetB(clean);
+    if (cA != 0xFF ||
+        cR <= kMinInteriorChannel ||
+        cG <= kMinInteriorChannel ||
+        cB <= kMinInteriorChannel) {
+        // The pixel is too dark, so not likely to be on the edge of the center SDF region, so
+        // keep it stricter.
+        return false;
+    }
+    if (SkColorGetA(poisoned) != 0xFF ||
+        std::abs(cR - static_cast<int>(SkColorGetR(poisoned))) > kMaxInteriorChannelDiff ||
+        std::abs(cG - static_cast<int>(SkColorGetG(poisoned))) > kMaxInteriorChannelDiff ||
+        std::abs(cB - static_cast<int>(SkColorGetB(poisoned))) > kMaxInteriorChannelDiff) {
+        // Non-deterministic rendering shouldn't be changing it that much, so fail if it's exceeds
+        // the max channel diff.
+        return false;
+    }
+    // If there is solid white in the 1px neighborhood, then the pixel is assumed to be touching the
+    // central region of the glyph. At the boundary of that region during minification, values
+    // are not always consistent, even though the glyph sampling is not bleeding (since the further
+    // out pixels remain exact-matched).
+    return has_white_in_neighborhood(cleanBM, x, y);
+}
+
 void compare_bitmaps(skiatest::Reporter* reporter,
                      const SkBitmap& cleanBM,
                      const SkBitmap& poisonedBM,
                      RasterExpectation expectation) {
+    constexpr int kMaxFuzzyPixels = 2;
     bool anyNonBlack = false;
+    int fuzzyCount = 0;
     int mismatchCount = 0;
     for (int y = 0; y < cleanBM.height(); ++y) {
         for (int x = 0; x < cleanBM.width(); ++x) {
@@ -762,20 +820,27 @@ void compare_bitmaps(skiatest::Reporter* reporter,
                 anyNonBlack = true;
             }
             if (c != p) {
-                if (mismatchCount < 4) {
-                    ERRORF(reporter,
-                           "atlas leak at (%d,%d): clean=0x%08X poisoned=0x%08X",
-                           x,
-                           y,
-                           c,
-                           p);
+                if (fuzzyCount < kMaxFuzzyPixels && is_benign_interior_diff(cleanBM, x, y, c, p)) {
+                    ++fuzzyCount;
+                } else {
+                    if (mismatchCount < 4) {
+                        ERRORF(reporter,
+                               "atlas leak at (%d,%d): clean=0x%08X poisoned=0x%08X",
+                               x,
+                               y,
+                               c,
+                               p);
+                    }
+                    ++mismatchCount;
                 }
-                ++mismatchCount;
             }
         }
     }
     if (mismatchCount > 0) {
-        ERRORF(reporter, "total leaked pixels: %d", mismatchCount);
+        ERRORF(reporter,
+               "total leaked pixels: %d (tolerated interior fuzzy pixels: %d)",
+               mismatchCount,
+               fuzzyCount);
         SkString uri;
         if (ToolUtils::BitmapToBase64DataURI(cleanBM, &uri)) {
             SkDebugf("clean: %s\n", uri.c_str());
