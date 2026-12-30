@@ -92,11 +92,12 @@ bool Image_Base::isDynamic() const {
         }
         if (emptyCount == fLinkedDevices.size()) {
             fLinkedDevices.clear();
-            emptyCount = 0;
         }
     }
 
-    return emptyCount > 0;
+    // fLinkedDevices is cleared above when every entry is empty (null, detached, or solely owned
+    // here), so a non-empty list means at least one live Device may still draw to this image.
+    return !fLinkedDevices.empty();
 }
 
 namespace {

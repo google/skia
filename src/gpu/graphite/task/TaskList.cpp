@@ -53,6 +53,12 @@ Status TaskList::prepareResources(ResourceProvider* resourceProvider,
         return taskStatus;
     });
     scratchManager->popScope();
+    if (status == Status::kDiscard) {
+        // visitTasks() already reset every discarded task slot to null; clear the array now so
+        // hasTasks() immediately reflects an empty list and we release the slot storage early
+        // rather than holding dead entries until Recording destruction.
+        fTasks.clear();
+    }
     return status;
 }
 

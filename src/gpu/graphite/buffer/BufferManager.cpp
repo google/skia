@@ -486,17 +486,22 @@ BufferSubAllocator DrawBufferManager::getBuffer(
     // Create the next buffer by doubling the size of the previous buffer and clamping to be within
     // the min and max block sizes if `requiredBytes` is less than the max. Otherwise, create a
     // buffer large enough to satisfy `requiredBytes` but align it to minBlockSize.
+    // Scratch buffers skip amortized doubling so repeated same-sized scratch requests match their
+    // exact cache key and reuse a single buffer.
     uint32_t bufferSize = SkAlignTo(requiredBytes32, state.fMinBlockSize);
-    if (bufferSize < state.fMaxBlockSize) {
-        // fMaxBlockSize should be sufficiently small that there's no risk of overflowing here.
-        SkASSERT(std::numeric_limits<uint32_t>::max() /2 > state.fLastBufferSize);
-        bufferSize = std::max(bufferSize, std::min(state.fLastBufferSize * 2, state.fMaxBlockSize));
-        state.fLastBufferSize = bufferSize;
-        SkASSERT(bufferSize <= state.fMaxBlockSize);
-    } else {
-        // Jump to the max block size for subsequent amortized allocations if we get a really big
-        // buffer request.
-        state.fLastBufferSize = state.fMaxBlockSize;
+    if (shareable == Shareable::kNo) {
+        if (bufferSize < state.fMaxBlockSize) {
+            // fMaxBlockSize should be sufficiently small that there's no risk of overflowing here.
+            SkASSERT(std::numeric_limits<uint32_t>::max() / 2 > state.fLastBufferSize);
+            bufferSize =
+                    std::max(bufferSize, std::min(state.fLastBufferSize * 2, state.fMaxBlockSize));
+            state.fLastBufferSize = bufferSize;
+            SkASSERT(bufferSize <= state.fMaxBlockSize);
+        } else {
+            // Jump to the max block size for subsequent amortized allocations if we get a really
+            // big buffer request.
+            state.fLastBufferSize = state.fMaxBlockSize;
+        }
     }
     SkASSERT(bufferSize >= requiredBytes32 && bufferSize >= state.fMinBlockSize);
 
