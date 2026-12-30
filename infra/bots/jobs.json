@@ -959,6 +959,18 @@
     "name": "Perf-Android-Clang-GalaxyS25Plus-GPU-Adreno830-arm64-Release-All-Android_Vulkan"
   },
   {
+    "name": "Perf-Android-Clang-GalaxyS26-GPU-Adreno840-arm64-Release-All"
+  },
+  {
+    "name": "Perf-Android-Clang-GalaxyS26-GPU-Adreno840-arm64-Release-All-Graphite_Dawn_Vulkan"
+  },
+  {
+    "name": "Perf-Android-Clang-GalaxyS26-GPU-Adreno840-arm64-Release-All-Graphite_Native_Vulkan"
+  },
+  {
+    "name": "Perf-Android-Clang-GalaxyS26-GPU-Adreno840-arm64-Release-All-Vulkan"
+  },
+  {
     "name": "Perf-Android-Clang-GalaxyS7_G930FD-GPU-MaliT880-arm64-Release-All-Android"
   },
   {
@@ -1443,6 +1455,30 @@
   },
   {
     "name": "Test-Android-Clang-GalaxyS25Plus-GPU-Adreno830-arm64-Release-All-Android_Vulkan"
+  },
+  {
+    "name": "Test-Android-Clang-GalaxyS26-CPU-Adreno840-arm64-Release-All-NativeFonts_AndroidNDKFonts"
+  },
+  {
+    "name": "Test-Android-Clang-GalaxyS26-GPU-Adreno840-arm64-Debug-All"
+  },
+  {
+    "name": "Test-Android-Clang-GalaxyS26-GPU-Adreno840-arm64-Debug-All-Graphite_Native_Vulkan_Protected"
+  },
+  {
+    "name": "Test-Android-Clang-GalaxyS26-GPU-Adreno840-arm64-Debug-All-Vulkan"
+  },
+  {
+    "name": "Test-Android-Clang-GalaxyS26-GPU-Adreno840-arm64-Release-All"
+  },
+  {
+    "name": "Test-Android-Clang-GalaxyS26-GPU-Adreno840-arm64-Release-All-Graphite_Dawn_Vulkan"
+  },
+  {
+    "name": "Test-Android-Clang-GalaxyS26-GPU-Adreno840-arm64-Release-All-Graphite_Native_Vulkan"
+  },
+  {
+    "name": "Test-Android-Clang-GalaxyS26-GPU-Adreno840-arm64-Release-All-Vulkan"
   },
   {
     "name": "Test-Android-Clang-GalaxyS7_G930FD-GPU-MaliT880-arm64-Debug-All-Android"

@@ -617,6 +617,11 @@ func (b *TaskBuilder) dmFlags(internalHardwareLabel string) {
 						skip(ALL, "test", ALL, "ImageWrapTextureMipmapsTest")
 					}
 
+					if b.GPU("Adreno840") {
+						// b/601802241
+						skip(ALL, "test", ALL, "NotifyInUseTestLayer")
+					}
+
 					if b.ExtraConfig("TSAN") {
 						// The TSAN_Graphite_Dawn_Vulkan job goes off into space on this test
 						skip(ALL, "test", ALL, "BigImageTest_Graphite")
@@ -689,6 +694,10 @@ func (b *TaskBuilder) dmFlags(internalHardwareLabel string) {
 					if b.MatchOs("Win11") && b.GPU("IntelArc140V", "IntelArcB570", "IntelIrisXe", "IntelUHDGraphics770") {
 						// skbug.com/470073298
 						skip(ALL, "gm", ALL, "ycbcrimage")
+					}
+					if b.GPU("Adreno840") {
+						// b/601802241
+						skip(ALL, "test", ALL, "SkColorSpaceXform_Graphite")
 					}
 				}
 			}

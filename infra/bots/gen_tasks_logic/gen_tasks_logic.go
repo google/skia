@@ -879,6 +879,7 @@ var androidDeviceInfos = map[string][]string{
 	"GalaxyS7_G930FD": {"herolte", "R16NW"}, // This is Oreo.
 	"GalaxyS24":       {"pineapple", "UP1A.231005.007"},
 	"GalaxyS25Plus":   {"sun", "BP2A.250605.031.A3"},
+	"GalaxyS26":       {"canoe", "BP4A.251205.006"},
 	"JioNext":         {"msm8937", "RKQ1.210602.002"},
 	"Mokey":           {"mokey", "UP1A.231105.001"},
 	"MokeyGo32":       {"mokey_go32", "UQ1A.240105.003.A1"},
